@@ -22,17 +22,13 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
 
     private void OnUpdate(FrameworkUpdate update)
     {
-        if (update.FrameCount % 600 == 0)
-        {
-            _context!.Log.Info($"Engine frame {update.FrameCount} (last frame took {update.DeltaTime.TotalMilliseconds:F2} ms), battle frames so far: {_battleFrames}.");
-        }
     }
 
     private void OnBattleFrame(BattleFrameUpdate update)
     {
         if (_battleFrames++ == 0)
         {
-            _context!.Log.Info($"First battle frame (flag={update.Flag}, step={update.StepTime}).");
+            _context!.Log.Info($"Hello from Hemisphere inside a battle!");
         }
     }
 
@@ -42,7 +38,7 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
         {
             _context.Framework.Update -= OnUpdate;
             _context.Framework.BattleFrame -= OnBattleFrame;
-            _context.Log.Info("Goodbye.");
+            _context.Log.Info("Goodbye from Hemisphere...");
         }
     }
 }
