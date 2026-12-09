@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Hemisphere.API\Hemisphere.API.csproj" />
+    <!-- Shipped with the host and initialised by it; plugins share this copy (see PluginLoadContext). -->
+    <ProjectReference Include="$(PolarisStructsProject)" />
   </ItemGroup>
 
   <ItemGroup>

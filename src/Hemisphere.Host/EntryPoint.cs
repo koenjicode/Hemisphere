@@ -55,6 +55,25 @@ public static class EntryPoint
         return plus < 0 ? $"{informational} - local" : $"{informational[..plus]} - {informational[(plus + 1)..]}";
     }
 
+    /// <summary>Resolves every PolarisStructs signature once, before plugins load. Resolved offsets are cached in
+    /// PolarisStructs.cache.json, keyed by the game exe's PE timestamp, so later starts skip the scan.</summary>
+    private static unsafe void InitializePolarisStructs(string hemisphereDirectory, nint moduleBase, nint moduleSize)
+    {
+        var peHeader = moduleBase + *(int*)(moduleBase + 0x3C);
+        var timestamp = *(uint*)(peHeader + 8);
+        var cache = new FileInfo(Path.Combine(hemisphereDirectory, "PolarisStructs.cache.json"));
+
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var missing = PolarisStructs.PolarisStructsInit.Initialize(moduleBase, checked((int)moduleSize), cache, timestamp.ToString());
+        var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+
+        Logger.Info($"PolarisStructs resolved in {elapsed.TotalMilliseconds:F0} ms (game build {timestamp}).");
+        foreach (var name in missing)
+        {
+            Logger.Warning($"PolarisStructs signature not found: {name}. Members that use it will throw.");
+        }
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Start(string hemisphereDirectory, nint moduleBase, nint moduleSize, nint consoleOutput)
     {
@@ -70,6 +89,8 @@ public static class EntryPoint
         var scanner = new SigScanner(moduleBase, moduleSize);
         var addresses = new GameAddresses();
         addresses.ResolveAll(scanner, Logger.Info, Logger.Warning);
+
+        InitializePolarisStructs(hemisphereDirectory, moduleBase, moduleSize);
 
         _framework = new FrameworkCore();
         _engineHooks = new EngineHooks(_framework, addresses);

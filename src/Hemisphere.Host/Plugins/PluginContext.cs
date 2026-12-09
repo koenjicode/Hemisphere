@@ -1,40 +1,20 @@
-using Hemisphere.Host.Framework;
-using Hemisphere.Host.Hooking;
-
 namespace Hemisphere.Host.Plugins;
 
-/// <summary>The services of one plugin. Disposing it removes everything the plugin registered.</summary>
-internal sealed class PluginContext : IPluginContext, IDisposable
+/// <summary>One plugin's <see cref="IPluginContext"/>: a view over its <see cref="PluginServiceScope"/>.</summary>
+internal sealed class PluginContext(string directory, PluginServiceScope scope) : IPluginContext
 {
-    private readonly PluginFramework _framework;
-    private readonly HookService _hooks;
+    public string PluginDirectory { get; } = directory;
 
-    public PluginContext(string directory, IPluginLog log, FrameworkCore core, ISigScanner scanner, IGameAddresses addresses)
-    {
-        PluginDirectory = directory;
-        Log = log;
-        Scanner = scanner;
-        Addresses = addresses;
-        _framework = new PluginFramework(core, log);
-        _hooks = new HookService(addresses);
-        _framework.Register();
-    }
+    public IPluginLog Log => GetService<IPluginLog>();
 
-    public string PluginDirectory { get; }
+    public IFramework Framework => GetService<IFramework>();
 
-    public IPluginLog Log { get; }
+    public IHookService Hooks => GetService<IHookService>();
 
-    public IFramework Framework => _framework;
+    public ISigScanner Scanner => GetService<ISigScanner>();
 
-    public IHookService Hooks => _hooks;
+    public IGameAddresses Addresses => GetService<IGameAddresses>();
 
-    public ISigScanner Scanner { get; }
-
-    public IGameAddresses Addresses { get; }
-
-    public void Dispose()
-    {
-        _framework.Dispose();
-        _hooks.Dispose();
-    }
+    public T GetService<T>() where T : class, IHemisphereService =>
+        (T)scope.Get(typeof(T), $"{nameof(GetService)}<{typeof(T).Name}>");
 }

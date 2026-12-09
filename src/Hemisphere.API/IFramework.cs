@@ -15,7 +15,7 @@ public readonly record struct BattleFrameUpdate(bool Flag, float StepTime);
 /// All events are raised on the game thread. An exception thrown by a handler is logged and does not reach
 /// other plugins or the game.
 /// </remarks>
-public interface IFramework
+public interface IFramework : IHemisphereService
 {
     /// <summary>Raised once per engine frame (FEngineLoop::Tick), before the engine runs the frame.
     /// Fires in menus, loading screens and battles.</summary>

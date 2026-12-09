@@ -57,7 +57,8 @@ add_custom_target(HemisphereManaged ALL
 add_dependencies(HemisphereManaged HemisphereBuildInfo)
 
 if(HEMISPHERE_BUILD_SAMPLES)
-    set(HEMISPHERE_SAMPLE_PLUGINS HelloWorld)
+    set(HEMISPHERE_SAMPLE_PLUGINS HelloWorld BattleInfo)
+    set(_previous_sample HemisphereManaged)
     foreach(plugin IN LISTS HEMISPHERE_SAMPLE_PLUGINS)
         add_custom_target(HemisphereSample${plugin} ALL
             COMMAND "${DOTNET_EXECUTABLE}" publish "${CMAKE_SOURCE_DIR}/samples/${plugin}/${plugin}.csproj"
@@ -65,7 +66,8 @@ if(HEMISPHERE_BUILD_SAMPLES)
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
             COMMENT "Publishing sample plugin ${plugin} to dist/Hemisphere/plugins/${plugin}"
             VERBATIM)
-        # Avoid two dotnet processes building Hemisphere.API at the same time.
-        add_dependencies(HemisphereSample${plugin} HemisphereManaged)
+        # One dotnet process at a time, so two never build Hemisphere.API or PolarisStructs at once.
+        add_dependencies(HemisphereSample${plugin} ${_previous_sample})
+        set(_previous_sample HemisphereSample${plugin})
     endforeach()
 endif()

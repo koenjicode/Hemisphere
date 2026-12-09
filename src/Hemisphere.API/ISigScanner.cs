@@ -3,7 +3,7 @@ namespace Hemisphere;
 /// <summary>Byte pattern scanning over the game executable's image.</summary>
 /// <remarks>Patterns are hex bytes separated by spaces, with <c>??</c> (or <c>?</c>) as a wildcard, for example
 /// <c>"48 8D 0D ?? ?? ?? ?? E8"</c>.</remarks>
-public interface ISigScanner
+public interface ISigScanner : IHemisphereService
 {
     /// <summary>Base address of the game executable in memory.</summary>
     nint ModuleBase { get; }

@@ -1,12 +1,14 @@
 using System.Reflection;
 using Hemisphere.Host.Framework;
+using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Logging;
 
 namespace Hemisphere.Host.Plugins;
 
 /// <summary>
 /// Finds plugins in <c>Hemisphere/plugins/&lt;Name&gt;/&lt;Name&gt;.dll</c>, loads each into its own
-/// <see cref="PluginLoadContext"/>, and creates and initialises its <see cref="IHemispherePlugin"/> classes.
+/// <see cref="PluginLoadContext"/>, and creates and initialises its <see cref="IHemispherePlugin"/> classes, each
+/// with its own <see cref="PluginServiceScope"/>.
 /// </summary>
 internal sealed class PluginManager(string pluginsDirectory, FrameworkCore framework, ISigScanner scanner, IGameAddresses addresses)
 {
@@ -86,24 +88,57 @@ internal sealed class PluginManager(string pluginsDirectory, FrameworkCore frame
 
         foreach (var type in types)
         {
-            var context = new PluginContext(folder, new PluginLog(type.Name), framework, scanner, addresses);
+            var scope = CreateScope(type);
+            var context = new PluginContext(folder, scope);
+            scope.AddScoped<IPluginContext>(context);
+
             IHemispherePlugin? instance = null;
             try
             {
-                instance = (IHemispherePlugin)Activator.CreateInstance(type)!;
+                instance = (IHemispherePlugin)scope.CreateInstance(type);
                 instance.Initialize(context);
-                _plugins.Add(new LoadedPlugin(instance, context, loadContext));
+                var plugin = new LoadedPlugin(instance, scope, loadContext);
+                _plugins.Add(plugin);
                 Logger.Info($"Loaded plugin '{instance.Name}' ({type.FullName}) from plugins/{name}.");
             }
             catch (Exception ex)
             {
-                Logger.Error($"Plugin {type.FullName} failed to initialise; it is disabled.", ex);
-                SafeDispose(instance, context);
+                // Constructors are called through reflection; report the plugin's own exception.
+                var cause = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
+                Logger.Error($"Plugin {type.FullName} failed to initialise; it is disabled.", cause);
+                SafeDispose(instance, scope);
             }
         }
+
+        // Backstop for when plugin contexts become collectible: a context that unloads takes its plugins'
+        // hooks and handlers with it. Disposing a scope twice is harmless.
+        loadContext.Unloading += _ =>
+        {
+            foreach (var plugin in _plugins.Where(p => p.LoadContext == loadContext))
+            {
+                plugin.Scope.Dispose();
+            }
+        };
     }
 
-    private static void SafeDispose(IHemispherePlugin? instance, PluginContext context)
+    /// <summary>The services of one plugin class: scoped ones it owns, plus the shared scanner and addresses.</summary>
+    private PluginServiceScope CreateScope(Type pluginType)
+    {
+        var scope = new PluginServiceScope(pluginType.Name);
+        var log = new PluginLog(pluginType.Name);
+        scope.AddScoped<IPluginLog>(log);
+
+        var pluginFramework = new PluginFramework(framework, log);
+        pluginFramework.Register();
+        scope.AddScoped<IFramework>(pluginFramework);
+        scope.AddScoped<IHookService>(new HookService(addresses));
+
+        scope.AddShared(scanner);
+        scope.AddShared(addresses);
+        return scope;
+    }
+
+    private static void SafeDispose(IHemispherePlugin? instance, PluginServiceScope scope)
     {
         try
         {
@@ -114,18 +149,20 @@ internal sealed class PluginManager(string pluginsDirectory, FrameworkCore frame
             Logger.Error("Plugin Dispose threw.", ex);
         }
 
-        context.Dispose();
+        scope.Dispose();
     }
 
-    internal sealed class LoadedPlugin(IHemispherePlugin instance, PluginContext context, PluginLoadContext loadContext)
+    internal sealed class LoadedPlugin(IHemispherePlugin instance, PluginServiceScope scope, PluginLoadContext loadContext)
     {
         public IHemispherePlugin Instance { get; } = instance;
+
+        public PluginServiceScope Scope { get; } = scope;
 
         public PluginLoadContext LoadContext { get; } = loadContext;
 
         public void Unload()
         {
-            SafeDispose(Instance, context);
+            SafeDispose(Instance, Scope);
             Logger.Info($"Unloaded plugin '{Instance.Name}'.");
         }
     }

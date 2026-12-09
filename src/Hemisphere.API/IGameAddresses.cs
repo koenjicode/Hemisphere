@@ -2,7 +2,7 @@ namespace Hemisphere;
 
 /// <summary>Named addresses Hemisphere resolves at start-up from signatures. When a game patch moves code, a
 /// Hemisphere update fixes the signature here and every plugin using the name keeps working.</summary>
-public interface IGameAddresses
+public interface IGameAddresses : IHemisphereService
 {
     /// <summary>Names that resolved.</summary>
     IReadOnlyCollection<string> Names { get; }

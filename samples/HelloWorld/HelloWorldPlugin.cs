@@ -2,43 +2,38 @@ using Hemisphere;
 
 namespace HelloWorld;
 
-/// <summary>Logs a heartbeat every 600 engine frames and counts battle frames.</summary>
-public sealed class HelloWorldPlugin : IHemispherePlugin
+/// <summary>Says hello, then counts battle frames. Shows the two ways to receive services: constructor
+/// parameters and <see cref="PluginServiceAttribute"/> properties.</summary>
+public sealed class HelloWorldPlugin(IPluginLog log) : IHemispherePlugin
 {
-    private IPluginContext? _context;
     private ulong _battleFrames;
+
+    // Filled by Hemisphere after the constructor, before Initialize.
+    [PluginService]
+    private IFramework Framework { get; set; } = null!;
 
     public string Name => "Hello World";
 
     public void Initialize(IPluginContext context)
     {
-        _context = context;
-        context.Log.Info($"Hello from Hemisphere! Game thread: {context.Framework.IsGameThread}.");
-        context.Log.Info($"Known game addresses: {string.Join(", ", context.Addresses.Names)}");
+        log.Info($"Hello from Hemisphere! Game thread: {Framework.IsGameThread}.");
+        log.Info($"Known game addresses: {string.Join(", ", context.Addresses.Names)}");
 
-        context.Framework.Update += OnUpdate;
-        context.Framework.BattleFrame += OnBattleFrame;
-    }
-
-    private void OnUpdate(FrameworkUpdate update)
-    {
+        Framework.BattleFrame += OnBattleFrame;
     }
 
     private void OnBattleFrame(BattleFrameUpdate update)
     {
         if (_battleFrames++ == 0)
         {
-            _context!.Log.Info($"Hello from Hemisphere inside a battle!");
+            log.Info("Hello from Hemisphere inside a battle!");
         }
     }
 
     public void Dispose()
     {
-        if (_context is not null)
-        {
-            _context.Framework.Update -= OnUpdate;
-            _context.Framework.BattleFrame -= OnBattleFrame;
-            _context.Log.Info("Goodbye from Hemisphere...");
-        }
+        // Optional: Hemisphere removes this plugin's handlers when it unloads anyway.
+        Framework.BattleFrame -= OnBattleFrame;
+        log.Info("Goodbye from Hemisphere...");
     }
 }

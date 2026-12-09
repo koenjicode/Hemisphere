@@ -21,7 +21,7 @@ public interface IHook<TDelegate> : IDisposable where TDelegate : Delegate
 
 /// <summary>Creates hooks owned by the calling plugin. Hooks start disabled; call <see cref="IHook{TDelegate}.Enable"/>.
 /// They are disabled automatically when the plugin unloads.</summary>
-public interface IHookService
+public interface IHookService : IHemisphereService
 {
     IHook<TDelegate> Create<TDelegate>(nint address, TDelegate detour) where TDelegate : Delegate;
 

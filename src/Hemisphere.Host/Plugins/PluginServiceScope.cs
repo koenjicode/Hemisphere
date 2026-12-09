@@ -1,0 +1,138 @@
+using System.Reflection;
+using Hemisphere.Host.Logging;
+
+namespace Hemisphere.Host.Plugins;
+
+/// <summary>
+/// The services of one plugin. Only interfaces that extend <see cref="IHemisphereService"/> can be registered or
+/// requested. Scoped services belong to this plugin and are disposed with the scope (removing its hooks and frame
+/// handlers); shared services (the scanner, the address table) are only handed out.
+/// </summary>
+internal sealed class PluginServiceScope(string pluginName) : IDisposable
+{
+    private readonly Dictionary<Type, object> _services = [];
+    private readonly List<IDisposable> _owned = [];
+    private readonly Lock _gate = new();
+    private bool _disposed;
+
+    /// <summary>Registers a service owned by this plugin; disposed (in reverse order) with the scope.</summary>
+    public void AddScoped<T>(T instance) where T : class, IHemisphereService
+    {
+        Add(typeof(T), instance);
+        if (instance is IDisposable disposable)
+        {
+            _owned.Add(disposable);
+        }
+    }
+
+    /// <summary>Registers a service shared by all plugins; never disposed by the scope.</summary>
+    public void AddShared<T>(T instance) where T : class, IHemisphereService => Add(typeof(T), instance);
+
+    /// <summary>Returns the service for <paramref name="type"/>, or throws a message that names the plugin and type.</summary>
+    public object Get(Type type, string requestedBy)
+    {
+        if (!IsServiceType(type))
+        {
+            throw new InvalidOperationException(
+                $"{pluginName}: {requestedBy} asks for {type.FullName}, which is not a Hemisphere service. " +
+                $"Only interfaces that extend {nameof(IHemisphereService)} can be requested.");
+        }
+
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_services.TryGetValue(type, out var service))
+            {
+                return service;
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"{pluginName}: {requestedBy} asks for {type.FullName}, a service this version of Hemisphere does not provide.");
+    }
+
+    /// <summary>
+    /// Creates the plugin through its public constructor (every parameter must be a service), then fills its
+    /// <see cref="PluginServiceAttribute"/> properties.
+    /// </summary>
+    public object CreateInstance(Type pluginType)
+    {
+        var constructors = pluginType.GetConstructors();
+        if (constructors.Length == 0)
+        {
+            throw new InvalidOperationException($"{pluginName}: {pluginType.FullName} needs a public constructor.");
+        }
+
+        // Prefer the richest constructor, as most dependency injection containers do.
+        var constructor = constructors.MaxBy(static c => c.GetParameters().Length)!;
+        var arguments = constructor.GetParameters()
+            .Select(p => Get(p.ParameterType, $"constructor parameter '{p.Name}'"))
+            .ToArray();
+        var instance = constructor.Invoke(arguments);
+
+        InjectProperties(instance);
+        return instance;
+    }
+
+    private void InjectProperties(object instance)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        for (var type = instance.GetType(); type is not null && type != typeof(object); type = type.BaseType)
+        {
+            foreach (var property in type.GetProperties(flags))
+            {
+                if (property.GetCustomAttribute<PluginServiceAttribute>() is null)
+                {
+                    continue;
+                }
+
+                var setter = property.GetSetMethod(nonPublic: true)
+                             ?? throw new InvalidOperationException(
+                                 $"{pluginName}: [PluginService] property '{property.Name}' has no setter.");
+                setter.Invoke(instance, [Get(property.PropertyType, $"[PluginService] property '{property.Name}'")]);
+            }
+        }
+    }
+
+    private static bool IsServiceType(Type type) =>
+        type.IsInterface && type != typeof(IHemisphereService) && typeof(IHemisphereService).IsAssignableFrom(type);
+
+    private void Add(Type type, object instance)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _services.Add(type, instance);
+        }
+    }
+
+    /// <summary>Disposes the plugin's scoped services, newest first. Safe to call more than once.</summary>
+    public void Dispose()
+    {
+        IDisposable[] owned;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            owned = [.. _owned];
+            _owned.Clear();
+            _services.Clear();
+        }
+
+        for (var i = owned.Length - 1; i >= 0; i--)
+        {
+            try
+            {
+                owned[i].Dispose();
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"{pluginName}: disposing {owned[i].GetType().Name} threw.", ex);
+            }
+        }
+    }
+}
