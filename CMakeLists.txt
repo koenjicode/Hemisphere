@@ -43,6 +43,7 @@ add_subdirectory(native/Bootstrap)
 target_include_directories(HemisphereBootstrap PRIVATE "${HEMISPHERE_GENERATED_DIR}")
 target_compile_definitions(HemisphereBootstrap PRIVATE HEMISPHERE_HAS_BUILD_INFO)
 add_dependencies(HemisphereBootstrap HemisphereBuildInfo)
+add_subdirectory(native/ConsoleViewer)
 
 # ---- Managed ------------------------------------------------------------------------------------------------
 # dotnet does its own incremental build, so these targets simply run every time.

@@ -5,9 +5,9 @@ using System.Threading.Channels;
 namespace Hemisphere.Host.Logging;
 
 /// <summary>
-/// Writes Hemisphere.log and, when the bootstrap opened one, the live console window. Thread-safe.
-/// The file is flushed on every line so a crash keeps the log; the console is written from a background
-/// thread so a slow console never holds up the game thread.
+/// Writes Hemisphere.log and, when the bootstrap started one, the live console window (HemisphereConsole.exe,
+/// fed through a pipe). Thread-safe. The file is flushed on every line so a crash keeps the log; the console is
+/// written from a background thread so a slow or closed window never holds up the game thread.
 /// </summary>
 internal static class Logger
 {
@@ -73,7 +73,7 @@ internal static class Logger
 
     private static string Colorize(string time, string level, string source, string message, Exception? exception)
     {
-        // ANSI colours; the bootstrap turned on virtual terminal processing for the console.
+        // ANSI colours; HemisphereConsole.exe turns on virtual terminal processing.
         var levelColor = level switch
         {
             "DEBUG" => "\e[90m",
@@ -93,11 +93,12 @@ internal static class Logger
 
     private static void PumpConsole(ChannelReader<string> reader, nint consoleOutput)
     {
+        // consoleOutput is the write end of the pipe to HemisphereConsole.exe, owned by the bootstrap.
+        var handle = new SafeFileHandle(consoleOutput, ownsHandle: false);
+        var pipe = new FileStream(handle, FileAccess.Write, 1);
+        var stdout = new StreamWriter(pipe, new UTF8Encoding(false), 4096);
         try
         {
-            // The bootstrap owns the handle; it lives as long as the game. UTF-8 because it set the console code page.
-            var handle = new SafeFileHandle(consoleOutput, ownsHandle: false);
-            using var stdout = new StreamWriter(new FileStream(handle, FileAccess.Write, 1), new UTF8Encoding(false), 4096);
             while (reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
             {
                 while (reader.TryRead(out var text))
@@ -108,8 +109,20 @@ internal static class Logger
                 stdout.Flush();
             }
         }
+        catch (IOException)
+        {
+            // The console window was closed. Stop queueing lines for it; the game and the log file carry on.
+            var channel = Interlocked.Exchange(ref _console, null);
+            channel?.Writer.TryComplete();
+            lock (Gate)
+            {
+                _writer?.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] [INFO] [Hemisphere] Console window closed; logging continues in this file.");
+            }
+        }
         catch (Exception ex)
         {
+            var channel = Interlocked.Exchange(ref _console, null);
+            channel?.Writer.TryComplete();
             lock (Gate)
             {
                 _writer?.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] [ERROR] [Hemisphere] Console output stopped.{Environment.NewLine}{ex}");

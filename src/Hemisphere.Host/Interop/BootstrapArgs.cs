@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 
 namespace Hemisphere.Host.Interop;
 
@@ -10,6 +10,6 @@ public unsafe struct BootstrapArgs
     public nint GameModuleBase;
     public ulong GameModuleSize;
     public char* HemisphereDirectory;
-    /// <summary>CONOUT$ handle of the live log console, owned by the bootstrap; 0 when there is none.</summary>
+    /// <summary>Write end of the pipe to HemisphereConsole.exe, owned by the bootstrap; 0 when there is no console.</summary>
     public nint ConsoleOutput;
 }

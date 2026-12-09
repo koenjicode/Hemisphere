@@ -4,96 +4,113 @@
 #include <Windows.h>
 
 #include <atomic>
+#include <memory>
+#include <string>
 
 namespace
 {
-    std::atomic<HANDLE> g_output = nullptr;
+    std::atomic<HANDLE> g_pipe = nullptr;
 
-    BOOL WINAPI IgnoreCtrl(DWORD type)
+    std::string ToUtf8(std::wstring_view text)
     {
-        // Swallow Ctrl+C and Ctrl+Break so they do not terminate the game. Close/logoff/shutdown fall through.
-        return type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT;
+        if (text.empty())
+        {
+            return {};
+        }
+        const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+        std::string result(static_cast<size_t>(size), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), size, nullptr, nullptr);
+        return result;
     }
 }
 
 namespace Hemisphere::Console
 {
-    bool Open()
+    bool Open(const std::filesystem::path& hemisphereDir)
     {
-        if (g_output.load() != nullptr)
+        if (g_pipe.load() != nullptr)
         {
             return true;
         }
 
-        if (!AllocConsole())
+        const auto viewer = hemisphereDir / L"HemisphereConsole.exe";
+        if (!std::filesystem::exists(viewer))
         {
+            SetLastError(ERROR_FILE_NOT_FOUND);
             return false;
         }
 
-        SetConsoleTitleW(L"Hemisphere Console Log (" HEMISPHERE_VERSION_W L" - " HEMISPHERE_BUILD_ID_W L")");
-        SetConsoleOutputCP(CP_UTF8);
-        SetConsoleCtrlHandler(IgnoreCtrl, TRUE);
-
-        // Closing a console window kills its process, so take the close button away.
-        if (HWND window = GetConsoleWindow(); window != nullptr)
+        // Read end goes to the viewer's stdin (inheritable); the write end stays here (not inheritable).
+        SECURITY_ATTRIBUTES inheritable{sizeof(inheritable), nullptr, TRUE};
+        HANDLE readEnd = nullptr;
+        HANDLE writeEnd = nullptr;
+        if (!CreatePipe(&readEnd, &writeEnd, &inheritable, 64 * 1024))
         {
-            if (HMENU menu = GetSystemMenu(window, FALSE); menu != nullptr)
-            {
-                DeleteMenu(menu, SC_CLOSE, MF_BYCOMMAND);
-            }
+            return false;
         }
+        SetHandleInformation(writeEnd, HANDLE_FLAG_INHERIT, 0);
 
-        // Open the console buffers by name: the standard handles may still point at whatever the game was
-        // started with (a pipe or a file), which AllocConsole does not replace.
-        HANDLE input = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                   nullptr, OPEN_EXISTING, 0, nullptr);
-        DWORD inputMode = 0;
-        if (input != INVALID_HANDLE_VALUE)
-        {
-            // QuickEdit pauses every write while text is selected, which would stall the game thread.
-            if (GetConsoleMode(input, &inputMode))
-            {
-                inputMode &= ~ENABLE_QUICK_EDIT_MODE;
-                SetConsoleMode(input, inputMode | ENABLE_EXTENDED_FLAGS);
-            }
-            CloseHandle(input);
-        }
+        // Let the viewer inherit only the read end, not every inheritable handle the game owns.
+        SIZE_T attributeSize = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeSize);
+        auto attributeBuffer = std::make_unique<unsigned char[]>(attributeSize);
+        auto attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeBuffer.get());
+        InitializeProcThreadAttributeList(attributes, 1, 0, &attributeSize);
+        UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &readEnd, sizeof(readEnd), nullptr, nullptr);
 
-        HANDLE output = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                    nullptr, OPEN_EXISTING, 0, nullptr);
-        if (output == INVALID_HANDLE_VALUE)
+        STARTUPINFOEXW startup{};
+        startup.StartupInfo.cb = sizeof(startup);
+        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdInput = readEnd;
+        startup.lpAttributeList = attributes;
+
+        std::wstring commandLine = L"\"" + viewer.wstring() + L"\" \"Hemisphere Console Log (" HEMISPHERE_VERSION_W
+                                   L" - " HEMISPHERE_BUILD_ID_W L")\"";
+        PROCESS_INFORMATION process{};
+        const BOOL started = CreateProcessW(viewer.c_str(), commandLine.data(), nullptr, nullptr, TRUE,
+                                            CREATE_NEW_CONSOLE | EXTENDED_STARTUPINFO_PRESENT, nullptr,
+                                            hemisphereDir.c_str(), &startup.StartupInfo, &process);
+        const DWORD error = GetLastError();
+        DeleteProcThreadAttributeList(attributes);
+        CloseHandle(readEnd); // the viewer has its own copy now
+
+        if (!started)
         {
-            FreeConsole();
+            CloseHandle(writeEnd);
+            SetLastError(error);
             return false;
         }
 
-        DWORD outputMode = 0;
-        if (GetConsoleMode(output, &outputMode))
-        {
-            SetConsoleMode(output, outputMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING | ENABLE_PROCESSED_OUTPUT);
-        }
-
-        g_output = output;
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        g_pipe = writeEnd;
         return true;
     }
 
     bool IsOpen()
     {
-        return g_output.load() != nullptr;
+        return g_pipe.load() != nullptr;
     }
 
     void* OutputHandle()
     {
-        return g_output.load();
+        return g_pipe.load();
     }
 
     void Write(std::wstring_view text)
     {
-        HANDLE output = g_output.load();
-        if (output != nullptr && output != INVALID_HANDLE_VALUE)
+        HANDLE pipe = g_pipe.load();
+        if (pipe == nullptr)
         {
-            DWORD written = 0;
-            WriteConsoleW(output, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+            return;
+        }
+
+        const std::string bytes = ToUtf8(text);
+        DWORD written = 0;
+        if (!WriteFile(pipe, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr))
+        {
+            // The viewer was closed. Keep the handle (the host may still hold it) but stop writing.
+            g_pipe = nullptr;
         }
     }
 }
