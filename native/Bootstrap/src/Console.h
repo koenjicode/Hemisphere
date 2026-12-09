@@ -1,20 +1,19 @@
 #pragma once
 
-#include <filesystem>
 #include <string_view>
 
 namespace Hemisphere::Console
 {
-    // Starts HemisphereConsole.exe (from hemisphereDir) in its own window and connects a pipe to it.
-    // The window is a separate process, so closing it never closes the game; logging then simply stops.
-    // Returns false if the viewer could not be started.
-    bool Open(const std::filesystem::path& hemisphereDir);
+    // Opens a console window for the game process, titled "Hemisphere Console Log (<version> - <build>)".
+    // It belongs to the game, so it shares the game's taskbar button. Closing it ends the game: Windows does not
+    // let a process refuse that, so the close button is removed where the console host allows it.
+    bool Open();
 
     bool IsOpen();
 
-    // Write end of the pipe, or null. Owned by Console; valid for the life of the process.
+    // CONOUT$ handle, or null. Owned by Console; valid for the life of the process.
     void* OutputHandle();
 
-    // Writes text (may contain ANSI colour sequences) as UTF-8. No-op when the viewer is not running.
+    // Writes text (may contain ANSI colour sequences). No-op when the console is not open.
     void Write(std::wstring_view text);
 }

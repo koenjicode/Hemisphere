@@ -40,14 +40,14 @@ namespace Hemisphere
         // [Hemisphere] Console=1 in Hemisphere.ini opens a live log window. Missing file or key: no console.
         const auto iniPath = hemisphereDir / L"Hemisphere.ini";
         const bool wantConsole = GetPrivateProfileIntW(L"Hemisphere", L"Console", 0, iniPath.c_str()) != 0;
-        const bool consoleOpen = wantConsole && Console::Open(hemisphereDir);
+        const bool consoleOpen = wantConsole && Console::Open();
         const DWORD consoleError = consoleOpen ? 0 : GetLastError();
 
         Log::Open(hemisphereDir / L"Hemisphere.Bootstrap.log");
         Log::Info(L"Hemisphere bootstrap " HEMISPHERE_VERSION_W L" (" HEMISPHERE_BUILD_ID_W L") starting. Folder: " + hemisphereDir.wstring());
         if (wantConsole && !consoleOpen)
         {
-            Log::Error(L"Console=1 but HemisphereConsole.exe could not be started: " + std::to_wstring(consoleError));
+            Log::Error(L"Console=1 but no console window could be opened: " + std::to_wstring(consoleError));
         }
 
         HMODULE game = GetModuleHandleW(nullptr);

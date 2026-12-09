@@ -5,8 +5,7 @@ using System.Threading.Channels;
 namespace Hemisphere.Host.Logging;
 
 /// <summary>
-/// Writes Hemisphere.log and, when the bootstrap started one, the live console window (HemisphereConsole.exe,
-/// fed through a pipe). Thread-safe. The file is flushed on every line so a crash keeps the log; the console is
+/// Writes Hemisphere.log and, when the bootstrap started one, the live console window. Thread-safe. The file is flushed on every line so a crash keeps the log; the console is
 /// written from a background thread so a slow or closed window never holds up the game thread.
 /// </summary>
 internal static class Logger
@@ -73,7 +72,7 @@ internal static class Logger
 
     private static string Colorize(string time, string level, string source, string message, Exception? exception)
     {
-        // ANSI colours; HemisphereConsole.exe turns on virtual terminal processing.
+        // ANSI colours; the bootstrap turned on virtual terminal processing.
         var levelColor = level switch
         {
             "DEBUG" => "\e[90m",
@@ -93,10 +92,10 @@ internal static class Logger
 
     private static void PumpConsole(ChannelReader<string> reader, nint consoleOutput)
     {
-        // consoleOutput is the write end of the pipe to HemisphereConsole.exe, owned by the bootstrap.
+        // consoleOutput is the CONOUT$ handle, owned by the bootstrap.
         var handle = new SafeFileHandle(consoleOutput, ownsHandle: false);
-        var pipe = new FileStream(handle, FileAccess.Write, 1);
-        var stdout = new StreamWriter(pipe, new UTF8Encoding(false), 4096);
+        var stream = new FileStream(handle, FileAccess.Write, 1);
+        var stdout = new StreamWriter(stream, new UTF8Encoding(false), 4096);
         try
         {
             while (reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
@@ -111,12 +110,12 @@ internal static class Logger
         }
         catch (IOException)
         {
-            // The console window was closed. Stop queueing lines for it; the game and the log file carry on.
+            // The console stopped accepting output. Stop queueing lines for it; the log file carries on.
             var channel = Interlocked.Exchange(ref _console, null);
             channel?.Writer.TryComplete();
             lock (Gate)
             {
-                _writer?.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] [INFO] [Hemisphere] Console window closed; logging continues in this file.");
+                _writer?.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] [INFO] [Hemisphere] Console output stopped; logging continues in this file.");
             }
         }
         catch (Exception ex)
