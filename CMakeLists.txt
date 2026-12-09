@@ -8,7 +8,16 @@
 #   cmake --preset default
 #   cmake --build --preset release
 cmake_minimum_required(VERSION 3.25)
-project(Hemisphere VERSION 0.1.0 LANGUAGES CXX)
+
+# The version lives in Directory.Build.props only; both the .NET and native sides use it from there.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/Directory.Build.props" _props)
+if(NOT _props MATCHES "<Version>([0-9]+\\.[0-9]+\\.[0-9]+)</Version>")
+    message(FATAL_ERROR "No <Version>x.y.z</Version> in Directory.Build.props")
+endif()
+set(HEMISPHERE_VERSION "${CMAKE_MATCH_1}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Directory.Build.props")
+
+project(Hemisphere VERSION ${HEMISPHERE_VERSION} LANGUAGES CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
     message(FATAL_ERROR "Hemisphere targets Windows only.")
@@ -19,12 +28,25 @@ set(HEMISPHERE_DIST_DIR "${CMAKE_SOURCE_DIR}/dist" CACHE PATH "Where the install
 
 find_program(DOTNET_EXECUTABLE dotnet REQUIRED)
 
+# ---- Build info ---------------------------------------------------------------------------------------------
+# Regenerated on every build (files only change when the commit or dirty state does).
+set(HEMISPHERE_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
+add_custom_target(HemisphereBuildInfo
+    COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DOUT_DIR=${HEMISPHERE_GENERATED_DIR}
+            -DVERSION=${HEMISPHERE_VERSION} -P "${CMAKE_SOURCE_DIR}/cmake/GenerateBuildInfo.cmake"
+    BYPRODUCTS "${HEMISPHERE_GENERATED_DIR}/BuildInfo.h" "${HEMISPHERE_GENERATED_DIR}/BuildInfo.props"
+    COMMENT "Generating build info"
+    VERBATIM)
+
 # ---- Native -------------------------------------------------------------------------------------------------
 add_subdirectory(native/Bootstrap)
+target_include_directories(HemisphereBootstrap PRIVATE "${HEMISPHERE_GENERATED_DIR}")
+target_compile_definitions(HemisphereBootstrap PRIVATE HEMISPHERE_HAS_BUILD_INFO)
+add_dependencies(HemisphereBootstrap HemisphereBuildInfo)
 
 # ---- Managed ------------------------------------------------------------------------------------------------
 # dotnet does its own incremental build, so these targets simply run every time.
-set(_dotnet_args -c $<CONFIG> --nologo -v:minimal)
+set(_dotnet_args -c $<CONFIG> --nologo -v:minimal "-p:HemisphereBuildInfoProps=${HEMISPHERE_GENERATED_DIR}/BuildInfo.props")
 
 add_custom_target(HemisphereManaged ALL
     COMMAND "${DOTNET_EXECUTABLE}" publish "${CMAKE_SOURCE_DIR}/src/Hemisphere.Host/Hemisphere.Host.csproj"
@@ -32,6 +54,7 @@ add_custom_target(HemisphereManaged ALL
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     COMMENT "Publishing Hemisphere.Host and Hemisphere.API to dist/Hemisphere"
     VERBATIM)
+add_dependencies(HemisphereManaged HemisphereBuildInfo)
 
 if(HEMISPHERE_BUILD_SAMPLES)
     set(HEMISPHERE_SAMPLE_PLUGINS HelloWorld)

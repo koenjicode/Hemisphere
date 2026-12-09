@@ -1,12 +1,19 @@
-using System.Text;
+﻿using System.Text;
+using Microsoft.Win32.SafeHandles;
+using System.Threading.Channels;
 
 namespace Hemisphere.Host.Logging;
 
-/// <summary>Writes Hemisphere.log. Thread-safe; flushes every line so a crash keeps the log.</summary>
+/// <summary>
+/// Writes Hemisphere.log and, when the bootstrap opened one, the live console window. Thread-safe.
+/// The file is flushed on every line so a crash keeps the log; the console is written from a background
+/// thread so a slow console never holds up the game thread.
+/// </summary>
 internal static class Logger
 {
     private static readonly Lock Gate = new();
     private static StreamWriter? _writer;
+    private static Channel<string>? _console;
 
     public static void Open(string path)
     {
@@ -19,9 +26,32 @@ internal static class Logger
         }
     }
 
+    /// <summary>Mirrors log lines to the console window the native bootstrap opened.</summary>
+    public static void EnableConsole(nint consoleOutput)
+    {
+        lock (Gate)
+        {
+            if (_console is not null)
+            {
+                return;
+            }
+
+            _console = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+            var reader = _console.Reader;
+            var thread = new Thread(() => PumpConsole(reader, consoleOutput))
+            {
+                IsBackground = true,
+                Name = "Hemisphere console",
+                Priority = ThreadPriority.BelowNormal,
+            };
+            thread.Start();
+        }
+    }
+
     public static void Write(string level, string source, string message, Exception? exception = null)
     {
-        var line = $"[{DateTime.Now:HH:mm:ss.fff}] [{level}] [{source}] {message}";
+        var time = DateTime.Now.ToString("HH:mm:ss.fff");
+        var line = $"[{time}] [{level}] [{source}] {message}";
         if (exception is not null)
         {
             line += Environment.NewLine + exception;
@@ -31,6 +61,8 @@ internal static class Logger
         {
             _writer?.WriteLine(line);
         }
+
+        _console?.Writer.TryWrite(Colorize(time, level, source, message, exception));
     }
 
     public static void Info(string message) => Write("INFO", "Hemisphere", message);
@@ -38,6 +70,52 @@ internal static class Logger
     public static void Warning(string message) => Write("WARN", "Hemisphere", message);
 
     public static void Error(string message, Exception? exception = null) => Write("ERROR", "Hemisphere", message, exception);
+
+    private static string Colorize(string time, string level, string source, string message, Exception? exception)
+    {
+        // ANSI colours; the bootstrap turned on virtual terminal processing for the console.
+        var levelColor = level switch
+        {
+            "DEBUG" => "\e[90m",
+            "WARN" => "\e[93m",
+            "ERROR" => "\e[91m",
+            _ => "\e[97m",
+        };
+        var messageColor = level is "WARN" or "ERROR" ? levelColor : "\e[0m";
+        var text = $"\e[90m[{time}]\e[0m {levelColor}{level,-5}\e[0m \e[36m[{source}]\e[0m {messageColor}{message}\e[0m";
+        if (exception is not null)
+        {
+            text += $"\n\e[91m{exception}\e[0m";
+        }
+
+        return text + "\n";
+    }
+
+    private static void PumpConsole(ChannelReader<string> reader, nint consoleOutput)
+    {
+        try
+        {
+            // The bootstrap owns the handle; it lives as long as the game. UTF-8 because it set the console code page.
+            var handle = new SafeFileHandle(consoleOutput, ownsHandle: false);
+            using var stdout = new StreamWriter(new FileStream(handle, FileAccess.Write, 1), new UTF8Encoding(false), 4096);
+            while (reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
+            {
+                while (reader.TryRead(out var text))
+                {
+                    stdout.Write(text);
+                }
+
+                stdout.Flush();
+            }
+        }
+        catch (Exception ex)
+        {
+            lock (Gate)
+            {
+                _writer?.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] [ERROR] [Hemisphere] Console output stopped.{Environment.NewLine}{ex}");
+            }
+        }
+    }
 }
 
 /// <summary>Per-plugin view of the log.</summary>

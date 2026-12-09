@@ -8,8 +8,13 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- The one place the Hemisphere version is set. CMakeLists.txt reads it from here for the native side. -->
     <Version>0.1.0</Version>
     <Authors>Jordan Addams</Authors>
     <Product>Hemisphere</Product>
   </PropertyGroup>
+
+  <!-- CMake builds pass the generated build id (git hash). It ends up in AssemblyInformationalVersion. -->
+  <Import Project="$(HemisphereBuildInfoProps)"
+          Condition="'$(HemisphereBuildInfoProps)' != '' and Exists('$(HemisphereBuildInfoProps)')" />
 </Project>

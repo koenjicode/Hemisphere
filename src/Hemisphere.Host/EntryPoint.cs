@@ -1,3 +1,4 @@
+﻿using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Hemisphere.Host.Framework;
@@ -27,7 +28,7 @@ public static class EntryPoint
                 return 2; // bootstrap and host were built from different versions
             }
 
-            Start(new string(args->HemisphereDirectory), args->GameModuleBase, checked((nint)args->GameModuleSize));
+            Start(new string(args->HemisphereDirectory), args->GameModuleBase, checked((nint)args->GameModuleSize), args->ConsoleOutput);
             return 0;
         }
         catch (Exception ex)
@@ -45,11 +46,25 @@ public static class EntryPoint
         }
     }
 
+    /// <summary>"0.1.0 - abc12345-dirty": the version plus the build id CMake stamps in ("local" otherwise).</summary>
+    private static string BuildVersion()
+    {
+        var informational = typeof(EntryPoint).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
+        var plus = informational.IndexOf('+');
+        return plus < 0 ? $"{informational} - local" : $"{informational[..plus]} - {informational[(plus + 1)..]}";
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Start(string hemisphereDirectory, nint moduleBase, nint moduleSize)
+    private static void Start(string hemisphereDirectory, nint moduleBase, nint moduleSize, nint consoleOutput)
     {
         Logger.Open(Path.Combine(hemisphereDirectory, "Hemisphere.log"));
-        Logger.Info($"Hemisphere {typeof(EntryPoint).Assembly.GetName().Version} on .NET {Environment.Version}.");
+        if (consoleOutput != 0)
+        {
+            Logger.EnableConsole(consoleOutput);
+        }
+
+        Logger.Info($"Hemisphere {BuildVersion()} on .NET {Environment.Version}.");
         Logger.Info($"Game module at 0x{moduleBase:X}, size 0x{moduleSize:X}.");
 
         var scanner = new SigScanner(moduleBase, moduleSize);

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.25)
+﻿cmake_minimum_required(VERSION 3.25)
 project(HemisphereBootstrap LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -29,10 +29,13 @@ add_library(HemisphereBootstrap SHARED
     src/AsiEntry.cpp
     src/Bootstrap.cpp
     src/Bootstrap.h
+    src/Console.cpp
+    src/Console.h
     src/DotNetHost.cpp
     src/DotNetHost.h
     src/Log.cpp
     src/Log.h
+    src/Version.h
 )
 
 target_include_directories(HemisphereBootstrap PRIVATE "${HEMISPHERE_NETHOST_DIR}")

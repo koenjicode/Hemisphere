@@ -12,6 +12,7 @@ namespace Hemisphere::DotNetHost
         void* gameModuleBase;
         unsigned long long gameModuleSize;
         const wchar_t* hemisphereDirectory;
+        void* consoleOutput; // CONOUT$ handle of the live log console, or null when there is none
     };
 
     // Starts the .NET runtime from <hemisphereDir>/Hemisphere.Host.runtimeconfig.json and calls

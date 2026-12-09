@@ -17,4 +17,9 @@
     <PackageReference Include="Reloaded.Hooks" Version="4.3.3" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Default settings, read by the native bootstrap from dist/Hemisphere/Hemisphere.ini. -->
+    <None Include="Hemisphere.ini" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

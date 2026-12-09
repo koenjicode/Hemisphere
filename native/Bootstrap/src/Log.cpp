@@ -1,5 +1,7 @@
 #include "Log.h"
 
+#include "Console.h"
+
 #include <Windows.h>
 
 #include <cstdio>
@@ -29,6 +31,15 @@ namespace
         {
             fputws(line.c_str(), g_file);
             fflush(g_file);
+        }
+
+        if (Hemisphere::Console::IsOpen())
+        {
+            // Same look as the managed host's lines: dim grey for the bootstrap, red for errors.
+            const bool error = std::wstring_view(level) == L"ERROR";
+            std::wstring colored = error ? L"\x1b[91m" : L"\x1b[90m";
+            colored.append(prefix).append(L"[Bootstrap] ").append(message).append(L"\x1b[0m\n");
+            Hemisphere::Console::Write(colored);
         }
     }
 }
