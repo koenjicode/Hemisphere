@@ -1,0 +1,18 @@
+﻿{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "default",
+      "displayName": "Windows x64 (Visual Studio 2022)",
+      "description": "Multi-config Visual Studio build; pick Release or Debug when building.",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build"
+    }
+  ],
+  "buildPresets": [
+    { "name": "release", "displayName": "Release", "configurePreset": "default", "configuration": "Release" },
+    { "name": "debug", "displayName": "Debug", "configurePreset": "default", "configuration": "Debug" }
+  ]
+}

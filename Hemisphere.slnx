@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/HelloWorld/HelloWorld.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Hemisphere.API/Hemisphere.API.csproj" />
+    <Project Path="src/Hemisphere.Host/Hemisphere.Host.csproj" />
+  </Folder>
+</Solution>

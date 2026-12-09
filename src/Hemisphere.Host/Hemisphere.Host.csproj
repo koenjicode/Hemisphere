@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Managed host loaded into Tekken 8 by the Hemisphere bootstrap. Not referenced by plugins.</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Produces Hemisphere.Host.runtimeconfig.json, which the native bootstrap starts the runtime from. -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RollForward>LatestPatch</RollForward>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Hemisphere.API\Hemisphere.API.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reloaded.Hooks" Version="4.3.3" />
+  </ItemGroup>
+
+</Project>
