@@ -115,6 +115,31 @@ internal sealed class GameAddresses : IGameAddresses
             "E8 ?? ?? ?? ?? 90 48 8B 4C 24 30 48 85 C9 74 06 E8 ?? ?? ?? ?? 90 48 8B 4C 24 20 48 85 C9 74 06 E8 ?? ?? ?? ?? 90 48 8B 8C 24 40 01 00 00",
             static (s, match) => s.ResolveRelative(match, 1, 5)),
 
+        // g_dialogLauncher at +9BE1358, through `mov r13, [g_dialogLauncher]`.
+        new(GameAddress.DialogLauncher,
+            "4C 8B 2D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 89 45 7F",
+            static (s, match) => s.ResolveRelative(match, 3, 7)),
+
+        // MenuPad vtable at +85B0AF0, through the constructor's `lea rax, [vtable]`.
+        new(GameAddress.MenuPadVtable,
+            "48 8D 05 ?? ?? ?? ?? 48 89 03 48 8D 4B 08 E8 ?? ?? ?? ?? 90 C7 43 28 00 00 00 00",
+            static (s, match) => s.ResolveRelative(match, 3, 7)),
+
+        // g_helpDialogLauncher at +9BE1B98, through `mov rbx, [g_helpDialogLauncher]`.
+        new(GameAddress.HelpDialogLauncher,
+            "48 8B 1D ?? ?? ?? ?? 8B F9 48 85 DB 74 65 48 8B 03",
+            static (s, match) => s.ResolveRelative(match, 3, 7)),
+
+        // Dialog_OnFinished at +2E8D440.
+        new(GameAddress.DialogFinished,
+            "48 89 5C 24 20 56 57 41 57 48 83 EC 20 4C 8B 0D ?? ?? ?? ??",
+            static (_, match) => match),
+
+        // std::string::assign at +0D413E0, through a call site.
+        new(GameAddress.StdStringAssign,
+            "E8 ?? ?? ?? ?? 0F 57 C0 48 C7 05 ?? ?? ?? ?? 00 00 00 00 B9 00 05 00 00",
+            static (s, match) => s.ResolveRelative(match, 1, 5)),
+
         // g_padManager at +9BDCB48, through `mov rdi, [g_padManager]`.
         new(GameAddress.PadManager,
             "48 8B 3D ?? ?? ?? ?? 0F B6 8F 09 1C 00 00 84 C9",

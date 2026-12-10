@@ -121,6 +121,18 @@ public interface IMainMenuEntry : IDisposable
     bool ShowNewIcon { get; set; }
 
     /// <summary>Raised on the game thread when the player chooses the entry. The menu stays open.</summary>
-    /// <remarks>An exception thrown by a handler is logged and does not reach the game.</remarks>
+    /// <remarks>Not raised while the entry has sub options: choosing it opens them instead. An exception thrown by a
+    /// handler is logged and does not reach the game.</remarks>
     event Action? OnTriggered;
+
+    /// <summary>Adds a sub option under this entry.</summary>
+    /// <remarks>
+    /// While the entry has at least one sub option, choosing it opens a sub menu, titled with the entry's label,
+    /// that lists them (the game does the same for its own entries with sub menus, and cancel goes back). Sub options
+    /// can have sub options of their own. Disposing this entry also disposes its sub options. Takes effect the next
+    /// time the main menu opens. Not available on bottom bar buttons.
+    /// </remarks>
+    /// <param name="options">Label and initial state of the sub option. <see cref="MainMenuEntryOptions.AfterItemId"/>
+    /// can name another sub option of this entry.</param>
+    IMainMenuEntry AddSubEntry(MainMenuEntryOptions options);
 }

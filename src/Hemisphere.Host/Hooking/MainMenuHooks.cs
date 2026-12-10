@@ -61,6 +61,8 @@ internal sealed unsafe class MainMenuHooks
     private const int MenuId = 0x00;          // int
     private const int MenuTitleTextId = 0x08; // const char*
     private const int MenuItemIds = 0x10;     // std::vector<int>: first, last, end
+    private const int MenuFlag = 0x28;        // bool, unknown; sub menus copy the game's own sub menu's value
+    private const int GameSubMenuId = 4;      // a game sub menu (opened from an Offline tab item), used as template
 
     // ItemDef (map value, 0x68 bytes).
     private const int ItemNextMode = 0x00;     // int: mode to switch to after the action (0 = none)
@@ -92,6 +94,7 @@ internal sealed unsafe class MainMenuHooks
     private readonly Dictionary<int, (nint Label, nint Description)> _textIds = [];
     private readonly SortedDictionary<int, MainMenuTab> _tabs = [];
     private readonly Dictionary<int, nint> _tabTextIds = [];
+    private readonly Dictionary<int, int> _subMenuParents = []; // sub menu id -> parent item id
     private int _nextTabId = FirstTabId;
 
     // Other host services' text ids (prefix + int id), resolved by the same lookup hook.
@@ -204,6 +207,18 @@ internal sealed unsafe class MainMenuHooks
             var tabId = _nextTabId++;
             _tabTextIds[tabId] = Marshal.StringToHGlobalAnsi($"{TabTextIdPrefix}{tabId}");
             return tabId;
+        }
+    }
+
+    /// <summary>Reserves a menu id for the sub menu of a plugin entry. It shares the tab id range; its title is the
+    /// parent's label.</summary>
+    public int AllocateSubMenuId(int parentItemId)
+    {
+        lock (_gate)
+        {
+            var menuId = _nextTabId++;
+            _subMenuParents[menuId] = parentItemId;
+            return menuId;
         }
     }
 
@@ -440,13 +455,28 @@ internal sealed unsafe class MainMenuHooks
             }
         }
 
+        // Sub menus of entries that have sub options, before the sub options go into them.
+        var withChildren = entries.Where(e => e.SubMenuId != 0 && entries.Any(c => c.MenuId == e.SubMenuId))
+            .Select(e => e.SubMenuId)
+            .ToHashSet();
+        var template = FindValue(menus, GameSubMenuId);
+        var flag = template == 0 ? (byte)0 : *(byte*)(template + MenuFlag);
         foreach (var entry in entries)
         {
+            if (withChildren.Contains(entry.SubMenuId) && FindValue(menus, entry.SubMenuId) == 0)
+            {
+                InsertSubMenu(menus, entry.SubMenuId, _textIds[entry.ItemId].Label, flag);
+            }
+        }
+
+        foreach (var entry in entries)
+        {
+            var childMenu = withChildren.Contains(entry.SubMenuId) ? entry.SubMenuId : 0;
             if (entry.MenuId == MainMenuId.Shortcuts)
             {
                 if (FindValue(items, entry.ItemId) == 0)
                 {
-                    InsertItem(items, entry);
+                    InsertItem(items, entry, 0);
                     InsertItemId(controller + ShortcutIdsOffset, entry.ItemId, entry.AfterItemId, QuitShortcutId);
                 }
 
@@ -470,13 +500,13 @@ internal sealed unsafe class MainMenuHooks
                 continue;
             }
 
-            InsertItem(items, entry);
+            InsertItem(items, entry, childMenu);
             InsertItemId(menu + MenuItemIds, entry.ItemId, entry.AfterItemId);
         }
     }
 
     /// <summary>Adds an ItemDef node to the item map, laid out like the game's own (empty action, no next mode).</summary>
-    private void InsertItem(nint map, MainMenuEntry entry)
+    private void InsertItem(nint map, MainMenuEntry entry, int childMenu)
     {
         var node = NewNode(map, ItemNodeSize, entry.ItemId);
 
@@ -490,7 +520,7 @@ internal sealed unsafe class MainMenuHooks
         *(byte*)(item + ItemSelectableB) = 1;
         *(byte*)(item + ItemNewIcon) = entry.ShowNewIcon ? (byte)1 : (byte)0;
         *(byte*)(item + ItemLocked) = 0;
-        *(int*)(item + ItemChildMenu) = 0;
+        *(int*)(item + ItemChildMenu) = childMenu; // non-zero: deciding the item opens that menu
         *(nint*)(item + ItemActionImpl) = 0;
 
         LinkNode(map, node);
@@ -507,6 +537,18 @@ internal sealed unsafe class MainMenuHooks
         // The item list starts empty (null first/last/end) and the flag at +0x28 stays false.
         LinkNode(map, node);
         InsertItemId(controller + TabIdsOffset, tabId, null);
+    }
+
+    /// <summary>Adds a sub menu: a MenuDef node in the menu map, not in the tab list. The game opens it from the item
+    /// whose child menu id points at it, and lists it to the widget as a sub menu.</summary>
+    private void InsertSubMenu(nint map, int menuId, nint titleTextId, byte flag)
+    {
+        var node = NewNode(map, MenuNodeSize, menuId);
+        var menu = node + NodeValue;
+        *(int*)(menu + MenuId) = menuId;
+        *(nint*)(menu + MenuTitleTextId) = titleTextId;
+        *(byte*)(menu + MenuFlag) = flag;
+        LinkNode(map, node);
     }
 
     /// <summary>Allocates a zeroed tree node with the game's allocator, its links pointing at the map's head.</summary>

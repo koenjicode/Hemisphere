@@ -50,6 +50,29 @@ internal sealed class MainMenu : IMainMenu, IDisposable
 
     public IMainMenuEntry AddShortcut(MainMenuEntryOptions options) => AddEntry(MainMenuId.Shortcuts, options);
 
+    /// <summary>Adds a sub option under <paramref name="parent"/>, giving the parent a sub menu on first use.</summary>
+    internal MainMenuEntry AddSubEntry(MainMenuEntry parent, MainMenuEntryOptions options)
+    {
+        if (parent.MenuId == MainMenuId.Shortcuts)
+        {
+            throw new InvalidOperationException("Bottom bar buttons cannot have sub options.");
+        }
+
+        int subMenuId;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (parent.SubMenuId == 0)
+            {
+                parent.SubMenuId = hooks.AllocateSubMenuId(parent.ItemId);
+            }
+
+            subMenuId = parent.SubMenuId;
+        }
+
+        return (MainMenuEntry)AddEntry(subMenuId, options);
+    }
+
     public IMainMenuTab AddTab(string title)
     {
         ArgumentNullException.ThrowIfNull(title);
@@ -136,6 +159,7 @@ internal sealed class MainMenuEntry : IMainMenuEntry
 {
     private readonly MainMenu owner;
     private readonly Lock _gate = new();
+    private readonly List<MainMenuEntry> _children = [];
     private Action? _triggered;
     private bool _disposed;
 
@@ -157,6 +181,30 @@ internal sealed class MainMenuEntry : IMainMenuEntry
     public int MenuId { get; }
 
     public int? AfterItemId { get; }
+
+    /// <summary>Menu id of this entry's sub menu, given when its first sub option is added; 0 while it has none.</summary>
+    public int SubMenuId { get; set; }
+
+    public IMainMenuEntry AddSubEntry(MainMenuEntryOptions options)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+        }
+
+        var child = owner.AddSubEntry(this, options);
+        lock (_gate)
+        {
+            if (!_disposed)
+            {
+                _children.Add(child);
+                return child;
+            }
+        }
+
+        child.Dispose();
+        throw new ObjectDisposedException(nameof(MainMenuEntry));
+    }
 
     /// <summary>The owning plugin's log.</summary>
     public IPluginLog Log { get; }
@@ -231,6 +279,18 @@ internal sealed class MainMenuEntry : IMainMenuEntry
 
             _disposed = true;
             _triggered = null;
+        }
+
+        MainMenuEntry[] children;
+        lock (_gate)
+        {
+            children = [.. _children];
+            _children.Clear();
+        }
+
+        foreach (var child in children)
+        {
+            child.Dispose();
         }
 
         owner.Remove(this);

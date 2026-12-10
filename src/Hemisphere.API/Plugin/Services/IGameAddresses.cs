@@ -79,6 +79,25 @@ public static class GameAddress
     /// widget event that draws one navigation bar entry.</summary>
     public const string ButtonHelpWidgetOnAddHelp = "ButtonHelpWidget.OnAddHelp";
 
+    /// <summary><c>DialogLauncher* g_dialogLauncher</c>: the game's choice modal launcher (address of the pointer
+    /// variable). Behind <see cref="IModalGui"/>.</summary>
+    public const string DialogLauncher = "Dialog.Launcher";
+
+    /// <summary>The menu pad singleton's vtable (<c>+0x20</c> pressed, <c>+0x28</c> repeat, <c>+0x30</c> held bits).
+    /// Used to keep screens still behind Hemisphere's modals.</summary>
+    public const string MenuPadVtable = "MenuPad.Vtable";
+
+    /// <summary><c>HelpDialogLauncher* g_helpDialogLauncher</c>: the game's help modal launcher (address of the
+    /// pointer variable). Behind <see cref="IModalGui.ShowHelp"/>.</summary>
+    public const string HelpDialogLauncher = "HelpDialog.Launcher";
+
+    /// <summary><c>void Dialog_OnFinished(int result, uint requestId)</c>: called by the dialog launcher when a modal
+    /// closes, with the picked button (negative for cancel).</summary>
+    public const string DialogFinished = "Dialog.OnFinished";
+
+    /// <summary><c>void std::string::assign(std::string*, const char*, size_t)</c>, from the game's C++ runtime.</summary>
+    public const string StdStringAssign = "Std.String.Assign";
+
     /// <summary><c>PadManager* g_padManager</c>: the game's pad state (address of the pointer variable). Per pad slot
     /// (0xC4 bytes from <c>+0x3B0</c>) it holds held, pressed and repeat button bits; menus read slot 3. Behind <see cref="IPadState"/>.</summary>
     public const string PadManager = "Pad.Manager";

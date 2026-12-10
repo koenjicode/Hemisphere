@@ -1,0 +1,408 @@
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using System.Text;
+using Hemisphere.Host.Logging;
+using Hemisphere.Host.Memory;
+using Hemisphere.Plugin.Services;
+using Reloaded.Hooks.Definitions.X64;
+
+namespace Hemisphere.Host.Hooking;
+
+/// <summary>
+/// Host-wide side of <see cref="IModalGui"/>, on the game's dialog launcher (one native singleton). Screens build a
+/// request through its vtable (begin, description, cursor, buttons, flags, commit, which returns a request id); a
+/// coroutine of the launcher shows requests one at a time and, when one closes, calls a finish function with the
+/// picked button (negative for cancel) and the request id. That function is hooked to complete plugin requests.
+/// <list type="bullet">
+/// <item>Requests are built on the game thread, only while the launcher is idle; others wait in a queue.</item>
+/// <item>Input behind the modal: the game's screens run as fibers, and the Quit button keeps the main menu still by
+/// waiting for its dialog inside the menu's own fiber. Plugin code can't wait inside a fiber, so instead the fiber
+/// that asked for the modal (a screen's, when the request comes from a menu action) reads an empty menu pad until
+/// shortly after the modal closes. Requests made from the main game loop don't block anything.</item>
+/// <item>Text goes in as text ids <c>HEMI_MODAL_&lt;id&gt;</c>, resolved through <see cref="MainMenuHooks"/>' text
+/// lookup hook, so the game handles it like its own text.</item>
+/// </list>
+/// Layouts are from static analysis of the game build with PE timestamp 1794591136.
+/// </summary>
+internal sealed unsafe class ModalHooks
+{
+    private const string TextIdPrefix = "HEMI_MODAL_";
+
+    // Dialog launcher vtable slots.
+    private const int VtBegin = 0x08;           // void (launcher)
+    private const int VtSetDescription = 0x10;  // void (launcher, std::string* moved, bool isTextId)
+    private const int VtSetCursor = 0x18;       // void (launcher, int)
+    private const int VtAddButton = 0x20;       // void (launcher, std::string* moved, bool enabled, bool isTextId, bool ghost)
+    private const int VtCommit = 0x28;          // int (launcher): request id
+    private const int VtIsIdle = 0x38;          // bool (launcher): nothing shown or waiting
+    private const int VtSetCancelEnable = 0x50; // void (launcher, bool)
+
+    // Menu pad vtable slots that hand out button bits: (self, out, slot) and (self, out).
+    private static readonly int[] PadSlotReaders = [0x20, 0x28, 0x30];
+    private static readonly int[] PadReaders = [0x40, 0x48];
+    private const int UnblockDelayTicks = 2; // so the press that closed the modal doesn't reach the screen
+
+    [Function(CallingConventions.Microsoft)]
+    public delegate void FinishedFn(int result, uint requestId);
+
+    [Function(CallingConventions.Microsoft)]
+    public delegate nint PadSlotReadFn(nint pad, nint output, ulong slot);
+
+    [Function(CallingConventions.Microsoft)]
+    public delegate nint PadReadFn(nint pad, nint output);
+
+    // Help dialog launcher vtable slots.
+    private const int HelpVtSetId = 0x08;    // void (launcher, const {char*, size_t}* id): copies the id
+    private const int HelpVtOpen = 0x18;     // void (launcher)
+    private const int HelpVtIsClosed = 0x28; // bool (launcher): nothing pending or shown
+
+    /// <summary>A queued modal: a choice (<see cref="Options"/>) or a help page (<see cref="HelpId"/>).</summary>
+    private sealed record Request(
+        ModalChoiceOptions? Options, string? HelpId, TaskCompletionSource<int> Completion, IPluginLog Log, nint Fiber);
+
+    private readonly ConcurrentQueue<Request> _queue = new();
+    private readonly Lock _gate = new();
+    private readonly Dictionary<int, string> _texts = [];
+    private readonly Dictionary<uint, (Request Request, int[] TextIds)> _open = [];
+    private int _nextTextId = 1;
+
+    private Hook<FinishedFn>? _finished;
+    private nint _launcher; // address of the launcher pointer variable
+    private nint _helpLauncher; // address of the help launcher pointer variable
+    private Request? _openHelp;
+    private delegate* unmanaged<nint, byte*, nuint, void> _assign; // std::string::assign(const char*, size)
+    private Framework.Framework? _framework;
+
+    // Fibers whose menu pad reads are blanked, with how many modals hold each (game thread only).
+    private readonly Dictionary<nint, int> _blocked = [];
+    private readonly List<Hook<PadSlotReadFn>> _padSlotHooks = [];
+    private readonly List<Hook<PadReadFn>> _padHooks = [];
+    private delegate* unmanaged<nint> _currentFiber;
+    private nint _mainFiber;
+
+    public bool IsInstalled { get; private set; }
+
+    public bool IsHelpInstalled => IsInstalled && _helpLauncher != 0;
+
+    public void Install(GameAddresses addresses, MainMenuHooks text, Framework.Framework framework)
+    {
+        if (!addresses.TryGet(GameAddress.DialogLauncher, out var launcher)
+            || !addresses.TryGet(GameAddress.StdStringAssign, out var assign)
+            || !addresses.TryGet(GameAddress.DialogFinished, out var finished))
+        {
+            Logger.Warning("No dialog launcher on this game version: IModalGui will not show modals.");
+            return;
+        }
+
+        _launcher = launcher;
+        _assign = (delegate* unmanaged<nint, byte*, nuint, void>)assign;
+        _framework = framework;
+        text.AddTextSource(TextIdPrefix, ResolveText);
+        _finished = new Hook<FinishedFn>(finished, OnFinished);
+        _finished.Enable();
+        framework.Update += _ => Pump();
+        IsInstalled = true;
+
+        if (addresses.TryGet(GameAddress.HelpDialogLauncher, out var helpLauncher))
+        {
+            _helpLauncher = helpLauncher;
+        }
+        else
+        {
+            Logger.Warning("No help dialog launcher on this game version: IModalGui.ShowHelp will not show modals.");
+        }
+
+        if (addresses.TryGet(GameAddress.MenuPadVtable, out var padVtable))
+        {
+            InstallInputBlock(padVtable);
+        }
+        else
+        {
+            Logger.Warning("No menu pad vtable: screens behind Hemisphere's modals will still take input.");
+        }
+    }
+
+    private void InstallInputBlock(nint vtable)
+    {
+        // GetCurrentFiber is an inline read of gs:[0x20], so it comes from a tiny native stub.
+        ReadOnlySpan<byte> stub = [0x65, 0x48, 0x8B, 0x04, 0x25, 0x20, 0x00, 0x00, 0x00, 0xC3]; // mov rax, gs:[20h]; ret
+        var code = VirtualAlloc(0, (nuint)stub.Length, 0x3000, 0x40);
+        if (code == 0)
+        {
+            Logger.Warning("Could not allocate the fiber stub: screens behind Hemisphere's modals will still take input.");
+            return;
+        }
+
+        stub.CopyTo(new Span<byte>((void*)code, stub.Length));
+        _currentFiber = (delegate* unmanaged<nint>)code;
+
+        foreach (var slot in PadSlotReaders)
+        {
+            var index = _padSlotHooks.Count;
+            _padSlotHooks.Add(new Hook<PadSlotReadFn>(((nint*)vtable)[slot / 8],
+                (pad, output, padSlot) => Blank(_padSlotHooks[index].Original(pad, output, padSlot))));
+            _padSlotHooks[index].Enable();
+        }
+
+        foreach (var slot in PadReaders)
+        {
+            var index = _padHooks.Count;
+            _padHooks.Add(new Hook<PadReadFn>(((nint*)vtable)[slot / 8],
+                (pad, output) => Blank(_padHooks[index].Original(pad, output))));
+            _padHooks[index].Enable();
+        }
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern nint VirtualAlloc(nint address, nuint size, uint type, uint protect);
+
+    private nint CurrentFiber => _currentFiber == null ? 0 : _currentFiber();
+
+    /// <summary>Blanks a menu pad read made from a blocked fiber.</summary>
+    private nint Blank(nint output)
+    {
+        if (_blocked.Count != 0 && output != 0 && _blocked.ContainsKey(CurrentFiber))
+        {
+            *(uint*)output = 0;
+        }
+
+        return output;
+    }
+
+    private void Block(nint fiber)
+    {
+        if (fiber != 0)
+        {
+            _blocked[fiber] = _blocked.GetValueOrDefault(fiber) + 1;
+        }
+    }
+
+    private void Unblock(nint fiber)
+    {
+        if (fiber != 0 && _blocked.TryGetValue(fiber, out var count))
+        {
+            if (count <= 1)
+            {
+                _blocked.Remove(fiber);
+            }
+            else
+            {
+                _blocked[fiber] = count - 1;
+            }
+        }
+    }
+
+    /// <summary>Queues a choice modal; it opens on the game thread once the launcher is idle.</summary>
+    public Task<int> ShowChoice(ModalChoiceOptions options, IPluginLog log) => Enqueue(options, null, log);
+
+    public Task ShowHelp(string helpId, IPluginLog log) => Enqueue(null, helpId, log);
+
+    private Task<int> Enqueue(ModalChoiceOptions? options, string? helpId, IPluginLog log)
+    {
+        var completion = new TaskCompletionSource<int>();
+
+        // Called from a screen's fiber (a menu action): hold that screen still until the modal is gone.
+        nint blockFiber = 0;
+        if (_framework?.IsGameThread == true && _currentFiber != null)
+        {
+            var current = CurrentFiber;
+            if (current != _mainFiber)
+            {
+                blockFiber = current;
+                Block(blockFiber);
+            }
+        }
+
+        _queue.Enqueue(new Request(options, helpId, completion, log, blockFiber));
+        return completion.Task;
+    }
+
+    private string? ResolveText(int id)
+    {
+        lock (_gate)
+        {
+            return _texts.GetValueOrDefault(id);
+        }
+    }
+
+    private nint Vt(nint launcher, int slot) => (*(nint**)launcher)[slot / 8];
+
+    private void Pump()
+    {
+        // The engine tick runs on the thread's main fiber; screens run on their own.
+        if (_currentFiber != null)
+        {
+            _mainFiber = CurrentFiber;
+        }
+
+        var help = _helpLauncher == 0 ? 0 : *(nint*)_helpLauncher;
+        if (_openHelp is { } openHelp)
+        {
+            if (help != 0 && ((delegate* unmanaged<nint, byte>)Vt(help, HelpVtIsClosed))(help) == 0)
+            {
+                return; // still open
+            }
+
+            _openHelp = null;
+            Finish(openHelp, 0);
+        }
+
+        if (_queue.IsEmpty)
+        {
+            return;
+        }
+
+        // One modal at a time across both launchers.
+        var launcher = *(nint*)_launcher;
+        if (launcher == 0 || ((delegate* unmanaged<nint, byte>)Vt(launcher, VtIsIdle))(launcher) == 0
+            || (help != 0 && ((delegate* unmanaged<nint, byte>)Vt(help, HelpVtIsClosed))(help) == 0))
+        {
+            return;
+        }
+
+        if (!_queue.TryDequeue(out var request))
+        {
+            return;
+        }
+
+        try
+        {
+            if (request.HelpId is { } helpId)
+            {
+                if (help == 0)
+                {
+                    throw new InvalidOperationException("The game's help dialog launcher is not available.");
+                }
+
+                OpenHelp(help, helpId);
+                _openHelp = request;
+            }
+            else
+            {
+                Open(launcher, request);
+            }
+        }
+        catch (Exception ex)
+        {
+            request.Log.Error("Opening a modal failed.", ex);
+            Unblock(request.Fiber);
+            request.Completion.TrySetException(ex);
+        }
+    }
+
+    private void OpenHelp(nint help, string helpId)
+    {
+        var bytes = Encoding.UTF8.GetBytes(helpId);
+        fixed (byte* data = bytes)
+        {
+            var view = stackalloc nint[2];
+            view[0] = (nint)data;
+            view[1] = bytes.Length;
+            ((delegate* unmanaged<nint, nint, void>)Vt(help, HelpVtSetId))(help, (nint)view);
+        }
+
+        ((delegate* unmanaged<nint, void>)Vt(help, HelpVtOpen))(help);
+    }
+
+    private void Open(nint launcher, Request request)
+    {
+        var options = request.Options!;
+        var textIds = new int[options.Options.Count + 1];
+        lock (_gate)
+        {
+            textIds[0] = AddText(options.Text);
+            for (var i = 0; i < options.Options.Count; i++)
+            {
+                textIds[i + 1] = AddText(options.Options[i]);
+            }
+        }
+
+        ((delegate* unmanaged<nint, void>)Vt(launcher, VtBegin))(launcher);
+        using (var description = new NativeString(_assign, $"{TextIdPrefix}{textIds[0]}"))
+        {
+            ((delegate* unmanaged<nint, nint, byte, void>)Vt(launcher, VtSetDescription))(launcher, description.Address, 1);
+        }
+
+        ((delegate* unmanaged<nint, int, void>)Vt(launcher, VtSetCursor))(launcher, options.DefaultOption);
+        for (var i = 0; i < options.Options.Count; i++)
+        {
+            using var label = new NativeString(_assign, $"{TextIdPrefix}{textIds[i + 1]}");
+            ((delegate* unmanaged<nint, nint, byte, byte, byte, void>)Vt(launcher, VtAddButton))(launcher, label.Address, 1, 1, 0);
+        }
+
+        ((delegate* unmanaged<nint, byte, void>)Vt(launcher, VtSetCancelEnable))(launcher, options.CanCancel ? (byte)1 : (byte)0);
+        var id = (uint)((delegate* unmanaged<nint, int>)Vt(launcher, VtCommit))(launcher);
+        lock (_gate)
+        {
+            _open[id] = (request, textIds);
+        }
+    }
+
+    private int AddText(string text)
+    {
+        var id = _nextTextId++;
+        _texts[id] = text;
+        return id;
+    }
+
+    private void OnFinished(int result, uint requestId)
+    {
+        _finished!.Original(result, requestId);
+
+        (Request Request, int[] TextIds) open;
+        lock (_gate)
+        {
+            if (!_open.Remove(requestId, out open))
+            {
+                return;
+            }
+        }
+
+        // The texts are kept until the box is gone from screen, then dropped.
+        _ = _framework!.RunOnTick(() =>
+        {
+            lock (_gate)
+            {
+                foreach (var id in open.TextIds)
+                {
+                    _texts.Remove(id);
+                }
+            }
+
+            return true;
+        }, TimeSpan.Zero, 60, CancellationToken.None);
+
+        Finish(open.Request, result < 0 ? -1 : result);
+    }
+
+    /// <summary>Completes a request on the game thread, so awaiting plugins continue there. The screen stays blocked
+    /// a little longer so the press that closed the modal doesn't reach it.</summary>
+    private void Finish(Request request, int value)
+    {
+        _ = _framework!.RunOnGameThread(() => request.Completion.TrySetResult(value));
+        _ = _framework.RunOnTick(() =>
+        {
+            Unblock(request.Fiber);
+            return true;
+        }, TimeSpan.Zero, UnblockDelayTicks, CancellationToken.None);
+    }
+
+    /// <summary>A zeroed MSVC <c>std::string</c> (0x20 bytes) filled with the game's own assign, so the game can free
+    /// its buffer. The launcher moves from it; only the 0x20 bytes are freed here.</summary>
+    private readonly struct NativeString : IDisposable
+    {
+        public NativeString(delegate* unmanaged<nint, byte*, nuint, void> assign, string text)
+        {
+            Address = (nint)NativeMemory.AllocZeroed(0x20);
+            var bytes = Encoding.UTF8.GetBytes(text);
+            fixed (byte* data = bytes)
+            {
+                assign(Address, data, (nuint)bytes.Length);
+            }
+        }
+
+        public nint Address { get; }
+
+        public void Dispose() => NativeMemory.Free((void*)Address);
+    }
+}

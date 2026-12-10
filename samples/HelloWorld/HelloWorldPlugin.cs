@@ -17,6 +17,7 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
     [PluginService] private IMainMenu MainMenu { get; set; } = null!;
     [PluginService] private INavBar NavBar { get; set; } = null!;
     [PluginService] private IPadState Pad { get; set; } = null!;
+    [PluginService] private IModalGui Modal { get; set; } = null!;
 
     private IMainMenuTab? _menuTab;
     private IMainMenuEntry? _menuEntry;
@@ -40,7 +41,21 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
             Description = "Added by the Hello World plugin.",
             ShowNewIcon = true,
         });
-        _menuEntry.OnTriggered += () => Log.Info("Hello from the main menu!");
+
+        // Sub options: choosing "Hello World" opens a sub menu with these two.
+        var choiceTest = _menuEntry.AddSubEntry(new MainMenuEntryOptions
+        {
+            Label = "Choice Modal Test",
+            Description = "Asks a question in the game's choice modal.",
+        });
+        choiceTest.OnTriggered += AskFromMenu;
+
+        var helpTest = _menuEntry.AddSubEntry(new MainMenuEntryOptions
+        {
+            Label = "Help Modal Test",
+            Description = "Shows one of training mode's help pages.",
+        });
+        helpTest.OnTriggered += ShowHelpFromMenu;
 
         // A button in the bar along the bottom of the main menu, just before Quit.
         _shortcut = MainMenu.AddShortcut(new MainMenuEntryOptions
@@ -58,6 +73,43 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
             ShowWhen = context => context.Screen == NavBarScreen.MainMenu,
         });
         Pad.ButtonsPressed += OnButtonsPressed;
+    }
+
+    // Picking the menu entry asks a question in the game's own choice modal.
+    private async void AskFromMenu()
+    {
+        try
+        {
+            var choice = await Modal.ShowChoice(new ModalChoiceOptions
+            {
+                Text = "Hello from Hemisphere! Are you enjoying your plugins?",
+                Options = ["Yes", "No"],
+            });
+
+            Log.Info(choice switch
+            {
+                0 => "Glad to hear it!",
+                1 => "We'll keep working on it.",
+                _ => "No answer, maybe next time.",
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("The hello modal failed.", ex);
+        }
+    }
+
+    private async void ShowHelpFromMenu()
+    {
+        try
+        {
+            await Modal.ShowHelp("practice_help_01");
+            Log.Info("The help modal was closed.");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("The help modal failed.", ex);
+        }
     }
 
     private void OnButtonsPressed(PadInput input)
