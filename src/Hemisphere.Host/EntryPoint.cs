@@ -6,6 +6,7 @@ using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Interop;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
+using Hemisphere.Host.IoC;
 using Hemisphere.Host.Plugins;
 
 namespace Hemisphere.Host;
@@ -13,7 +14,7 @@ namespace Hemisphere.Host;
 /// <summary>Called once by the native bootstrap (native/Bootstrap/src/DotNetHost.cpp) on its own thread.</summary>
 public static class EntryPoint
 {
-    private static FrameworkCore? _framework;
+    private static Framework.Framework? _framework;
     private static EngineHooks? _engineHooks;
     private static PluginManager? _plugins;
 
@@ -92,11 +93,15 @@ public static class EntryPoint
 
         InitializePolarisStructs(hemisphereDirectory, moduleBase, moduleSize);
 
-        _framework = new FrameworkCore();
+        _framework = new Framework.Framework();
         _engineHooks = new EngineHooks(_framework, addresses);
         _engineHooks.Install();
 
-        _plugins = new PluginManager(Path.Combine(hemisphereDirectory, "plugins"), _framework, scanner, addresses);
+        // Host-wide objects the per-plugin services are built from; the scanner and addresses are also shared
+        // with every plugin as services.
+        var services = new ScopedServiceRegistry(_framework, scanner, addresses);
+        Logger.Info($"Plugin services: {string.Join(", ", services.ServiceTypes.Select(static t => t.Name))}.");
+        _plugins = new PluginManager(Path.Combine(hemisphereDirectory, "plugins"), services);
 
         // Plugins initialise on the game thread so they can touch game state straight away. Without the tick
         // hook (unknown game version) there is no game thread to wait for, so load them here instead.

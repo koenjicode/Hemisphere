@@ -1,12 +1,13 @@
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
+using Hemisphere.Plugin.Services;
 using Reloaded.Hooks.Definitions.X64;
 
 namespace Hemisphere.Host.Hooking;
 
-/// <summary>Hemisphere's own hooks on the game loop. They feed <see cref="FrameworkCore"/>.</summary>
-internal sealed class EngineHooks(FrameworkCore framework, GameAddresses addresses)
+/// <summary>Hemisphere's own hooks on the game loop. They feed <see cref="Framework"/>.</summary>
+internal sealed class EngineHooks(Framework.Framework framework, GameAddresses addresses)
 {
     [Function(CallingConventions.Microsoft)]
     public delegate void EngineLoopTick(nint engineLoop);
@@ -41,7 +42,7 @@ internal sealed class EngineHooks(FrameworkCore framework, GameAddresses address
         }
         else
         {
-            Logger.Warning("No battle frame hook: BattleFrame events will not run.");
+            Logger.Warning("No battle frame hook: PreBattleFrame / PostBattleFrame events will not run.");
         }
     }
 
@@ -65,22 +66,22 @@ internal sealed class EngineHooks(FrameworkCore framework, GameAddresses address
         var update = new BattleFrameUpdate(flag != 0, stepTime);
         try
         {
-            framework.OnBattleFrame(update);
+            Battle.OnPreBattleFrame(update);
         }
         catch (Exception ex)
         {
-            Logger.Error("Battle frame dispatch failed.", ex);
+            Logger.Error("Pre battle frame dispatch failed.", ex);
         }
 
         _battle!.Original(flag, stepTime);
 
         try
         {
-            framework.OnBattleFrameEnd(update);
+            Battle.OnPostBattleFrame(update);
         }
         catch (Exception ex)
         {
-            Logger.Error("Battle frame end dispatch failed.", ex);
+            Logger.Error("Post battle frame dispatch failed.", ex);
         }
     }
 }

@@ -1,4 +1,5 @@
 ﻿using System.Text;
+using Hemisphere.Host.IoC;
 using Microsoft.Win32.SafeHandles;
 using System.Threading.Channels;
 
@@ -130,9 +131,18 @@ internal static class Logger
     }
 }
 
-/// <summary>Per-plugin view of the log.</summary>
-internal sealed class PluginLog(string source) : IPluginLog
+/// <summary>Per-plugin view of the log, tagged with the plugin class's name.</summary>
+[ScopedService(typeof(IPluginLog))]
+internal sealed class PluginLog : IPluginLog
 {
+    private readonly string source;
+
+    [ServiceConstructor]
+    public PluginLog(PluginIdentity identity) => source = identity.TypeName;
+
+    /// <summary>A log for host code that is not a plugin service.</summary>
+    public PluginLog(string source) => this.source = source;
+
     public void Debug(string message) => Logger.Write("DEBUG", source, message);
 
     public void Info(string message) => Logger.Write("INFO", source, message);

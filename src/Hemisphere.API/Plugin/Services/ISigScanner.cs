@@ -1,4 +1,4 @@
-namespace Hemisphere;
+namespace Hemisphere.Plugin.Services;
 
 /// <summary>Byte pattern scanning over the game executable's image.</summary>
 /// <remarks>Patterns are hex bytes separated by spaces, with <c>??</c> (or <c>?</c>) as a wildcard, for example

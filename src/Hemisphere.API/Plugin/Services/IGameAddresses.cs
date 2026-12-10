@@ -1,4 +1,4 @@
-namespace Hemisphere;
+namespace Hemisphere.Plugin.Services;
 
 /// <summary>Named addresses Hemisphere resolves at start-up from signatures. When a game patch moves code, a
 /// Hemisphere update fixes the signature here and every plugin using the name keeps working.</summary>

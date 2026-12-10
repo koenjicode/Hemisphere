@@ -1,39 +1,43 @@
 using Hemisphere;
+using Hemisphere.IoC;
+using Hemisphere.Plugin;
+using Hemisphere.Plugin.Services;
 
 namespace HelloWorld;
 
-/// <summary>Says hello, then counts battle frames. Shows the two ways to receive services: constructor
-/// parameters and <see cref="PluginServiceAttribute"/> properties.</summary>
-public sealed class HelloWorldPlugin(IPluginLog log) : IHemispherePlugin
+/// <summary>Says hello, then counts battle frames. Services arrive through <see cref="PluginServiceAttribute"/>
+/// properties, filled by Hemisphere before <see cref="Initialize"/>.</summary>
+public sealed class HelloWorldPlugin : IHemispherePlugin
 {
     private ulong _battleFrames;
 
-    // Filled by Hemisphere after the constructor, before Initialize.
-    [PluginService]
-    private IFramework Framework { get; set; } = null!;
+    [PluginService] private IPluginLog Log { get; set; } = null!;
+    [PluginService] private IBattle Battle { get; set; } = null!;
+    [PluginService] private IGameAddresses Addresses { get; set; } = null!;
 
     public string Name => "Hello World";
 
-    public void Initialize(IPluginContext context)
+    public void Initialize(IHemispherePluginInterface pluginInterface)
     {
-        log.Info($"Hello from Hemisphere! Game thread: {Framework.IsGameThread}.");
-        log.Info($"Known game addresses: {string.Join(", ", context.Addresses.Names)}");
+        Log.Info($"Hello from Hemisphere! Loaded from plugins/{pluginInterface.InternalName}");
+        Log.Info($"Known game addresses: {string.Join(", ", Addresses.Names)}");
 
-        Framework.BattleFrame += OnBattleFrame;
+        Battle.PreBattleFrame += OnPreBattleFrame;
     }
 
-    private void OnBattleFrame(BattleFrameUpdate update)
+    private void OnPreBattleFrame(BattleFrameUpdate update)
     {
         if (_battleFrames++ == 0)
         {
-            log.Info("Hello from Hemisphere inside a battle!");
+            Log.Info("Hello from Hemisphere inside a battle!");
         }
     }
 
     public void Dispose()
     {
-        // Optional: Hemisphere removes this plugin's handlers when it unloads anyway.
-        Framework.BattleFrame -= OnBattleFrame;
-        log.Info("Goodbye from Hemisphere...");
+        // Unregister related actions.
+        Battle.PreBattleFrame -= OnPreBattleFrame;
+        
+        Log.Info("Goodbye from Hemisphere...");
     }
 }

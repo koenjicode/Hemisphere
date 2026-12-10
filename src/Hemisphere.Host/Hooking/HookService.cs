@@ -1,10 +1,18 @@
+using Hemisphere.Plugin.Services;
+using Hemisphere.Host.IoC;
 using Reloaded.Hooks;
 
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>One plugin's hooks. Disposing the service disables every hook the plugin created.</summary>
-internal sealed class HookService(IGameAddresses addresses) : IHookService, IDisposable
+[ScopedService(typeof(IHookService))]
+internal sealed class HookService : IHookService, IDisposable
 {
+    private readonly IGameAddresses addresses;
+
+    [ServiceConstructor]
+    public HookService(IGameAddresses addresses) => this.addresses = addresses;
+
     private readonly List<IDisposable> _hooks = [];
     private readonly Lock _gate = new();
     private bool _disposed;

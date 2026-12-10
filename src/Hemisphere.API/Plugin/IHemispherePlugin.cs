@@ -1,4 +1,7 @@
-namespace Hemisphere;
+using Hemisphere.IoC;
+using Hemisphere.Plugin.Services;
+
+namespace Hemisphere.Plugin;
 
 /// <summary>
 /// Entry point of a plugin. Hemisphere creates one instance of each public, non-abstract class that implements
@@ -6,11 +9,10 @@ namespace Hemisphere;
 /// <see cref="IDisposable.Dispose"/> when the plugin is unloaded.
 /// </summary>
 /// <remarks>
-/// <para>Services (interfaces that extend <see cref="IHemisphereService"/>) reach a plugin three ways: as
-/// parameters of its public constructor, as <see cref="PluginServiceAttribute"/> properties (filled after the
-/// constructor, before <see cref="Initialize"/>), or from the <see cref="IPluginContext"/> passed to
-/// <see cref="Initialize"/>. Asking for a type that is not a Hemisphere service disables the plugin with an error
-/// naming the type.</para>
+/// <para>Services (interfaces that extend <see cref="IHemisphereService"/>) reach a plugin through
+/// <see cref="PluginServiceAttribute"/> properties, filled after the constructor and before <see cref="Initialize"/>.
+/// Parameters of the public constructor are filled the same way. Asking for a type that is not a Hemisphere service
+/// disables the plugin with an error naming the type.</para>
 /// <para>Everything a plugin registers through its services (frame handlers, hooks) belongs to that plugin and
 /// is removed automatically when it unloads, even if <c>Dispose</c> forgets to.</para>
 /// </remarks>
@@ -20,5 +22,6 @@ public interface IHemispherePlugin : IDisposable
     string Name { get; }
 
     /// <summary>Called once after construction and service injection, on the game thread.</summary>
-    void Initialize(IPluginContext context);
+    /// <param name="pluginInterface">The plugin's name and folder.</param>
+    void Initialize(IHemispherePluginInterface pluginInterface);
 }

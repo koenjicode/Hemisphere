@@ -1,5 +1,8 @@
+using Hemisphere.IoC;
 using System.Reflection;
 using Hemisphere.Host.Logging;
+using Hemisphere.Plugin;
+using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Plugins;
 
@@ -16,17 +19,32 @@ internal sealed class PluginServiceScope(string pluginName) : IDisposable
     private bool _disposed;
 
     /// <summary>Registers a service owned by this plugin; disposed (in reverse order) with the scope.</summary>
-    public void AddScoped<T>(T instance) where T : class, IHemisphereService
+    public void AddScoped(Type serviceType, object instance)
     {
-        Add(typeof(T), instance);
+        Add(serviceType, instance);
         if (instance is IDisposable disposable)
         {
             _owned.Add(disposable);
         }
     }
 
+    /// <summary><see cref="IServiceProvider"/> semantics: the service, or null when <paramref name="type"/> is not a
+    /// service this plugin can have.</summary>
+    public object? TryGet(Type type)
+    {
+        if (!IsServiceType(type))
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            return _disposed ? null : _services.GetValueOrDefault(type);
+        }
+    }
+
     /// <summary>Registers a service shared by all plugins; never disposed by the scope.</summary>
-    public void AddShared<T>(T instance) where T : class, IHemisphereService => Add(typeof(T), instance);
+    public void AddShared(Type serviceType, object instance) => Add(serviceType, instance);
 
     /// <summary>Returns the service for <paramref name="type"/>, or throws a message that names the plugin and type.</summary>
     public object Get(Type type, string requestedBy)
@@ -95,10 +113,18 @@ internal sealed class PluginServiceScope(string pluginName) : IDisposable
     }
 
     private static bool IsServiceType(Type type) =>
-        type.IsInterface && type != typeof(IHemisphereService) && typeof(IHemisphereService).IsAssignableFrom(type);
+        type == typeof(IHemispherePluginInterface) ||
+        (type.IsInterface && type != typeof(IHemisphereService) && typeof(IHemisphereService).IsAssignableFrom(type));
 
     private void Add(Type type, object instance)
     {
+        // IHemispherePluginInterface is not an IHemisphereService (it is the plugin's service provider), but plugins
+        // can still request it, so IsServiceType accepts it too.
+        if (!IsServiceType(type) || !type.IsInstanceOfType(instance))
+        {
+            throw new ArgumentException($"{instance.GetType().Name} cannot be registered as {type.Name}.", nameof(type));
+        }
+
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);

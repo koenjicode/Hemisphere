@@ -1,4 +1,4 @@
-namespace Hemisphere;
+namespace Hemisphere.Plugin.Services;
 
 /// <summary>A function hook. The detour runs instead of the game function; call <see cref="Original"/> to run
 /// the game's code.</summary>

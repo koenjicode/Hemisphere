@@ -1,3 +1,5 @@
+using Hemisphere.Plugin.Services;
+
 namespace Hemisphere;
 
 /// <summary>Plugin logger. Thread-safe.</summary>

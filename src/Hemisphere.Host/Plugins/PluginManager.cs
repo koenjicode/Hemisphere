@@ -1,7 +1,8 @@
 using System.Reflection;
-using Hemisphere.Host.Framework;
-using Hemisphere.Host.Hooking;
+using Hemisphere.Host.IoC;
 using Hemisphere.Host.Logging;
+using Hemisphere.Plugin;
+using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Plugins;
 
@@ -10,7 +11,7 @@ namespace Hemisphere.Host.Plugins;
 /// <see cref="PluginLoadContext"/>, and creates and initialises its <see cref="IHemispherePlugin"/> classes, each
 /// with its own <see cref="PluginServiceScope"/>.
 /// </summary>
-internal sealed class PluginManager(string pluginsDirectory, FrameworkCore framework, ISigScanner scanner, IGameAddresses addresses)
+internal sealed class PluginManager(string pluginsDirectory, ScopedServiceRegistry services)
 {
     /// <summary>
     /// Plugin contexts are not collectible yet: .NET refuses to marshal delegates (which hooks need) for types
@@ -88,15 +89,23 @@ internal sealed class PluginManager(string pluginsDirectory, FrameworkCore frame
 
         foreach (var type in types)
         {
-            var scope = CreateScope(type);
-            var context = new PluginContext(folder, scope);
-            scope.AddScoped<IPluginContext>(context);
+            PluginServiceScope scope;
+            try
+            {
+                scope = services.CreateScope(new PluginIdentity(name, type.Name, folder));
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"Could not create the services of {type.FullName}; it is disabled.", ex);
+                continue;
+            }
 
+            var pluginInterface = (IHemispherePluginInterface)scope.Get(typeof(IHemispherePluginInterface), "Hemisphere");
             IHemispherePlugin? instance = null;
             try
             {
                 instance = (IHemispherePlugin)scope.CreateInstance(type);
-                instance.Initialize(context);
+                instance.Initialize(pluginInterface);
                 var plugin = new LoadedPlugin(instance, scope, loadContext);
                 _plugins.Add(plugin);
                 Logger.Info($"Loaded plugin '{instance.Name}' ({type.FullName}) from plugins/{name}.");
@@ -119,23 +128,6 @@ internal sealed class PluginManager(string pluginsDirectory, FrameworkCore frame
                 plugin.Scope.Dispose();
             }
         };
-    }
-
-    /// <summary>The services of one plugin class: scoped ones it owns, plus the shared scanner and addresses.</summary>
-    private PluginServiceScope CreateScope(Type pluginType)
-    {
-        var scope = new PluginServiceScope(pluginType.Name);
-        var log = new PluginLog(pluginType.Name);
-        scope.AddScoped<IPluginLog>(log);
-
-        var pluginFramework = new PluginFramework(framework, log);
-        pluginFramework.Register();
-        scope.AddScoped<IFramework>(pluginFramework);
-        scope.AddScoped<IHookService>(new HookService(addresses));
-
-        scope.AddShared(scanner);
-        scope.AddShared(addresses);
-        return scope;
     }
 
     private static void SafeDispose(IHemispherePlugin? instance, PluginServiceScope scope)
