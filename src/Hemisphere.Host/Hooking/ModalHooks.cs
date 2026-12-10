@@ -51,10 +51,13 @@ internal sealed unsafe class ModalHooks
     [Function(CallingConventions.Microsoft)]
     public delegate nint PadReadFn(nint pad, nint output);
 
-    // Help dialog launcher vtable slots.
-    private const int HelpVtSetId = 0x08;    // void (launcher, const {char*, size_t}* id): copies the id
-    private const int HelpVtOpen = 0x18;     // void (launcher)
-    private const int HelpVtIsClosed = 0x28; // bool (launcher): nothing pending or shown
+    // Help: the game's help launcher only exists in some modes (not the main menu), so Hemisphere drives the help
+    // widget object itself, the way training mode does: create, set the id, open, poll until closed, delete.
+    private const int HelpLauncherVtIsClosed = 0x28; // bool (launcher): nothing pending or shown
+    private const int HelpWidgetVtDelete = 0x00;     // scalar deleting destructor (this, flags)
+    private const int HelpWidgetVtSetId = 0x08;      // void (widget, const char* id): stores the id's hash
+    private const int HelpWidgetVtOpen = 0x28;       // void (widget): loads the pages and shows the widget
+    private const int HelpWidgetVtIsClosed = 0x30;   // bool (widget)
 
     /// <summary>A queued modal: a choice (<see cref="Options"/>) or a help page (<see cref="HelpId"/>).</summary>
     private sealed record Request(
@@ -68,8 +71,10 @@ internal sealed unsafe class ModalHooks
 
     private Hook<FinishedFn>? _finished;
     private nint _launcher; // address of the launcher pointer variable
-    private nint _helpLauncher; // address of the help launcher pointer variable
+    private nint _helpLauncher; // address of the help launcher pointer variable (optional)
+    private delegate* unmanaged<nint> _createHelpWidget;
     private Request? _openHelp;
+    private nint _helpWidget;
     private delegate* unmanaged<nint, byte*, nuint, void> _assign; // std::string::assign(const char*, size)
     private Framework.Framework? _framework;
 
@@ -82,7 +87,7 @@ internal sealed unsafe class ModalHooks
 
     public bool IsInstalled { get; private set; }
 
-    public bool IsHelpInstalled => IsInstalled && _helpLauncher != 0;
+    public bool IsHelpInstalled => IsInstalled && _createHelpWidget != null;
 
     public void Install(GameAddresses addresses, MainMenuHooks text, Framework.Framework framework)
     {
@@ -107,9 +112,14 @@ internal sealed unsafe class ModalHooks
         {
             _helpLauncher = helpLauncher;
         }
+
+        if (addresses.TryGet(GameAddress.HelpDialogCreate, out var createHelp))
+        {
+            _createHelpWidget = (delegate* unmanaged<nint>)createHelp;
+        }
         else
         {
-            Logger.Warning("No help dialog launcher on this game version: IModalGui.ShowHelp will not show modals.");
+            Logger.Warning("No help dialog on this game version: IModalGui.ShowHelp will not show modals.");
         }
 
         if (addresses.TryGet(GameAddress.MenuPadVtable, out var padVtable))
@@ -235,17 +245,21 @@ internal sealed unsafe class ModalHooks
             _mainFiber = CurrentFiber;
         }
 
-        var help = _helpLauncher == 0 ? 0 : *(nint*)_helpLauncher;
         if (_openHelp is { } openHelp)
         {
-            if (help != 0 && ((delegate* unmanaged<nint, byte>)Vt(help, HelpVtIsClosed))(help) == 0)
+            var widget = _helpWidget;
+            if (((delegate* unmanaged<nint, byte>)Vt(widget, HelpWidgetVtIsClosed))(widget) == 0)
             {
                 return; // still open
             }
 
             _openHelp = null;
+            _helpWidget = 0;
+            ((delegate* unmanaged<nint, int, nint>)Vt(widget, HelpWidgetVtDelete))(widget, 1);
             Finish(openHelp, 0);
         }
+
+        var help = _helpLauncher == 0 ? 0 : *(nint*)_helpLauncher;
 
         if (_queue.IsEmpty)
         {
@@ -255,7 +269,7 @@ internal sealed unsafe class ModalHooks
         // One modal at a time across both launchers.
         var launcher = *(nint*)_launcher;
         if (launcher == 0 || ((delegate* unmanaged<nint, byte>)Vt(launcher, VtIsIdle))(launcher) == 0
-            || (help != 0 && ((delegate* unmanaged<nint, byte>)Vt(help, HelpVtIsClosed))(help) == 0))
+            || (help != 0 && ((delegate* unmanaged<nint, byte>)Vt(help, HelpLauncherVtIsClosed))(help) == 0))
         {
             return;
         }
@@ -269,12 +283,12 @@ internal sealed unsafe class ModalHooks
         {
             if (request.HelpId is { } helpId)
             {
-                if (help == 0)
+                if (_createHelpWidget == null)
                 {
-                    throw new InvalidOperationException("The game's help dialog launcher is not available.");
+                    throw new InvalidOperationException("The game's help dialog is not available.");
                 }
 
-                OpenHelp(help, helpId);
+                _helpWidget = OpenHelp(helpId);
                 _openHelp = request;
             }
             else
@@ -290,18 +304,22 @@ internal sealed unsafe class ModalHooks
         }
     }
 
-    private void OpenHelp(nint help, string helpId)
+    private nint OpenHelp(string helpId)
     {
-        var bytes = Encoding.UTF8.GetBytes(helpId);
-        fixed (byte* data = bytes)
+        var widget = _createHelpWidget();
+        if (widget == 0)
         {
-            var view = stackalloc nint[2];
-            view[0] = (nint)data;
-            view[1] = bytes.Length;
-            ((delegate* unmanaged<nint, nint, void>)Vt(help, HelpVtSetId))(help, (nint)view);
+            throw new InvalidOperationException("The game could not create a help dialog.");
         }
 
-        ((delegate* unmanaged<nint, void>)Vt(help, HelpVtOpen))(help);
+        var bytes = Encoding.UTF8.GetBytes(helpId + "\0");
+        fixed (byte* data = bytes)
+        {
+            ((delegate* unmanaged<nint, byte*, void>)Vt(widget, HelpWidgetVtSetId))(widget, data);
+        }
+
+        ((delegate* unmanaged<nint, void>)Vt(widget, HelpWidgetVtOpen))(widget);
+        return widget;
     }
 
     private void Open(nint launcher, Request request)

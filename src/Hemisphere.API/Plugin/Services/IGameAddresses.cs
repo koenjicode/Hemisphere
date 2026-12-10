@@ -91,6 +91,10 @@ public static class GameAddress
     /// pointer variable). Behind <see cref="IModalGui.ShowHelp"/>.</summary>
     public const string HelpDialogLauncher = "HelpDialog.Launcher";
 
+    /// <summary><c>HelpDialog* HelpDialog_Create()</c>: allocates the game's help modal object. Behind
+    /// <see cref="IModalGui.ShowHelp"/>.</summary>
+    public const string HelpDialogCreate = "HelpDialog.Create";
+
     /// <summary><c>void Dialog_OnFinished(int result, uint requestId)</c>: called by the dialog launcher when a modal
     /// closes, with the picked button (negative for cancel).</summary>
     public const string DialogFinished = "Dialog.OnFinished";
