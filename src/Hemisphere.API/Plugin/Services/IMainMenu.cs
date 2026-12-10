@@ -26,6 +26,15 @@ public interface IMainMenu : IHemisphereService
     /// plugin unloads.</remarks>
     /// <param name="title">Text shown on the tab.</param>
     IMainMenuTab AddTab(string title);
+
+    /// <summary>Adds a button to the bar along the bottom of the main menu (Option, Community, ... Quit), which the
+    /// game calls shortcuts.</summary>
+    /// <remarks>The button goes just before Quit, or after <see cref="MainMenuEntryOptions.AfterItemId"/> when that is
+    /// one of the <see cref="MainMenuShortcutId"/> buttons in the bar. For now it shows the game's News icon.
+    /// The returned entry's <see cref="IMainMenuEntry.MenuId"/> is <see cref="MainMenuId.Shortcuts"/>.</remarks>
+    /// <param name="options">Label and initial state of the button. <see cref="MainMenuEntryOptions.ShowNewIcon"/>
+    /// has no effect on the bar.</param>
+    IMainMenuEntry AddShortcut(MainMenuEntryOptions options);
 }
 
 /// <summary>A main menu tab added with <see cref="IMainMenu.AddTab"/>. Dispose it to remove it.</summary>
@@ -48,6 +57,25 @@ public static class MainMenuId
     public const int Online = 6;
     public const int Customization = 7;
     public const int Replay = 9;
+
+    /// <summary>Not a game menu id: stands for the bar along the bottom of the main menu.
+    /// <see cref="IMainMenu.AddEntry(int, MainMenuEntryOptions)"/> with it is the same as <see cref="IMainMenu.AddShortcut"/>.</summary>
+    public const int Shortcuts = -1;
+}
+
+/// <summary>The game's item ids of the buttons in the main menu's bottom bar, for
+/// <see cref="MainMenuEntryOptions.AfterItemId"/> with <see cref="IMainMenu.AddShortcut"/>.</summary>
+/// <remarks>Normally shown in the order Option, Community, Accessibility, PlayData, News, Store, Quit. In some game
+/// states the bar only has Option and Accessibility.</remarks>
+public static class MainMenuShortcutId
+{
+    public const int News = 0x1F;
+    public const int Store = 0x20;
+    public const int Community = 0x21;
+    public const int Accessibility = 0x22;
+    public const int Option = 0x23;
+    public const int PlayData = 0x24;
+    public const int Quit = 0x26;
 }
 
 /// <summary>What a new main menu entry looks like.</summary>

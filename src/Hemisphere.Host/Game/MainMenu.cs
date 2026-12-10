@@ -48,6 +48,8 @@ internal sealed class MainMenu : IMainMenu, IDisposable
         return AddEntry(tab.MenuId, options);
     }
 
+    public IMainMenuEntry AddShortcut(MainMenuEntryOptions options) => AddEntry(MainMenuId.Shortcuts, options);
+
     public IMainMenuTab AddTab(string title)
     {
         ArgumentNullException.ThrowIfNull(title);

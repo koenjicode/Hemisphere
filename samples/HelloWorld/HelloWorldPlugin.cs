@@ -18,6 +18,7 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
 
     private IMainMenuTab? _menuTab;
     private IMainMenuEntry? _menuEntry;
+    private IMainMenuEntry? _shortcut;
 
     public string Name => "Hello World";
 
@@ -37,6 +38,14 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
             ShowNewIcon = true,
         });
         _menuEntry.OnTriggered += () => Log.Info("Hello from the main menu!");
+
+        // A button in the bar along the bottom of the main menu, just before Quit.
+        _shortcut = MainMenu.AddShortcut(new MainMenuEntryOptions
+        {
+            Label = "Hello",
+            Description = "Added by the Hello World plugin.",
+        });
+        _shortcut.OnTriggered += () => Log.Info("Hello from the bottom bar!");
     }
 
     private void OnPreBattleFrame(BattleFrameUpdate update)
@@ -52,6 +61,7 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
         // Unregister related actions.
         Battle.PreBattleFrame -= OnPreBattleFrame;
         _menuEntry?.Dispose();
+        _shortcut?.Dispose();
         _menuTab?.Dispose();
 
         Log.Info("Goodbye from Hemisphere...");

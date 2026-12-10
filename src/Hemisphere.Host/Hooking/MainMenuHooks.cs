@@ -18,6 +18,9 @@ namespace Hemisphere.Host.Hooking;
 /// <item>Plugin tabs (<see cref="IMainMenu.AddTab"/>) are added the same way, as a menu node plus their id at the
 /// end of the controller's tab list, in creation order and only while an entry is in them: the game expects every
 /// tab to have items.</item>
+/// <item>Bottom bar buttons (<see cref="IMainMenu.AddShortcut"/>, the game's "shortcuts") are items too: their id goes
+/// into the controller's shortcut list instead of a menu's item list, before Quit unless placed after another
+/// button. The game sends unknown shortcut ids to the widget with the News icon.</item>
 /// <item>Items and tabs only carry text ids (<c>HEMI_MENU_&lt;id&gt;</c>, <c>HEMI_MENU_&lt;id&gt;_DESC</c>,
 /// <c>HEMI_TAB_&lt;id&gt;</c>); when the game looks one up, the result is replaced with the entry's label or
 /// description, or the tab's title.</item>
@@ -39,6 +42,8 @@ internal sealed unsafe class MainMenuHooks
 
     // Main menu controller.
     private const int TabIdsOffset = 0xD0;   // std::vector<int>: menu ids of the tabs, in order
+    private const int ShortcutIdsOffset = 0x148; // std::vector<int>: item ids of the bottom bar, in order
+    private const int QuitShortcutId = 0x26;
     private const int MenuMapOffset = 0x128; // std::map<int, MenuDef>
     private const int ItemMapOffset = 0x188; // std::map<int, ItemDef>
 
@@ -377,6 +382,7 @@ internal sealed unsafe class MainMenuHooks
         if (logMenus)
         {
             LogMenus(menus, items);
+            LogShortcuts(controller + ShortcutIdsOffset, items);
         }
 
         // Tabs in creation order (ascending id), each only if an entry is in it.
@@ -390,6 +396,17 @@ internal sealed unsafe class MainMenuHooks
 
         foreach (var entry in entries)
         {
+            if (entry.MenuId == MainMenuId.Shortcuts)
+            {
+                if (FindValue(items, entry.ItemId) == 0)
+                {
+                    InsertItem(items, entry);
+                    InsertItemId(controller + ShortcutIdsOffset, entry.ItemId, entry.AfterItemId, QuitShortcutId);
+                }
+
+                continue;
+            }
+
             var menu = FindValue(menus, entry.MenuId);
             if (menu == 0)
             {
@@ -486,25 +503,24 @@ internal sealed unsafe class MainMenuHooks
         _insertNode(map, (nint)position, node);
     }
 
-    /// <summary>Inserts the item id into a menu's <c>std::vector&lt;int&gt;</c>, after <paramref name="afterItemId"/>
-    /// when the menu has it, else at the end.</summary>
-    private void InsertItemId(nint vector, int itemId, int? afterItemId)
+    /// <summary>Inserts the item id into a <c>std::vector&lt;int&gt;</c> of ids: after <paramref name="afterItemId"/>
+    /// when the list has it, else before <paramref name="beforeItemId"/> when the list has that, else at the end.</summary>
+    private void InsertItemId(nint vector, int itemId, int? afterItemId, int? beforeItemId = null)
     {
         var first = *(int**)vector;
         var last = *(int**)(vector + 8);
         var end = *(int**)(vector + 16);
 
         var where = last;
-        if (afterItemId is { } after)
+        var after = FindId(first, last, afterItemId);
+        var before = FindId(first, last, beforeItemId);
+        if (after != null)
         {
-            for (var p = first; p < last; p++)
-            {
-                if (*p == after)
-                {
-                    where = p + 1;
-                    break;
-                }
-            }
+            where = after + 1;
+        }
+        else if (before != null)
+        {
+            where = before;
         }
 
         if (last == end)
@@ -518,6 +534,23 @@ internal sealed unsafe class MainMenuHooks
         new Span<int>(where, tail).CopyTo(new Span<int>(where + 1, tail));
         *where = itemId;
         *(int**)(vector + 8) = last + 1;
+    }
+
+    /// <summary>Pointer to the first <paramref name="id"/> in [first, last), or null.</summary>
+    private static int* FindId(int* first, int* last, int? id)
+    {
+        if (id is { } value)
+        {
+            for (var p = first; p < last; p++)
+            {
+                if (*p == value)
+                {
+                    return p;
+                }
+            }
+        }
+
+        return null;
     }
 
     private static nint FindValue(nint map, int key)
@@ -558,6 +591,20 @@ internal sealed unsafe class MainMenuHooks
 
             Logger.Info($"  {*(int*)(node + NodeKey)}: {title}: {string.Join(", ", list)}");
         });
+    }
+
+    /// <summary>Logs the bottom bar's item ids once, next to the menus.</summary>
+    private static void LogShortcuts(nint vector, nint items)
+    {
+        var list = new List<string>();
+        for (var p = *(int**)vector; p < *(int**)(vector + 8); p++)
+        {
+            var item = FindValue(items, *p);
+            var label = item == 0 ? "?" : Marshal.PtrToStringAnsi(*(nint*)(item + ItemLabelTextId)) ?? "";
+            list.Add($"{*p} = {label}");
+        }
+
+        Logger.Info($"Main menu bottom bar (item id = label text id): {string.Join(", ", list)}");
     }
 
     /// <summary>In-order walk of an MSVC tree from <paramref name="node"/>.</summary>
