@@ -115,6 +115,21 @@ internal sealed class GameAddresses : IGameAddresses
             "E8 ?? ?? ?? ?? 90 48 8B 4C 24 30 48 85 C9 74 06 E8 ?? ?? ?? ?? 90 48 8B 4C 24 20 48 85 C9 74 06 E8 ?? ?? ?? ?? 90 48 8B 8C 24 40 01 00 00",
             static (s, match) => s.ResolveRelative(match, 1, 5)),
 
+        // g_padManager at +9BDCB48, through `mov rdi, [g_padManager]`.
+        new(GameAddress.PadManager,
+            "48 8B 3D ?? ?? ?? ?? 0F B6 8F 09 1C 00 00 84 C9",
+            static (s, match) => s.ResolveRelative(match, 3, 7)),
+
+        // MenuPad_IsDecide at +5A95820: bit 13, or bit 12 when decide and cancel are swapped.
+        new(GameAddress.MenuPadIsDecide,
+            "40 53 48 83 EC 20 48 8B D9 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 29 E8 ?? ?? ?? ?? 8B 0B 85 C0 75 0F C1 E9 0D",
+            static (_, match) => match),
+
+        // MenuPad_IsCancel at +5A957D0: bit 12, or bit 13 when swapped.
+        new(GameAddress.MenuPadIsCancel,
+            "40 53 48 83 EC 20 48 8B D9 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 29 E8 ?? ?? ?? ?? 8B 0B 85 C0 75 0F C1 E9 0C",
+            static (_, match) => match),
+
         // MainMenu_UpdateButtonHelp at +5EF4B10: builds the main menu's entries and calls SetEntries.
         new(GameAddress.MainMenuUpdateButtonHelp,
             "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 56 41 57 48 8B EC 48 83 EC 70 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 F8 48 8B D9",

@@ -41,6 +41,8 @@ internal sealed class NavBar : INavBar, IDisposable
         }
     }
 
+    internal bool IsShown(NavBarEntry entry) => hooks.IsShown(entry);
+
     internal void Remove(NavBarEntry entry)
     {
         lock (_gate)
@@ -89,6 +91,8 @@ internal sealed class NavBarEntry(NavBar owner, int id, NavBarEntryOptions optio
     public Func<NavBarContext, bool>? ShowWhen { get; set; } = options.ShowWhen;
 
     public bool Visible { get; set; } = true;
+
+    public bool IsShown => owner.IsShown(this);
 
     public void Dispose()
     {

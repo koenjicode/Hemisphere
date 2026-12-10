@@ -18,6 +18,7 @@ public static class EntryPoint
     private static EngineHooks? _engineHooks;
     private static MainMenuHooks? _mainMenuHooks;
     private static NavBarHooks? _navBarHooks;
+    private static PadReader? _padReader;
     private static PluginManager? _plugins;
 
     /// <returns>0 on success. Any other value makes the bootstrap log a failure; the game keeps running.</returns>
@@ -105,9 +106,12 @@ public static class EntryPoint
         _navBarHooks = new NavBarHooks();
         _navBarHooks.Install(addresses, _mainMenuHooks);
 
+        _padReader = new PadReader();
+        _padReader.Install(addresses, _framework);
+
         // Host-wide objects the per-plugin services are built from; the scanner and addresses are also shared
         // with every plugin as services.
-        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _mainMenuHooks, _navBarHooks);
+        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _mainMenuHooks, _navBarHooks, _padReader);
         Logger.Info($"Plugin services: {string.Join(", ", services.ServiceTypes.Select(static t => t.Name))}.");
         _plugins = new PluginManager(Path.Combine(hemisphereDirectory, "plugins"), services);
 

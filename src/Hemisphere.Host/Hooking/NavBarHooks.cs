@@ -17,6 +17,7 @@ namespace Hemisphere.Host.Hooking;
 /// <item>The manager has no screen id, so the context for those checks is tracked from how the bar was filled: a
 /// preset by name or id, a list built by a known screen (only the main menu so far), or something else. Pushed and
 /// popped states carry their context with them.</item>
+/// <item>The entries drawn by the last redraw are kept for <see cref="IsShown"/>.</item>
 /// <item>Entry text uses text ids <c>HEMI_NAV_&lt;id&gt;</c>, resolved through <see cref="MainMenuHooks"/>' text
 /// lookup hook.</item>
 /// </list>
@@ -30,6 +31,7 @@ internal sealed unsafe class NavBarHooks
     // Button help manager.
     private const int EntriesOffset = 0x348; // std::vector<Entry>: the current entries
     private const int WidgetOffset = 0x3A0;  // TWeakObjectPtr<UPolarisUMGButtonHelp>
+    private const int WidgetStateOffset = 0x3A8; // int: 0 = hidden
 
     // Entry (0x28 bytes): int icon, then an MSVC std::string text id.
     private const int EntrySize = 0x28;
@@ -111,6 +113,10 @@ internal sealed unsafe class NavBarHooks
     private Hook<ScreenFn>? _mainMenuUpdate;
     private delegate* unmanaged<nint, FString*, FString*, void> _onAddHelp;
     private delegate* unmanaged<nint, nint> _weakGet;
+
+    // The manager and entries of the last redraw.
+    private nint _lastManager;
+    private NavBarEntry[] _shown = [];
 
     // Context tracking (game thread only).
     private record struct Context(NavBarScreen Screen, string? PresetName, uint? PresetId);
@@ -194,6 +200,15 @@ internal sealed unsafe class NavBarHooks
         {
             _entries[entry.Id] = entry;
         }
+    }
+
+    /// <summary>True when <paramref name="entry"/> was drawn by the last redraw and the bar is visible.</summary>
+    public bool IsShown(NavBarEntry entry)
+    {
+        var manager = _lastManager;
+        return manager != 0
+            && *(int*)(manager + WidgetStateOffset) != 0
+            && Array.IndexOf(_shown, entry) >= 0;
     }
 
     public void Remove(NavBarEntry entry)
@@ -324,12 +339,15 @@ internal sealed unsafe class NavBarHooks
             entries = [.. _entries.Values];
         }
 
+        _lastManager = manager;
+        _shown = [];
         var widget = _weakGet(manager + WidgetOffset);
         if (widget == 0)
         {
             return;
         }
 
+        var shown = new List<NavBarEntry>();
         var context = new NavBarContext(_context.Screen, _context.PresetName, _context.PresetId, ReadGameEntries(manager));
         foreach (var entry in entries)
         {
@@ -339,7 +357,10 @@ internal sealed unsafe class NavBarHooks
             }
 
             Send(widget, tag, $"{TextIdPrefix}{entry.Id}");
+            shown.Add(entry);
         }
+
+        _shown = [.. shown];
     }
 
     private static bool ShouldShow(NavBarEntry entry, NavBarContext context)

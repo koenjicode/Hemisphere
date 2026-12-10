@@ -79,6 +79,17 @@ public static class GameAddress
     /// widget event that draws one navigation bar entry.</summary>
     public const string ButtonHelpWidgetOnAddHelp = "ButtonHelpWidget.OnAddHelp";
 
+    /// <summary><c>PadManager* g_padManager</c>: the game's pad state (address of the pointer variable). Per pad slot
+    /// (0xC4 bytes from <c>+0x3B0</c>) it holds held, pressed and repeat button bits; menus read slot 3. Behind <see cref="IPadState"/>.</summary>
+    public const string PadManager = "Pad.Manager";
+
+    /// <summary><c>bool MenuPad_IsDecide(const uint32* bits)</c>: the decide bit of a menu button mask, honouring the
+    /// game's decide/cancel swap setting.</summary>
+    public const string MenuPadIsDecide = "MenuPad.IsDecide";
+
+    /// <summary><c>bool MenuPad_IsCancel(const uint32* bits)</c>: as <see cref="MenuPadIsDecide"/>, for cancel.</summary>
+    public const string MenuPadIsCancel = "MenuPad.IsCancel";
+
     /// <summary><c>void MainMenu_UpdateButtonHelp(controller)</c>: fills the navigation bar for the main menu.</summary>
     public const string MainMenuUpdateButtonHelp = "MainMenu.UpdateButtonHelp";
 }

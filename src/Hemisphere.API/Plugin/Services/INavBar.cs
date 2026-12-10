@@ -7,8 +7,8 @@ namespace Hemisphere.Plugin.Services;
 /// entry's <see cref="NavBarEntryOptions.ShowWhen"/> check passes. Changes to an entry show the next time the game
 /// redraws the bar.
 /// <para>
-/// Entries only draw: pressing the button does nothing unless the plugin handles the input itself.
-/// Entries are removed when disposed or when the plugin unloads.
+/// The bar only draws: to act on the button, read it through <see cref="IPadState"/> while
+/// <see cref="INavBarEntry.IsShown"/> is true. Entries are removed when disposed or when the plugin unloads.
 /// </para>
 /// </remarks>
 public interface INavBar : IHemisphereService
@@ -46,6 +46,9 @@ public interface INavBarEntry : IDisposable
 
     /// <summary>When false the entry is never shown. True by default.</summary>
     bool Visible { get; set; }
+
+    /// <summary>True while the entry is on the bar: drawn by the last redraw, and the bar is visible.</summary>
+    bool IsShown { get; }
 }
 
 /// <summary>What the game is showing on the navigation bar, for <see cref="NavBarEntryOptions.ShowWhen"/>.</summary>

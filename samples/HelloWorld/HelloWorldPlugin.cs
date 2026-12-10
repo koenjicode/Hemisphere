@@ -16,6 +16,7 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
     [PluginService] private IGameAddresses Addresses { get; set; } = null!;
     [PluginService] private IMainMenu MainMenu { get; set; } = null!;
     [PluginService] private INavBar NavBar { get; set; } = null!;
+    [PluginService] private IPadState Pad { get; set; } = null!;
 
     private IMainMenuTab? _menuTab;
     private IMainMenuEntry? _menuEntry;
@@ -49,13 +50,22 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
         });
         _shortcut.OnTriggered += () => Log.Info("Hello from the bottom bar!");
 
-        // A prompt on the navigation bar, only on the main menu. It only draws; the button does nothing yet.
+        // A prompt on the navigation bar, only on the main menu. The bar only draws it; the press is read from the pad.
         _navEntry = NavBar.AddEntry(new NavBarEntryOptions
         {
             Icon = NavBarIcon.View,
             Text = "Hello World",
             ShowWhen = context => context.Screen == NavBarScreen.MainMenu,
         });
+        Pad.ButtonsPressed += OnButtonsPressed;
+    }
+
+    private void OnButtonsPressed(PadInput input)
+    {
+        if (input.IsPressed(PadButtons.SpecialLeft) && _navEntry?.IsShown == true)
+        {
+            Log.Info("Hello from the navigation bar!");
+        }
     }
 
     private void OnPreBattleFrame(BattleFrameUpdate update)
@@ -70,6 +80,7 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
     {
         // Unregister related actions.
         Battle.PreBattleFrame -= OnPreBattleFrame;
+        Pad.ButtonsPressed -= OnButtonsPressed;
         _menuEntry?.Dispose();
         _shortcut?.Dispose();
         _navEntry?.Dispose();
