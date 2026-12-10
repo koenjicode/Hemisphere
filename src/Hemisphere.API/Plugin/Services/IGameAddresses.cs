@@ -49,4 +49,36 @@ public static class GameAddress
 
     /// <summary><c>FText* FText_FromString(FText* out, const FString* text)</c>.</summary>
     public const string TextFromString = "FText.FromString";
+
+    /// <summary><c>UObject* FWeakObjectPtr_Get(const FWeakObjectPtr*)</c>: the object, or null when it is gone.</summary>
+    public const string WeakObjectPtrGet = "FWeakObjectPtr.Get";
+
+    /// <summary><c>void ButtonHelp_Refresh(manager)</c>: redraws the navigation bar widget from the current entries.</summary>
+    public const string ButtonHelpRefresh = "ButtonHelp.Refresh";
+
+    /// <summary><c>void ButtonHelp_SetEntries(manager, const std::vector&lt;Entry&gt;*)</c>: replaces the navigation
+    /// bar's entries, sorts them and redraws.</summary>
+    public const string ButtonHelpSetEntries = "ButtonHelp.SetEntries";
+
+    /// <summary><c>void ButtonHelp_SetById(manager, uint32 id)</c>: applies a preset from the button help table.</summary>
+    public const string ButtonHelpSetById = "ButtonHelp.SetById";
+
+    /// <summary><c>void ButtonHelp_SetByName(manager, const char* name)</c>: applies a preset by name.</summary>
+    public const string ButtonHelpSetByName = "ButtonHelp.SetByName";
+
+    /// <summary><c>void ButtonHelp_AddEntry(manager, int icon, const char* textId)</c>.</summary>
+    public const string ButtonHelpAddEntry = "ButtonHelp.AddEntry";
+
+    /// <summary><c>void ButtonHelp_PushState(manager)</c>: saves the navigation bar's state.</summary>
+    public const string ButtonHelpPushState = "ButtonHelp.PushState";
+
+    /// <summary><c>void ButtonHelp_PopState(manager)</c>: restores the last saved state.</summary>
+    public const string ButtonHelpPopState = "ButtonHelp.PopState";
+
+    /// <summary><c>void UPolarisUMGButtonHelp::OnAddHelp(const FString&amp; icon, const FString&amp; text)</c>: the
+    /// widget event that draws one navigation bar entry.</summary>
+    public const string ButtonHelpWidgetOnAddHelp = "ButtonHelpWidget.OnAddHelp";
+
+    /// <summary><c>void MainMenu_UpdateButtonHelp(controller)</c>: fills the navigation bar for the main menu.</summary>
+    public const string MainMenuUpdateButtonHelp = "MainMenu.UpdateButtonHelp";
 }

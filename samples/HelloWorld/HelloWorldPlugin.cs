@@ -15,10 +15,12 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
     [PluginService] private IBattle Battle { get; set; } = null!;
     [PluginService] private IGameAddresses Addresses { get; set; } = null!;
     [PluginService] private IMainMenu MainMenu { get; set; } = null!;
+    [PluginService] private INavBar NavBar { get; set; } = null!;
 
     private IMainMenuTab? _menuTab;
     private IMainMenuEntry? _menuEntry;
     private IMainMenuEntry? _shortcut;
+    private INavBarEntry? _navEntry;
 
     public string Name => "Hello World";
 
@@ -46,6 +48,14 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
             Description = "Added by the Hello World plugin.",
         });
         _shortcut.OnTriggered += () => Log.Info("Hello from the bottom bar!");
+
+        // A prompt on the navigation bar, only on the main menu. It only draws; the button does nothing yet.
+        _navEntry = NavBar.AddEntry(new NavBarEntryOptions
+        {
+            Icon = NavBarIcon.View,
+            Text = "Hello World",
+            ShowWhen = context => context.Screen == NavBarScreen.MainMenu,
+        });
     }
 
     private void OnPreBattleFrame(BattleFrameUpdate update)
@@ -62,6 +72,7 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
         Battle.PreBattleFrame -= OnPreBattleFrame;
         _menuEntry?.Dispose();
         _shortcut?.Dispose();
+        _navEntry?.Dispose();
         _menuTab?.Dispose();
 
         Log.Info("Goodbye from Hemisphere...");

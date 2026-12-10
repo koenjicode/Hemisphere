@@ -68,6 +68,57 @@ internal sealed class GameAddresses : IGameAddresses
         new(GameAddress.TextFromString,
             "E8 ?? ?? ?? ?? C7 85 A0 00 00 00 04 00 00 00 48 8B 08 48 89 8D B0 00 00 00 48 8B 48 08 48 89 8D B8 00 00 00 48 85 C9 74 04 F0 FF 41 08 8B 40 10 48 8D 15 ?? ?? ?? ?? 48 8D 4D 90",
             static (s, match) => s.ResolveRelative(match, 1, 5)),
+
+        // FWeakObjectPtr_Get at +31DA4B0: index/serial check against GUObjectArray.
+        new(GameAddress.WeakObjectPtrGet,
+            "44 8B 49 04 45 85 C9 74 44 8B 01 85 C0 78 3E 3B 05 ?? ?? ?? ??",
+            static (_, match) => match),
+
+        // Navigation bar (NavBarHooks): the button help manager, a singleton whose vtable is at +85BC1B0.
+        // ButtonHelp_Refresh at +5E1FC40 (vtable +0xB8): OnClearHelp, then OnAddHelp per entry.
+        new(GameAddress.ButtonHelpRefresh,
+            "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 81 EC 70 01 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 60 01 00 00 48 8B D9",
+            static (_, match) => match),
+
+        // ButtonHelp_SetEntries at +5E1AC50 (vtable +0x50).
+        new(GameAddress.ButtonHelpSetEntries,
+            "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 20 48 8B 99 48 03 00 00",
+            static (_, match) => match),
+
+        // ButtonHelp_SetById at +5E1AE70 (vtable +0x68): rows of data table 0x2C, then SetEntries.
+        new(GameAddress.ButtonHelpSetById,
+            "48 89 5C 24 08 89 54 24 10 57 48 83 EC 40 48 8B D9",
+            static (_, match) => match),
+
+        // ButtonHelp_SetByName at +5E1AF70 (vtable +0x60): hashes the name, then SetById.
+        new(GameAddress.ButtonHelpSetByName,
+            "40 53 48 83 EC 20 4C 8B C2 48 8B D9 48 C7 C0 FF FF FF FF 48 FF C0 80 3C 02 00 75 F7 8B D0 49 8B C8 E8 ?? ?? ?? ?? 4C 8B 03 8B D0 48 8B CB 48 83 C4 20 5B 49 FF 60 68",
+            static (_, match) => match),
+
+        // ButtonHelp_AddEntry at +5E10210.
+        new(GameAddress.ButtonHelpAddEntry,
+            "40 53 55 56 57 41 54 41 56 41 57 48 83 EC 50 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 48 49 8B F8",
+            static (_, match) => match),
+
+        // ButtonHelp_PushState at +5E19A90 (vtable +0x80).
+        new(GameAddress.ButtonHelpPushState,
+            "40 53 48 83 EC 20 48 8B D9 48 81 C1 78 03 00 00",
+            static (_, match) => match),
+
+        // ButtonHelp_PopState at +5E195C0 (vtable +0x88).
+        new(GameAddress.ButtonHelpPopState,
+            "40 57 48 83 EC 20 48 8B 91 80 03 00 00 48 B8 05 4E E0 04 4E E0 04 4E",
+            static (_, match) => match),
+
+        // UPolarisUMGButtonHelp::OnAddHelp native stub at +2C5D5D0, through its call site in ButtonHelp_Refresh.
+        new(GameAddress.ButtonHelpWidgetOnAddHelp,
+            "E8 ?? ?? ?? ?? 90 48 8B 4C 24 30 48 85 C9 74 06 E8 ?? ?? ?? ?? 90 48 8B 4C 24 20 48 85 C9 74 06 E8 ?? ?? ?? ?? 90 48 8B 8C 24 40 01 00 00",
+            static (s, match) => s.ResolveRelative(match, 1, 5)),
+
+        // MainMenu_UpdateButtonHelp at +5EF4B10: builds the main menu's entries and calls SetEntries.
+        new(GameAddress.MainMenuUpdateButtonHelp,
+            "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 56 41 57 48 8B EC 48 83 EC 70 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 F8 48 8B D9",
+            static (_, match) => match),
     ];
 
     private readonly Dictionary<string, nint> _resolved = new(StringComparer.Ordinal);

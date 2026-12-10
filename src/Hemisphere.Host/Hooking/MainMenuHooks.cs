@@ -94,6 +94,9 @@ internal sealed unsafe class MainMenuHooks
     private readonly Dictionary<int, nint> _tabTextIds = [];
     private int _nextTabId = FirstTabId;
 
+    // Other host services' text ids (prefix + int id), resolved by the same lookup hook.
+    private readonly List<(string Prefix, Func<int, string?> Resolve)> _textSources = [];
+
     private int _nextItemId = FirstItemId;
     private bool _menusLogged;
 
@@ -110,6 +113,18 @@ internal sealed unsafe class MainMenuHooks
 
     public void Install(GameAddresses addresses)
     {
+        if (addresses.TryGet(GameAddress.TextLookup, out var textLookup)
+            && addresses.TryGet(GameAddress.TextFromString, out var textFromString))
+        {
+            _textFromString = (delegate* unmanaged<nint, FString*, nint>)textFromString;
+            _textLookup = new Hook<TextLookupFn>(textLookup, OnTextLookup);
+            _textLookup.Enable();
+        }
+        else
+        {
+            Logger.Warning("No text lookup hook: Hemisphere's menu and navigation bar text will show text ids instead.");
+        }
+
         if (!addresses.TryGet(GameAddress.MainMenuBuildMenuTree, out var buildMenuTree)
             || !addresses.TryGet(GameAddress.MainMenuRunItemAction, out var runItemAction)
             || !addresses.TryGet(GameAddress.GameAlloc, out var alloc)
@@ -130,18 +145,42 @@ internal sealed unsafe class MainMenuHooks
         _runItemAction.Enable();
         IsInstalled = true;
         Logger.Info("Main menu hooks installed.");
+    }
 
-        if (addresses.TryGet(GameAddress.TextLookup, out var textLookup)
-            && addresses.TryGet(GameAddress.TextFromString, out var textFromString))
+    /// <summary>Lets another host service resolve its own text ids, <paramref name="prefix"/> followed by an int id,
+    /// through the text lookup hook. Call before the game can look one up.</summary>
+    public void AddTextSource(string prefix, Func<int, string?> resolve)
+    {
+        lock (_gate)
         {
-            _textFromString = (delegate* unmanaged<nint, FString*, nint>)textFromString;
-            _textLookup = new Hook<TextLookupFn>(textLookup, OnTextLookup);
-            _textLookup.Enable();
+            _textSources.Add((prefix, resolve));
         }
-        else
+    }
+
+    private bool TryResolveSourceText(FString textId, out Func<int, string?>? resolve, out int id)
+    {
+        resolve = null;
+        id = 0;
+        if (textId.Data == null || textId.Num <= 1)
         {
-            Logger.Warning("No text lookup hook: IMainMenu entries will show their text id instead of their label.");
+            return false;
         }
+
+        var value = new ReadOnlySpan<char>(textId.Data, textId.Num - 1);
+        lock (_gate)
+        {
+            foreach (var (prefix, source) in _textSources)
+            {
+                if (value.StartsWith(prefix, StringComparison.Ordinal)
+                    && int.TryParse(value[prefix.Length..], out id))
+                {
+                    resolve = source;
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Reserves a new item id and the text ids that go with it.</summary>
@@ -242,9 +281,12 @@ internal sealed unsafe class MainMenuHooks
         var itemId = 0;
         var isDescription = false;
         var tabId = 0;
+        Func<int, string?>? source = null;
+        var sourceId = 0;
         var ours = textId != 0
             && (TryParseTextId(*(FString*)textId, out itemId, out isDescription)
-                || TryParseTabTextId(*(FString*)textId, out tabId));
+                || TryParseTabTextId(*(FString*)textId, out tabId)
+                || TryResolveSourceText(*(FString*)textId, out source, out sourceId));
 
         var result = _textLookup!.Original(manager, hash, textId, text);
         if (!ours)
@@ -255,7 +297,11 @@ internal sealed unsafe class MainMenuHooks
         try
         {
             string value;
-            if (tabId != 0)
+            if (source is not null)
+            {
+                value = source(sourceId) ?? "";
+            }
+            else if (tabId != 0)
             {
                 MainMenuTab? tab;
                 lock (_gate)
