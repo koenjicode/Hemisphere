@@ -1,0 +1,475 @@
+using System.Runtime.InteropServices;
+using Hemisphere.Host.Framework;
+using Hemisphere.Host.Logging;
+using Hemisphere.Host.Memory;
+using Hemisphere.Plugin.Services;
+using Reloaded.Hooks.Definitions.X64;
+
+namespace Hemisphere.Host.Hooking;
+
+/// <summary>
+/// Host-wide hooks behind <see cref="IMainMenu"/>.
+/// <list type="bullet">
+/// <item>After the game builds the main menu tree (every time the main menu opens), every registered entry is added
+/// as a real item: a node in the controller's item map plus its id in the target menu's item list. The game then
+/// draws it, moves the cursor over it and decides it like any of its own items.</item>
+/// <item>When an item is decided, the game runs its action. For Hemisphere's items that raises the entry's
+/// <see cref="IMainMenuEntry.OnTriggered"/> and reports success without a mode change, so the menu stays put.</item>
+/// <item>Items only carry text ids (<c>HEMI_MENU_&lt;id&gt;</c> and <c>HEMI_MENU_&lt;id&gt;_DESC</c>); when the game
+/// looks one up, the result is replaced with the entry's label or description.</item>
+/// </list>
+/// Layouts below are from static analysis of the game build with PE timestamp 1794591136.
+/// </summary>
+internal sealed unsafe class MainMenuHooks
+{
+    /// <summary>First item id handed to plugin entries; the game's own item ids are below 0x30.</summary>
+    public const int FirstItemId = 0x4000;
+
+    private const string TextIdPrefix = "HEMI_MENU_";
+    private const string DescriptionSuffix = "_DESC";
+
+    // Main menu controller.
+    private const int MenuMapOffset = 0x128; // std::map<int, MenuDef>
+    private const int ItemMapOffset = 0x188; // std::map<int, ItemDef>
+
+    // MSVC std::_Tree: the map holds { head, size }; head is a nil sentinel whose parent is the root.
+    private const int NodeLeft = 0x00;
+    private const int NodeParent = 0x08;
+    private const int NodeRight = 0x10;
+    private const int NodeIsNil = 0x19; // +0x18 is the color; 0 (red) for a new node
+    private const int NodeKey = 0x20;
+    private const int NodeValue = 0x28;
+    private const int ItemNodeSize = 0x90; // node header + key + ItemDef, as the game allocates it
+
+    // MenuDef (map value).
+    private const int MenuTitleTextId = 0x08; // const char*
+    private const int MenuItemIds = 0x10;     // std::vector<int>: first, last, end
+
+    // ItemDef (map value, 0x68 bytes).
+    private const int ItemNextMode = 0x00;     // int: mode to switch to after the action (0 = none)
+    private const int ItemLabelTextId = 0x08;  // const char*
+    private const int ItemDescTextId = 0x10;   // const char*
+    private const int ItemEnabled = 0x18;      // bool: false shows the "not available" message
+    private const int ItemSelectableA = 0x19;  // bool: selectable (one of two modes, picked by the controller)
+    private const int ItemSelectableB = 0x1A;  // bool: selectable (other mode)
+    private const int ItemNewIcon = 0x1F;      // bool
+    private const int ItemLocked = 0x21;       // bool
+    private const int ItemChildMenu = 0x24;    // int: 0 = leaf
+    private const int ItemActionImpl = 0x60;   // std::function implementation pointer (null = no action)
+
+    [Function(CallingConventions.Microsoft)]
+    public delegate void BuildMenuTreeFn(nint controller);
+
+    // bool return and bool* argument kept as byte / nint so the delegate stays blittable.
+    [Function(CallingConventions.Microsoft)]
+    public delegate byte RunItemActionFn(nint context, nint item, nint running);
+
+    [Function(CallingConventions.Microsoft)]
+    public delegate byte TextLookupFn(nint manager, ulong hash, nint textId, nint text);
+
+    private readonly Lock _gate = new();
+    private readonly SortedDictionary<int, MainMenuEntry> _entries = [];
+
+    // Text id strings given to the game, by item id. The game keeps raw pointers to them in its ItemDefs, which can
+    // outlive the entry, so they are never freed. One pair per item id; ids are never reused.
+    private readonly Dictionary<int, (nint Label, nint Description)> _textIds = [];
+
+    private int _nextItemId = FirstItemId;
+    private bool _menusLogged;
+
+    private Hook<BuildMenuTreeFn>? _buildMenuTree;
+    private Hook<RunItemActionFn>? _runItemAction;
+    private Hook<TextLookupFn>? _textLookup;
+    private delegate* unmanaged<nuint, nint> _alloc;
+    private delegate* unmanaged<nint, nint, nint, nint> _insertNode;
+    private delegate* unmanaged<nint, int*, int*, int*> _emplaceReallocate;
+    private delegate* unmanaged<nint, FString*, nint> _textFromString;
+
+    /// <summary>True when entries can be added to the main menu on this game version.</summary>
+    public bool IsInstalled { get; private set; }
+
+    public void Install(GameAddresses addresses)
+    {
+        if (!addresses.TryGet(GameAddress.MainMenuBuildMenuTree, out var buildMenuTree)
+            || !addresses.TryGet(GameAddress.MainMenuRunItemAction, out var runItemAction)
+            || !addresses.TryGet(GameAddress.GameAlloc, out var alloc)
+            || !addresses.TryGet(GameAddress.StdMapInsertNode, out var insertNode)
+            || !addresses.TryGet(GameAddress.StdVectorIntEmplaceReallocate, out var emplaceReallocate))
+        {
+            Logger.Warning("No main menu hooks: IMainMenu entries will not appear.");
+            return;
+        }
+
+        _alloc = (delegate* unmanaged<nuint, nint>)alloc;
+        _insertNode = (delegate* unmanaged<nint, nint, nint, nint>)insertNode;
+        _emplaceReallocate = (delegate* unmanaged<nint, int*, int*, int*>)emplaceReallocate;
+
+        _buildMenuTree = new Hook<BuildMenuTreeFn>(buildMenuTree, OnBuildMenuTree);
+        _runItemAction = new Hook<RunItemActionFn>(runItemAction, OnRunItemAction);
+        _buildMenuTree.Enable();
+        _runItemAction.Enable();
+        IsInstalled = true;
+        Logger.Info("Main menu hooks installed.");
+
+        if (addresses.TryGet(GameAddress.TextLookup, out var textLookup)
+            && addresses.TryGet(GameAddress.TextFromString, out var textFromString))
+        {
+            _textFromString = (delegate* unmanaged<nint, FString*, nint>)textFromString;
+            _textLookup = new Hook<TextLookupFn>(textLookup, OnTextLookup);
+            _textLookup.Enable();
+        }
+        else
+        {
+            Logger.Warning("No text lookup hook: IMainMenu entries will show their text id instead of their label.");
+        }
+    }
+
+    /// <summary>Reserves a new item id and the text ids that go with it.</summary>
+    public int AllocateItemId()
+    {
+        lock (_gate)
+        {
+            var itemId = _nextItemId++;
+            _textIds[itemId] = (
+                Marshal.StringToHGlobalAnsi($"{TextIdPrefix}{itemId}"),
+                Marshal.StringToHGlobalAnsi($"{TextIdPrefix}{itemId}{DescriptionSuffix}"));
+            return itemId;
+        }
+    }
+
+    public void Add(MainMenuEntry entry)
+    {
+        lock (_gate)
+        {
+            _entries[entry.ItemId] = entry;
+        }
+    }
+
+    public void Remove(MainMenuEntry entry)
+    {
+        lock (_gate)
+        {
+            _entries.Remove(entry.ItemId);
+        }
+    }
+
+    private MainMenuEntry? Find(int itemId)
+    {
+        lock (_gate)
+        {
+            return _entries.GetValueOrDefault(itemId);
+        }
+    }
+
+    private void OnBuildMenuTree(nint controller)
+    {
+        _buildMenuTree!.Original(controller);
+
+        try
+        {
+            AddEntries(controller);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Adding entries to the main menu failed.", ex);
+        }
+    }
+
+    private byte OnRunItemAction(nint context, nint item, nint running)
+    {
+        var itemId = item == 0 ? 0 : *(int*)(item - NodeValue + NodeKey);
+        if (itemId < FirstItemId)
+        {
+            return _runItemAction!.Original(context, item, running);
+        }
+
+        // Same result as an item without an action: success, and with no next mode the menu stays where it is.
+        *(byte*)running = 0;
+        Find(itemId)?.RaiseTriggered();
+        return 1;
+    }
+
+    private byte OnTextLookup(nint manager, ulong hash, nint textId, nint text)
+    {
+        // The game frees the id string, so read it before calling the original.
+        var itemId = 0;
+        var isDescription = false;
+        var ours = textId != 0 && TryParseTextId(*(FString*)textId, out itemId, out isDescription);
+
+        var result = _textLookup!.Original(manager, hash, textId, text);
+        if (!ours)
+        {
+            return result;
+        }
+
+        try
+        {
+            var entry = Find(itemId);
+            var value = entry is null ? "" : isDescription ? entry.Description ?? "" : entry.Label;
+            SetText(text, value);
+            return 1;
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Setting a main menu entry's text failed.", ex);
+            return result;
+        }
+    }
+
+    private static bool TryParseTextId(FString textId, out int itemId, out bool isDescription)
+    {
+        itemId = 0;
+        isDescription = false;
+        if (textId.Data == null || textId.Num <= TextIdPrefix.Length + 1)
+        {
+            return false;
+        }
+
+        var value = new ReadOnlySpan<char>(textId.Data, textId.Num - 1); // Num counts the terminator
+        if (!value.StartsWith(TextIdPrefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        value = value[TextIdPrefix.Length..];
+        if (value.EndsWith(DescriptionSuffix, StringComparison.Ordinal))
+        {
+            isDescription = true;
+            value = value[..^DescriptionSuffix.Length];
+        }
+
+        return int.TryParse(value, out itemId);
+    }
+
+    /// <summary>Replaces the FText at <paramref name="text"/> with one made from <paramref name="value"/>, the way
+    /// the game does: build a new FText, swap it in, release the old one.</summary>
+    private void SetText(nint text, string value)
+    {
+        var buffer = (char*)NativeMemory.Alloc((nuint)(value.Length + 1), sizeof(char));
+        try
+        {
+            value.AsSpan().CopyTo(new Span<char>(buffer, value.Length));
+            buffer[value.Length] = '\0';
+            var source = new FString { Data = buffer, Num = value.Length + 1, Max = value.Length + 1 };
+
+            // The game copies the characters into the new text.
+            FText created;
+            _textFromString((nint)(&created), &source);
+
+            var old = *(FText*)text;
+            *(FText*)text = created;
+            Release(old.Controller);
+        }
+        finally
+        {
+            NativeMemory.Free(buffer);
+        }
+    }
+
+    /// <summary>Drops one strong reference of a thread-safe TSharedRef controller.</summary>
+    private static void Release(nint controller)
+    {
+        if (controller == 0)
+        {
+            return;
+        }
+
+        var vtable = *(nint**)controller;
+        if (Interlocked.Decrement(ref *(int*)(controller + 8)) == 0)
+        {
+            ((delegate* unmanaged<nint, void>)vtable[0])(controller); // destroy the object
+            if (Interlocked.Decrement(ref *(int*)(controller + 12)) == 0)
+            {
+                ((delegate* unmanaged<nint, int, void>)vtable[1])(controller, 1); // delete the controller
+            }
+        }
+    }
+
+    private void AddEntries(nint controller)
+    {
+        MainMenuEntry[] entries;
+        bool logMenus;
+        lock (_gate)
+        {
+            entries = [.. _entries.Values];
+            logMenus = !_menusLogged;
+            _menusLogged = true;
+        }
+
+        var menus = controller + MenuMapOffset;
+        var items = controller + ItemMapOffset;
+        if (logMenus)
+        {
+            LogMenus(menus, items);
+        }
+
+        foreach (var entry in entries)
+        {
+            var menu = FindValue(menus, entry.MenuId);
+            if (menu == 0)
+            {
+                entry.Log.Warning($"Main menu {entry.MenuId} does not exist; entry '{entry.Label}' was not added.");
+                continue;
+            }
+
+            if (FindValue(items, entry.ItemId) != 0)
+            {
+                continue;
+            }
+
+            InsertItem(items, entry);
+            InsertItemId(menu + MenuItemIds, entry.ItemId, entry.AfterItemId);
+        }
+    }
+
+    /// <summary>Adds an ItemDef node to the item map, laid out like the game's own (empty action, no next mode).</summary>
+    private void InsertItem(nint map, MainMenuEntry entry)
+    {
+        var head = *(nint*)map;
+        var node = _alloc(ItemNodeSize);
+        if (node == 0)
+        {
+            throw new OutOfMemoryException("The game's allocator returned null.");
+        }
+
+        NativeMemory.Clear((void*)node, ItemNodeSize);
+        *(nint*)(node + NodeLeft) = head;
+        *(nint*)(node + NodeParent) = head;
+        *(nint*)(node + NodeRight) = head;
+        *(int*)(node + NodeKey) = entry.ItemId;
+
+        var textIds = _textIds[entry.ItemId];
+        var item = node + NodeValue;
+        *(int*)(item + ItemNextMode) = 0;
+        *(nint*)(item + ItemLabelTextId) = textIds.Label;
+        *(nint*)(item + ItemDescTextId) = textIds.Description;
+        *(byte*)(item + ItemEnabled) = entry.Enabled ? (byte)1 : (byte)0;
+        *(byte*)(item + ItemSelectableA) = 1;
+        *(byte*)(item + ItemSelectableB) = 1;
+        *(byte*)(item + ItemNewIcon) = entry.ShowNewIcon ? (byte)1 : (byte)0;
+        *(byte*)(item + ItemLocked) = 0;
+        *(int*)(item + ItemChildMenu) = 0;
+        *(nint*)(item + ItemActionImpl) = 0;
+
+        // Find where the key goes, then let the game link and rebalance (it also increments the map size).
+        var parent = head;
+        var isLeft = true;
+        var current = *(nint*)(head + NodeParent);
+        while (*(byte*)(current + NodeIsNil) == 0)
+        {
+            parent = current;
+            isLeft = entry.ItemId < *(int*)(current + NodeKey);
+            current = *(nint*)(current + (isLeft ? NodeLeft : NodeRight));
+        }
+
+        var position = stackalloc nint[2];
+        position[0] = parent;
+        position[1] = isLeft ? 1 : 0;
+        _insertNode(map, (nint)position, node);
+    }
+
+    /// <summary>Inserts the item id into a menu's <c>std::vector&lt;int&gt;</c>, after <paramref name="afterItemId"/>
+    /// when the menu has it, else at the end.</summary>
+    private void InsertItemId(nint vector, int itemId, int? afterItemId)
+    {
+        var first = *(int**)vector;
+        var last = *(int**)(vector + 8);
+        var end = *(int**)(vector + 16);
+
+        var where = last;
+        if (afterItemId is { } after)
+        {
+            for (var p = first; p < last; p++)
+            {
+                if (*p == after)
+                {
+                    where = p + 1;
+                    break;
+                }
+            }
+        }
+
+        if (last == end)
+        {
+            // Full: the game's own grow keeps the buffer in its allocator, so the game can free it.
+            _emplaceReallocate(vector, where, &itemId);
+            return;
+        }
+
+        var tail = (int)(last - where);
+        new Span<int>(where, tail).CopyTo(new Span<int>(where + 1, tail));
+        *where = itemId;
+        *(int**)(vector + 8) = last + 1;
+    }
+
+    private static nint FindValue(nint map, int key)
+    {
+        var head = *(nint*)map;
+        var node = *(nint*)(head + NodeParent);
+        while (*(byte*)(node + NodeIsNil) == 0)
+        {
+            var nodeKey = *(int*)(node + NodeKey);
+            if (key == nodeKey)
+            {
+                return node + NodeValue;
+            }
+
+            node = *(nint*)(node + (key < nodeKey ? NodeLeft : NodeRight));
+        }
+
+        return 0;
+    }
+
+    /// <summary>Logs every menu id with its title and items once, so plugin authors can pick a menu id.</summary>
+    private static void LogMenus(nint menus, nint items)
+    {
+        Logger.Info("Main menus (menu id: title text id: item id = label text id):");
+        Walk(*(nint*)(*(nint*)menus + NodeParent), node =>
+        {
+            var menu = node + NodeValue;
+            var title = Marshal.PtrToStringAnsi(*(nint*)(menu + MenuTitleTextId)) ?? "";
+            var first = *(int**)(menu + MenuItemIds);
+            var last = *(int**)(menu + MenuItemIds + 8);
+            var list = new List<string>();
+            for (var p = first; p < last; p++)
+            {
+                var item = FindValue(items, *p);
+                var label = item == 0 ? "?" : Marshal.PtrToStringAnsi(*(nint*)(item + ItemLabelTextId)) ?? "";
+                list.Add($"{*p} = {label}");
+            }
+
+            Logger.Info($"  {*(int*)(node + NodeKey)}: {title}: {string.Join(", ", list)}");
+        });
+    }
+
+    /// <summary>In-order walk of an MSVC tree from <paramref name="node"/>.</summary>
+    private static void Walk(nint node, Action<nint> visit)
+    {
+        if (*(byte*)(node + NodeIsNil) != 0)
+        {
+            return;
+        }
+
+        Walk(*(nint*)(node + NodeLeft), visit);
+        visit(node);
+        Walk(*(nint*)(node + NodeRight), visit);
+    }
+
+    /// <summary>UE's FText: a thread-safe shared reference to its text data, plus flags.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FText
+    {
+        public nint Data;
+        public nint Controller;
+        public uint Flags;
+    }
+
+    /// <summary>UE's FString: a TArray of UTF-16 characters, Num counting the terminator.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FString
+    {
+        public char* Data;
+        public int Num;
+        public int Max;
+    }
+}

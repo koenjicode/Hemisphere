@@ -14,6 +14,9 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
     [PluginService] private IPluginLog Log { get; set; } = null!;
     [PluginService] private IBattle Battle { get; set; } = null!;
     [PluginService] private IGameAddresses Addresses { get; set; } = null!;
+    [PluginService] private IMainMenu MainMenu { get; set; } = null!;
+
+    private IMainMenuEntry? _menuEntry;
 
     public string Name => "Hello World";
 
@@ -23,6 +26,14 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
         Log.Info($"Known game addresses: {string.Join(", ", Addresses.Names)}");
 
         Battle.PreBattleFrame += OnPreBattleFrame;
+
+        _menuEntry = MainMenu.AddEntry(MainMenuId.Story,new MainMenuEntryOptions
+        {
+            Label = "Hello World",
+            Description = "Added by the Hello World plugin.",
+            ShowNewIcon = true,
+        });
+        _menuEntry.OnTriggered += () => Log.Info("Hello from the main menu!");
     }
 
     private void OnPreBattleFrame(BattleFrameUpdate update)
@@ -37,7 +48,8 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
     {
         // Unregister related actions.
         Battle.PreBattleFrame -= OnPreBattleFrame;
-        
+        _menuEntry?.Dispose();
+
         Log.Info("Goodbye from Hemisphere...");
     }
 }

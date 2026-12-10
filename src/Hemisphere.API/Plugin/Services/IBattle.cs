@@ -11,11 +11,21 @@ public readonly record struct BattleFrameUpdate(bool Flag, float StepTime);
 public interface IBattle : IHemisphereService
 {
     
-    /// <summary>Raised before each simulated battle frame (Battle_UpdateFrame).</summary>
-    /// <remarks>Not raised while the battle is paused. Rollback may re-simulate frames, so this can fire more
-    /// than once per engine frame.</remarks>
+    /// <summary>
+    ///  Raised before each simulated battle frame (Battle_UpdateFrame). Rollback may re-simulate this multiple times.
+    /// </summary>
     event Action<BattleFrameUpdate>? PreBattleFrame;
 
     /// <summary>Raised after each simulated battle frame, when the frame's results can be read.</summary>
     event Action<BattleFrameUpdate>? PostBattleFrame;
+    
+    /// <summary>
+    /// Gets if the player is action in a battle.
+    /// </summary>
+    bool IsBattle { get; }
+    
+    /// <summary>
+    ///  Gets if the player is in an online match.
+    /// </summary>
+    bool IsOnline { get; }
 }
