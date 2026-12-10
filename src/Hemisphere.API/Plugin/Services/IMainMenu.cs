@@ -16,9 +16,29 @@ public interface IMainMenu : IHemisphereService
     /// <param name="menuId">The game's id of the menu to add the entry to.</param>
     /// <param name="options">Label and initial state of the entry.</param>
     IMainMenuEntry AddEntry(int menuId, MainMenuEntryOptions options);
+
+    /// <summary>Adds an entry to a tab this or another plugin created with <see cref="AddTab"/>.</summary>
+    IMainMenuEntry AddEntry(IMainMenuTab tab, MainMenuEntryOptions options);
+
+    /// <summary>Adds a tab of the plugin's own after the game's tabs.</summary>
+    /// <remarks>Plugin tabs appear in the order they were created, and only while at least one entry is in them,
+    /// because the game expects every tab to have items. Dispose the tab to remove it; it is also removed when the
+    /// plugin unloads.</remarks>
+    /// <param name="title">Text shown on the tab.</param>
+    IMainMenuTab AddTab(string title);
 }
 
-/// <summary>The game's ids of the main menu tabs, for <see cref="IMainMenu.AddEntry"/>.</summary>
+/// <summary>A main menu tab added with <see cref="IMainMenu.AddTab"/>. Dispose it to remove it.</summary>
+public interface IMainMenuTab : IDisposable
+{
+    /// <summary>Menu id Hemisphere gave the tab; usable with <see cref="IMainMenu.AddEntry(int, MainMenuEntryOptions)"/>.</summary>
+    int MenuId { get; }
+
+    /// <summary>Text shown on the tab. Takes effect the next time the game draws it.</summary>
+    string Title { get; set; }
+}
+
+/// <summary>The game's ids of the main menu tabs, for <see cref="IMainMenu.AddEntry(int, MainMenuEntryOptions)"/>.</summary>
 /// <remarks>Ids 4, 5 and 8 are sub menus opened from items of other tabs; the log lists them with their items.</remarks>
 public static class MainMenuId
 {

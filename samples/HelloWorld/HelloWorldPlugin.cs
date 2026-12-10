@@ -16,6 +16,7 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
     [PluginService] private IGameAddresses Addresses { get; set; } = null!;
     [PluginService] private IMainMenu MainMenu { get; set; } = null!;
 
+    private IMainMenuTab? _menuTab;
     private IMainMenuEntry? _menuEntry;
 
     public string Name => "Hello World";
@@ -27,7 +28,9 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
 
         Battle.PreBattleFrame += OnPreBattleFrame;
 
-        _menuEntry = MainMenu.AddEntry(MainMenuId.Story,new MainMenuEntryOptions
+        // Plugins create their own tabs; a tab only shows once it has an entry.
+        _menuTab = MainMenu.AddTab("Hemisphere");
+        _menuEntry = MainMenu.AddEntry(_menuTab, new MainMenuEntryOptions
         {
             Label = "Hello World",
             Description = "Added by the Hello World plugin.",
@@ -49,6 +52,7 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
         // Unregister related actions.
         Battle.PreBattleFrame -= OnPreBattleFrame;
         _menuEntry?.Dispose();
+        _menuTab?.Dispose();
 
         Log.Info("Goodbye from Hemisphere...");
     }

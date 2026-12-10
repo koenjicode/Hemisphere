@@ -4,13 +4,14 @@ using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>One plugin's <see cref="IMainMenu"/>. Disposing it removes every entry the plugin added.</summary>
+/// <summary>One plugin's <see cref="IMainMenu"/>. Disposing it removes every entry and tab the plugin added.</summary>
 [ScopedService(typeof(IMainMenu))]
 internal sealed class MainMenu : IMainMenu, IDisposable
 {
     private readonly MainMenuHooks hooks;
     private readonly IPluginLog log;
     private readonly List<MainMenuEntry> _entries = [];
+    private readonly List<MainMenuTab> _tabs = [];
     private readonly Lock _gate = new();
     private bool _disposed;
 
@@ -41,6 +42,26 @@ internal sealed class MainMenu : IMainMenu, IDisposable
         }
     }
 
+    public IMainMenuEntry AddEntry(IMainMenuTab tab, MainMenuEntryOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        return AddEntry(tab.MenuId, options);
+    }
+
+    public IMainMenuTab AddTab(string title)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var tab = new MainMenuTab(this, hooks.AllocateTabId(), title);
+            _tabs.Add(tab);
+            hooks.Add(tab);
+            return tab;
+        }
+    }
+
     internal void Remove(MainMenuEntry entry)
     {
         lock (_gate)
@@ -51,18 +72,58 @@ internal sealed class MainMenu : IMainMenu, IDisposable
         hooks.Remove(entry);
     }
 
+    internal void Remove(MainMenuTab tab)
+    {
+        lock (_gate)
+        {
+            _tabs.Remove(tab);
+        }
+
+        hooks.Remove(tab);
+    }
+
     public void Dispose()
     {
         MainMenuEntry[] entries;
+        MainMenuTab[] tabs;
         lock (_gate)
         {
             _disposed = true;
             entries = [.. _entries];
+            tabs = [.. _tabs];
         }
 
         foreach (var entry in entries)
         {
             entry.Dispose();
+        }
+
+        foreach (var tab in tabs)
+        {
+            tab.Dispose();
+        }
+    }
+}
+
+/// <summary>A tab added through <see cref="MainMenu"/>. <see cref="MainMenuHooks"/> adds it to the main menu while
+/// an entry is in it.</summary>
+internal sealed class MainMenuTab(MainMenu owner, int menuId, string title) : IMainMenuTab
+{
+    private int _disposed;
+
+    public int MenuId { get; } = menuId;
+
+    public string Title
+    {
+        get;
+        set => field = value ?? throw new ArgumentNullException(nameof(value));
+    } = title;
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            owner.Remove(this);
         }
     }
 }

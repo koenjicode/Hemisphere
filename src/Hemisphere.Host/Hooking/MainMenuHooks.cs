@@ -15,8 +15,12 @@ namespace Hemisphere.Host.Hooking;
 /// draws it, moves the cursor over it and decides it like any of its own items.</item>
 /// <item>When an item is decided, the game runs its action. For Hemisphere's items that raises the entry's
 /// <see cref="IMainMenuEntry.OnTriggered"/> and reports success without a mode change, so the menu stays put.</item>
-/// <item>Items only carry text ids (<c>HEMI_MENU_&lt;id&gt;</c> and <c>HEMI_MENU_&lt;id&gt;_DESC</c>); when the game
-/// looks one up, the result is replaced with the entry's label or description.</item>
+/// <item>Plugin tabs (<see cref="IMainMenu.AddTab"/>) are added the same way, as a menu node plus their id at the
+/// end of the controller's tab list, in creation order and only while an entry is in them: the game expects every
+/// tab to have items.</item>
+/// <item>Items and tabs only carry text ids (<c>HEMI_MENU_&lt;id&gt;</c>, <c>HEMI_MENU_&lt;id&gt;_DESC</c>,
+/// <c>HEMI_TAB_&lt;id&gt;</c>); when the game looks one up, the result is replaced with the entry's label or
+/// description, or the tab's title.</item>
 /// </list>
 /// Layouts below are from static analysis of the game build with PE timestamp 1794591136.
 /// </summary>
@@ -25,10 +29,16 @@ internal sealed unsafe class MainMenuHooks
     /// <summary>First item id handed to plugin entries; the game's own item ids are below 0x30.</summary>
     public const int FirstItemId = 0x4000;
 
+    /// <summary>First menu id handed to plugin tabs; the game's own menu ids are below 10 (sub menus are also sent
+    /// to the widget as id + 1000).</summary>
+    public const int FirstTabId = 100;
+
     private const string TextIdPrefix = "HEMI_MENU_";
+    private const string TabTextIdPrefix = "HEMI_TAB_";
     private const string DescriptionSuffix = "_DESC";
 
     // Main menu controller.
+    private const int TabIdsOffset = 0xD0;   // std::vector<int>: menu ids of the tabs, in order
     private const int MenuMapOffset = 0x128; // std::map<int, MenuDef>
     private const int ItemMapOffset = 0x188; // std::map<int, ItemDef>
 
@@ -40,8 +50,10 @@ internal sealed unsafe class MainMenuHooks
     private const int NodeKey = 0x20;
     private const int NodeValue = 0x28;
     private const int ItemNodeSize = 0x90; // node header + key + ItemDef, as the game allocates it
+    private const int MenuNodeSize = 0x58; // node header + key + MenuDef
 
-    // MenuDef (map value).
+    // MenuDef (map value, 0x30 bytes).
+    private const int MenuId = 0x00;          // int
     private const int MenuTitleTextId = 0x08; // const char*
     private const int MenuItemIds = 0x10;     // std::vector<int>: first, last, end
 
@@ -73,6 +85,9 @@ internal sealed unsafe class MainMenuHooks
     // Text id strings given to the game, by item id. The game keeps raw pointers to them in its ItemDefs, which can
     // outlive the entry, so they are never freed. One pair per item id; ids are never reused.
     private readonly Dictionary<int, (nint Label, nint Description)> _textIds = [];
+    private readonly SortedDictionary<int, MainMenuTab> _tabs = [];
+    private readonly Dictionary<int, nint> _tabTextIds = [];
+    private int _nextTabId = FirstTabId;
 
     private int _nextItemId = FirstItemId;
     private bool _menusLogged;
@@ -137,6 +152,33 @@ internal sealed unsafe class MainMenuHooks
         }
     }
 
+    /// <summary>Reserves a new tab id and the text id that goes with it.</summary>
+    public int AllocateTabId()
+    {
+        lock (_gate)
+        {
+            var tabId = _nextTabId++;
+            _tabTextIds[tabId] = Marshal.StringToHGlobalAnsi($"{TabTextIdPrefix}{tabId}");
+            return tabId;
+        }
+    }
+
+    public void Add(MainMenuTab tab)
+    {
+        lock (_gate)
+        {
+            _tabs[tab.MenuId] = tab;
+        }
+    }
+
+    public void Remove(MainMenuTab tab)
+    {
+        lock (_gate)
+        {
+            _tabs.Remove(tab.MenuId);
+        }
+    }
+
     public void Add(MainMenuEntry entry)
     {
         lock (_gate)
@@ -194,7 +236,10 @@ internal sealed unsafe class MainMenuHooks
         // The game frees the id string, so read it before calling the original.
         var itemId = 0;
         var isDescription = false;
-        var ours = textId != 0 && TryParseTextId(*(FString*)textId, out itemId, out isDescription);
+        var tabId = 0;
+        var ours = textId != 0
+            && (TryParseTextId(*(FString*)textId, out itemId, out isDescription)
+                || TryParseTabTextId(*(FString*)textId, out tabId));
 
         var result = _textLookup!.Original(manager, hash, textId, text);
         if (!ours)
@@ -204,8 +249,23 @@ internal sealed unsafe class MainMenuHooks
 
         try
         {
-            var entry = Find(itemId);
-            var value = entry is null ? "" : isDescription ? entry.Description ?? "" : entry.Label;
+            string value;
+            if (tabId != 0)
+            {
+                MainMenuTab? tab;
+                lock (_gate)
+                {
+                    tab = _tabs.GetValueOrDefault(tabId);
+                }
+
+                value = tab?.Title ?? "";
+            }
+            else
+            {
+                var entry = Find(itemId);
+                value = entry is null ? "" : isDescription ? entry.Description ?? "" : entry.Label;
+            }
+
             SetText(text, value);
             return 1;
         }
@@ -239,6 +299,20 @@ internal sealed unsafe class MainMenuHooks
         }
 
         return int.TryParse(value, out itemId);
+    }
+
+    private static bool TryParseTabTextId(FString textId, out int tabId)
+    {
+        tabId = 0;
+        if (textId.Data == null || textId.Num <= TabTextIdPrefix.Length + 1)
+        {
+            return false;
+        }
+
+        var value = new ReadOnlySpan<char>(textId.Data, textId.Num - 1);
+        return value.StartsWith(TabTextIdPrefix, StringComparison.Ordinal)
+            && int.TryParse(value[TabTextIdPrefix.Length..], out tabId)
+            && tabId != 0;
     }
 
     /// <summary>Replaces the FText at <paramref name="text"/> with one made from <paramref name="value"/>, the way
@@ -288,10 +362,12 @@ internal sealed unsafe class MainMenuHooks
     private void AddEntries(nint controller)
     {
         MainMenuEntry[] entries;
+        int[] tabs;
         bool logMenus;
         lock (_gate)
         {
             entries = [.. _entries.Values];
+            tabs = [.. _tabs.Keys];
             logMenus = !_menusLogged;
             _menusLogged = true;
         }
@@ -303,11 +379,25 @@ internal sealed unsafe class MainMenuHooks
             LogMenus(menus, items);
         }
 
+        // Tabs in creation order (ascending id), each only if an entry is in it.
+        foreach (var tabId in tabs)
+        {
+            if (entries.Any(e => e.MenuId == tabId) && FindValue(menus, tabId) == 0)
+            {
+                InsertTab(controller, tabId);
+            }
+        }
+
         foreach (var entry in entries)
         {
             var menu = FindValue(menus, entry.MenuId);
             if (menu == 0)
             {
+                if (entry.MenuId >= FirstTabId)
+                {
+                    continue; // its tab was removed
+                }
+
                 entry.Log.Warning($"Main menu {entry.MenuId} does not exist; entry '{entry.Label}' was not added.");
                 continue;
             }
@@ -325,18 +415,7 @@ internal sealed unsafe class MainMenuHooks
     /// <summary>Adds an ItemDef node to the item map, laid out like the game's own (empty action, no next mode).</summary>
     private void InsertItem(nint map, MainMenuEntry entry)
     {
-        var head = *(nint*)map;
-        var node = _alloc(ItemNodeSize);
-        if (node == 0)
-        {
-            throw new OutOfMemoryException("The game's allocator returned null.");
-        }
-
-        NativeMemory.Clear((void*)node, ItemNodeSize);
-        *(nint*)(node + NodeLeft) = head;
-        *(nint*)(node + NodeParent) = head;
-        *(nint*)(node + NodeRight) = head;
-        *(int*)(node + NodeKey) = entry.ItemId;
+        var node = NewNode(map, ItemNodeSize, entry.ItemId);
 
         var textIds = _textIds[entry.ItemId];
         var item = node + NodeValue;
@@ -351,14 +430,53 @@ internal sealed unsafe class MainMenuHooks
         *(int*)(item + ItemChildMenu) = 0;
         *(nint*)(item + ItemActionImpl) = 0;
 
-        // Find where the key goes, then let the game link and rebalance (it also increments the map size).
+        LinkNode(map, node);
+    }
+
+    /// <summary>Adds a tab: an empty MenuDef node in the menu map, and its id at the end of the tab list.</summary>
+    private void InsertTab(nint controller, int tabId)
+    {
+        var map = controller + MenuMapOffset;
+        var node = NewNode(map, MenuNodeSize, tabId);
+        var menu = node + NodeValue;
+        *(int*)(menu + MenuId) = tabId;
+        *(nint*)(menu + MenuTitleTextId) = _tabTextIds[tabId];
+        // The item list starts empty (null first/last/end) and the flag at +0x28 stays false.
+        LinkNode(map, node);
+        InsertItemId(controller + TabIdsOffset, tabId, null);
+    }
+
+    /// <summary>Allocates a zeroed tree node with the game's allocator, its links pointing at the map's head.</summary>
+    private nint NewNode(nint map, int size, int key)
+    {
+        var head = *(nint*)map;
+        var node = _alloc((nuint)size);
+        if (node == 0)
+        {
+            throw new OutOfMemoryException("The game's allocator returned null.");
+        }
+
+        NativeMemory.Clear((void*)node, (nuint)size);
+        *(nint*)(node + NodeLeft) = head;
+        *(nint*)(node + NodeParent) = head;
+        *(nint*)(node + NodeRight) = head;
+        *(int*)(node + NodeKey) = key;
+        return node;
+    }
+
+    /// <summary>Finds where the node's key goes, then lets the game link and rebalance (which also increments the
+    /// map size).</summary>
+    private void LinkNode(nint map, nint node)
+    {
+        var head = *(nint*)map;
+        var key = *(int*)(node + NodeKey);
         var parent = head;
         var isLeft = true;
         var current = *(nint*)(head + NodeParent);
         while (*(byte*)(current + NodeIsNil) == 0)
         {
             parent = current;
-            isLeft = entry.ItemId < *(int*)(current + NodeKey);
+            isLeft = key < *(int*)(current + NodeKey);
             current = *(nint*)(current + (isLeft ? NodeLeft : NodeRight));
         }
 
