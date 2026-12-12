@@ -1,6 +1,9 @@
-﻿using Hemisphere.Host.Logging;
+﻿using System.Runtime.InteropServices;
+using Hemisphere.Host.Logging;
+using Hemisphere.Host.Memory;
 using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Flow;
+using PolarisStructs.Tekken.Match;
 using Reloaded.Hooks.Definitions.X64;
 
 namespace Hemisphere.Host.Hooking;
@@ -19,6 +22,21 @@ namespace Hemisphere.Host.Hooking;
 /// for Player vs CPU, then character select). Jumping into a mode from outside that path skipped the menu's exit and
 /// left its widgets and text behind, so requests are only taken on the main menu for now.
 /// </para>
+/// <para>
+/// <see cref="CharacterSelectOptions.DisableSideSelect"/> hooks the change to side select (+5CFF2B0). Versus Player vs
+/// CPU calls it twice: when it starts, and when character select is left with Back while 2P is the CPU and 1P isn't
+/// (the same check also sets <see cref="CharacterSelectController.BackReturnsToSideSelect"/>, which lets 1P
+/// pick for the CPU). In a Versus started with the skip, the first becomes the change to character select, after setting the
+/// sides as side select would, and the second becomes what Player vs Player does there: a change to the main menu.
+/// </para>
+/// <para>
+/// Character select's back confirmation (+5E432F0) runs the same check to pick its question: "chasel_msg_037"
+/// (return to side selection) when 2P is the CPU and 1P isn't, else "chasel_msg_036" (return to the main menu), the
+/// question Player vs Player asks. While a skipped Versus runs, the jump to the side selection question is patched
+/// out (<see cref="BackPromptCheck"/>). <see cref="CharacterSelectController.BackReturnsToSideSelect"/> is left as
+/// the game sets it: character select also uses it to hand 1P the CPU's pick, and clearing it left the screen
+/// waiting for a second player.
+/// </para>
 /// Layouts are from static analysis of the game build with PE timestamp 1794591136.
 /// </summary>
 internal sealed unsafe class GameFlowHooks
@@ -29,8 +47,19 @@ internal sealed unsafe class GameFlowHooks
     private const int MenuTekkenBall = 0x24;
     private const int MenuPractice = 7;
 
+    /// <summary>In the back confirmation: <c>cmp [rax+0xC], ebp ; je side_select_question</c> (2P's control type is
+    /// the CPU), then the controller's +0x49 / +0x4A tests. The <c>je</c> (2 bytes at +3) is replaced with NOPs
+    /// while side select is skipped.</summary>
+    private const string BackPromptCheck = "39 68 0C 74 53 41 80 7E 49 00 74 0E 41 80 7E 4A 00";
+    private const int BackPromptJumpOffset = 3;
+    private static readonly byte[] BackPromptJump = [0x74, 0x53];
+    private static readonly byte[] BackPromptNoJump = [0x90, 0x90];
+
     [Function(CallingConventions.Microsoft)]
     public delegate void UpdateSceneFn(nint sequence, nint control);
+
+    [Function(CallingConventions.Microsoft)]
+    public delegate void ChangeSceneFn(nint sequence, GameMode* mode);
 
     private sealed class Request(CharacterSelectOptions options, IPluginLog log)
     {
@@ -42,6 +71,15 @@ internal sealed unsafe class GameFlowHooks
     private readonly Lock _gate = new();
     private Request? _pending;
     private Hook<UpdateSceneFn>? _hook;
+    private Hook<ChangeSceneFn>? _sideSelectHook;
+
+    // Skip side select: armed when the main menu is given a Versus Player vs CPU choice with the skip; the Versus
+    // sequence that then starts is remembered until another mode runs. Game thread only.
+    private PlayerSide? _armedSide;
+    private nint _skipSequence;
+    private nint _lastControl;
+    private nint _backPromptJump;
+    private bool _backPromptPatched;
     private Framework.Framework? _framework;
     private MainMenuHooks? _mainMenu;
     private SceneId _lastScene;
@@ -55,8 +93,18 @@ internal sealed unsafe class GameFlowHooks
     /// <summary>Raised on the game thread (from the framework queue, outside the game's fibers).</summary>
     public event Action<GameScreen>? ScreenChanged;
 
-    public void Install(Framework.Framework framework, MainMenuHooks mainMenu)
+    public void Install(Framework.Framework framework, MainMenuHooks mainMenu, SigScanner scanner)
     {
+        if (scanner.TryScan(BackPromptCheck, out var check))
+        {
+            _backPromptJump = check + BackPromptJumpOffset;
+        }
+        else
+        {
+            Logger.Warning("No character select back prompt check on this game version: with SkipSideSelect the "
+                + "prompt will still ask to return to side selection.");
+        }
+
         _framework = framework;
         _mainMenu = mainMenu;
         var updateScene = GameSequence.Addresses.UpdateScene.Value;
@@ -69,6 +117,18 @@ internal sealed unsafe class GameFlowHooks
         _hook = new Hook<UpdateSceneFn>((nint)updateScene, OnUpdateScene);
         _hook.Enable();
         IsInstalled = true;
+
+        var sideSelect = GameSequence.Addresses.ChangeToSideSelect.Value;
+        if (sideSelect == 0)
+        {
+            Logger.Warning("No side select change on this game version: SkipSideSelect will not work.");
+        }
+        else
+        {
+            _sideSelectHook = new Hook<ChangeSceneFn>((nint)sideSelect, OnChangeToSideSelect);
+            _sideSelectHook.Enable();
+        }
+
         Logger.Info("Game flow hook installed.");
     }
 
@@ -132,12 +192,14 @@ internal sealed unsafe class GameFlowHooks
 
     private void OnUpdateScene(nint sequence, nint control)
     {
+        _lastControl = control;
         _hook!.Original(sequence, control);
         try
         {
             if (sequence != 0)
             {
                 Track((GameSequence*)sequence);
+                KeepSkipState((GameSequence*)sequence);
                 Apply((GameSequence*)sequence);
             }
         }
@@ -147,6 +209,109 @@ internal sealed unsafe class GameFlowHooks
             Logger.Error("Game flow update failed.", ex);
         }
     }
+
+    private void OnChangeToSideSelect(nint sequence, GameMode* mode)
+    {
+        try
+        {
+            if (sequence != 0 && ((GameSequence*)sequence)->Mode == GameMode.VersusPlayerVsCpu)
+            {
+                if (_armedSide is { } side)
+                {
+                    _armedSide = null;
+                    _skipSequence = sequence;
+                    SetBackPromptPatch(true);
+                    var players = PlayerInfoList.Instance();
+                    if (players != null)
+                    {
+                        players->SetLocalUserSide((byte)(side == PlayerSide.P2 ? 1 : 0));
+                    }
+
+                    Logger.Info($"Game flow: skipping side select, 1P on the {side} side.");
+                    ((GameSequence*)sequence)->ChangeToCharacterSelect(mode);
+                    return;
+                }
+
+                if (sequence == _skipSequence && _lastControl != 0)
+                {
+                    // Back from character select: Player vs Player goes to the main menu here.
+                    var control = (SequenceControl*)_lastControl;
+                    control->NextMode = GameMode.MainMenu;
+                    control->RecreateSequence = true;
+                    control->ChangeMode = true;
+                    Logger.Info("Game flow: back from character select to the main menu (side select skipped).");
+                    return;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Skipping side select failed.", ex);
+        }
+
+        _sideSelectHook!.Original(sequence, mode);
+    }
+
+    /// <summary>Drops the skip (and restores the back prompt) once another mode runs.</summary>
+    private void KeepSkipState(GameSequence* sequence)
+    {
+        var mode = sequence->Mode;
+        if (_armedSide is not null && mode != GameMode.MainMenu && mode != GameMode.VersusPlayerVsCpu)
+        {
+            _armedSide = null;
+        }
+
+        if (_skipSequence == 0)
+        {
+            return;
+        }
+
+        if ((nint)sequence != _skipSequence || mode != GameMode.VersusPlayerVsCpu)
+        {
+            _skipSequence = 0;
+            SetBackPromptPatch(false);
+        }
+    }
+
+    /// <summary>Patches the back confirmation's side select question out (or restores it). Game thread only.</summary>
+    private void SetBackPromptPatch(bool patched)
+    {
+        if (_backPromptJump == 0 || _backPromptPatched == patched)
+        {
+            return;
+        }
+
+        var expected = patched ? BackPromptJump : BackPromptNoJump;
+        var target = new Span<byte>((void*)_backPromptJump, 2);
+        if (!target.SequenceEqual(expected))
+        {
+            Logger.Warning("The character select back prompt check has unexpected bytes; it was not patched.");
+            _backPromptJump = 0;
+            return;
+        }
+
+        if (!VirtualProtect(_backPromptJump, 2, PageExecuteReadWrite, out var old))
+        {
+            Logger.Warning("Could not unprotect the character select back prompt check.");
+            return;
+        }
+
+        (patched ? BackPromptNoJump : BackPromptJump).CopyTo(target);
+        VirtualProtect(_backPromptJump, 2, old, out _);
+        FlushInstructionCache(GetCurrentProcess(), _backPromptJump, 2);
+        _backPromptPatched = patched;
+    }
+
+    private const uint PageExecuteReadWrite = 0x40;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool VirtualProtect(nint address, nuint size, uint newProtect, out uint oldProtect);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool FlushInstructionCache(nint process, nint address, nuint size);
+
+    [DllImport("kernel32.dll")]
+    private static extern nint GetCurrentProcess();
 
     private void Track(GameSequence* sequence)
     {
@@ -217,7 +382,12 @@ internal sealed unsafe class GameFlowHooks
             return;
         }
 
-        Logger.Info($"Game flow: leaving the main menu for {options.Mode} character select ({options.Type}).");
+        _armedSide = options.DisableSideSelect && options.Mode == CharacterSelectMode.Versus
+            && options.Type == VersusType.PlayerVsCpu
+            ? options.PreferredSide
+            : null;
+        Logger.Info($"Game flow: leaving the main menu for {options.Mode} character select ({options.Type}"
+            + (_armedSide is { } side ? $", side select skipped, 1P on {side})." : ")."));
         Complete(request, true);
     }
 }

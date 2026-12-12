@@ -18,6 +18,7 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
     [PluginService] private INavBar NavBar { get; set; } = null!;
     [PluginService] private IPadState Pad { get; set; } = null!;
     [PluginService] private IModalGui Modal { get; set; } = null!;
+    [PluginService] private IGameFlow GameFlow { get; set; } = null!;
 
     private IMainMenuTab? _menuTab;
     private IMainMenuEntry? _menuEntry;
@@ -63,6 +64,18 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
             Description = "Shows a help modal made by this plugin.",
         });
         customHelpTest.OnTriggered += ShowCustomHelpFromMenu;
+        
+        var charSelect = _menuEntry.AddSubEntry(new MainMenuEntryOptions
+        {
+            Label = "Jump to Character Select",
+            Description = "Jumps directly to the character select with specific parameters disabled.",
+        });
+        charSelect.OnTriggered += () => GameFlow.OpenCharacterSelect(new()
+        {
+            Type = VersusType.PlayerVsCpu, 
+            DisableSideSelect = true, 
+            PreferredSide = PlayerSide.P2,
+        });
 
         // A button in the bar along the bottom of the main menu, just before Quit.
         _shortcut = MainMenu.AddShortcut(new MainMenuEntryOptions

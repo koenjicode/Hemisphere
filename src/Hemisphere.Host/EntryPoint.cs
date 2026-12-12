@@ -115,7 +115,7 @@ public static class EntryPoint
         _modalHooks.Install(addresses, _mainMenuHooks, _framework);
 
         _gameFlowHooks = new GameFlowHooks();
-        _gameFlowHooks.Install(_framework, _mainMenuHooks);
+        _gameFlowHooks.Install(_framework, _mainMenuHooks, scanner);
 
         // Host-wide objects the per-plugin services are built from; the scanner and addresses are also shared
         // with every plugin as services.

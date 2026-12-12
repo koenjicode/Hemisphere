@@ -13,6 +13,16 @@ public enum VersusType
     CpuVsCpu,
 }
 
+/// <summary>A side of the match: 1P is the left side, 2P the right.</summary>
+public enum PlayerSide
+{
+    /// <summary>The left side.</summary>
+    P1,
+
+    /// <summary>The right side.</summary>
+    P2,
+}
+
 /// <summary>Game modes whose first screen is the shared character select, as the main menu offers them.</summary>
 public enum CharacterSelectMode
 {
@@ -46,6 +56,18 @@ public sealed class CharacterSelectOptions
     /// </summary>
     /// <remarks>This is not the fade to black: that plays on every mode change, from the game's own menu items too.</remarks>
     public bool? ShowAssistSetting { get; init; }
+
+    /// <summary>
+    /// Skips side select in Versus Player vs CPU, the only mode and type that shows it: the mode opens character
+    /// select first, as Player vs Player does, with the player on <see cref="PreferredSide"/>. Character select then
+    /// offers "Return to the Main Menu" in place of "Return to side selection", and going back from it (also after a
+    /// match) returns to the main menu. Ignored for every other mode and type.
+    /// </summary>
+    public bool DisableSideSelect { get; init; }
+
+    /// <summary>The side the player takes when <see cref="DisableSideSelect"/> skips side select; the CPU takes the
+    /// other. Ignored otherwise.</summary>
+    public PlayerSide PreferredSide { get; init; } = PlayerSide.P1;
 }
 
 /// <summary>Screens of the game that <see cref="IGameFlow"/> reports. <see cref="Other"/> covers every screen
