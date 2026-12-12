@@ -41,7 +41,7 @@ namespace Hemisphere.Host.Hooking;
 /// </para>
 /// Layouts are from static analysis of the game build with PE timestamp 1794591136.
 /// </summary>
-internal sealed unsafe class GameFlowHooks
+internal sealed unsafe partial class GameFlowHooks
 {
     // Main menu item modes (ItemDef +0) and parameters (+4) of the items that open character select. The main menu
     // scene turns them into game modes: Versus 6 -> 0x1A/0x1B/0x1C, Tekken Ball 0x24 -> 0x22/0x23, Practice 7 -> 0x1E.
@@ -301,11 +301,16 @@ internal sealed unsafe class GameFlowHooks
             StartArmedBattle((GameSequence*)sequence);
         }
 
-        _hook!.Original(sequence, control);
+        if (!SkipForSession(sequence, control))
+        {
+            _hook!.Original(sequence, control);
+        }
+
         try
         {
             if (sequence != 0)
             {
+                UpdateSessionAfter((GameSequence*)sequence, (SequenceControl*)control);
                 Track((GameSequence*)sequence);
                 KeepSkipState((GameSequence*)sequence);
                 Apply((GameSequence*)sequence);
@@ -320,12 +325,38 @@ internal sealed unsafe class GameFlowHooks
         }
     }
 
+    private bool SkipForSession(nint sequence, nint control)
+    {
+        try
+        {
+            return sequence != 0 && control != 0
+                && UpdateSessionBefore((GameSequence*)sequence, (SequenceControl*)control);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Custom mode update failed.", ex);
+            if (_session is { } session)
+            {
+                LeaveToMainMenu((SequenceControl*)control);
+                EndSession(session, "error");
+            }
+
+            return true;
+        }
+    }
+
     private void OnChangeToCharacterSelect(nint sequence, PolarisStructs.Tekken.Flow.GameMode* mode)
     {
         try
         {
             if (OpenArmedBattle((GameSequence*)sequence, mode))
             {
+                return;
+            }
+
+            if (_session is { } session && session.Sequence == sequence)
+            {
+                OpenSinglePickSelect(sequence);
                 return;
             }
         }
@@ -388,7 +419,7 @@ internal sealed unsafe class GameFlowHooks
         var started = false;
         try
         {
-            started = FillBattle(request, sequence->Mode);
+            started = FillBattle(request.Options, request.Log, sequence->Mode);
             if (started)
             {
                 PrepareLoading(sequence);
@@ -421,7 +452,7 @@ internal sealed unsafe class GameFlowHooks
     {
         try
         {
-            if (OpenArmedBattle((GameSequence*)sequence, mode))
+            if (OpenArmedBattle((GameSequence*)sequence, mode) || OpenFirstStep((GameSequence*)sequence))
             {
                 return;
             }
@@ -446,9 +477,7 @@ internal sealed unsafe class GameFlowHooks
                 {
                     // Back from character select: Player vs Player goes to the main menu here.
                     var control = (SequenceControl*)_lastControl;
-                    control->NextMode = PolarisStructs.Tekken.Flow.GameMode.MainMenu;
-                    control->RecreateSequence = true;
-                    control->ChangeMode = true;
+                    LeaveToMainMenu(control);
                     Logger.Info("Game flow: back from character select to the main menu (side select skipped).");
                     return;
                 }
@@ -481,6 +510,13 @@ internal sealed unsafe class GameFlowHooks
             return;
         }
 
+        if (_session is { } session)
+        {
+            request.Log.Warning($"The battle was not created: custom mode '{session.Id}' is running.");
+            Complete(request.Completion, false);
+            return;
+        }
+
         var mode = sequence->Mode;
         var scene = sequence->CurrentScene;
         var onMenu = mode == PolarisStructs.Tekken.Flow.GameMode.MainMenu && scene == SceneId.MainMenu;
@@ -510,7 +546,7 @@ internal sealed unsafe class GameFlowHooks
             return;
         }
 
-        if (!FillBattle(request, mode))
+        if (!FillBattle(request.Options, request.Log, mode))
         {
             Complete(request.Completion, false);
             return;
@@ -621,13 +657,13 @@ internal sealed unsafe class GameFlowHooks
     }
 
     /// <summary>Writes the request into the player slots and match settings; false when they don't exist.</summary>
-    private static bool FillBattle(BattleRequest request, PolarisStructs.Tekken.Flow.GameMode mode)
+    private static bool FillBattle(BattleOptions options, IPluginLog log, PolarisStructs.Tekken.Flow.GameMode mode)
     {
         var players = PlayerInfoList.Instance();
         var settings = MatchSettings.Instance();
         if (players == null || settings == null)
         {
-            request.Log.Warning("The player slots or match settings are not available; the battle was not created.");
+            log.Warning("The player slots or match settings are not available; the battle was not created.");
             return false;
         }
 
@@ -635,11 +671,10 @@ internal sealed unsafe class GameFlowHooks
         var opponent = players->FindOrCreate(mode == PolarisStructs.Tekken.Flow.GameMode.Practice ? 0 : 2);
         if (user == null || opponent == null || user->Selection == null || opponent->Selection == null)
         {
-            request.Log.Warning("The player slots are not set up; the battle was not created.");
+            log.Warning("The player slots are not set up; the battle was not created.");
             return false;
         }
 
-        var options = request.Options;
         var side1 = (byte)(options.Player1Side == PlayerSide.P2 ? 1 : 0);
         var side2 = (byte)(1 - side1);
         SetPlayer(user, settings, options.Player1, side1);
@@ -830,6 +865,13 @@ internal sealed unsafe class GameFlowHooks
 
         if (request is null)
         {
+            return;
+        }
+
+        if (_session is { } session)
+        {
+            request.Log.Warning($"Character select was not opened: custom mode '{session.Id}' is running.");
+            Complete(request, false);
             return;
         }
 

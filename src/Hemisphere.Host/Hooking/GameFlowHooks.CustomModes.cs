@@ -1,0 +1,378 @@
+using Hemisphere.Host.Logging;
+using Hemisphere.Plugin.Services;
+using PolarisStructs.Tekken.Battle;
+using PolarisStructs.Tekken.Data;
+using PolarisStructs.Tekken.Flow;
+using PolarisStructs.Tekken.Match;
+using GameMode = Hemisphere.Plugin.Services.GameMode;
+using FlowMode = PolarisStructs.Tekken.Flow.GameMode;
+
+namespace Hemisphere.Host.Hooking;
+
+/// <summary>
+/// Custom game modes (<see cref="IGameModes"/>), run on a Versus Player vs CPU sequence.
+/// <para>
+/// Each screen is one of the game's scenes. A scene reports its result in <see cref="SequenceControl.SceneResult"/>,
+/// and the sequence reads it right after <see cref="GameSequence.UpdateScene"/> to change scene. The hook on that
+/// function takes the result first, hands it to the mode and clears it, so Versus stays where it is. Until the mode asks
+/// for its next screen the scene update is skipped: a finished scene would otherwise start over on its next update.
+/// Nothing waits inside the game's fibers.
+/// </para>
+/// <para>
+/// Character select is created with Arcade's mode ID. The scene takes its setup only from that ID, and Arcade's has
+/// one cursor, on 1P's side, and is done after one pick, which it writes to 1P's slot. Versus's has 1P pick for the CPU
+/// too. Going back still follows Versus: 2P is the CPU, so it returns to side select.
+/// </para>
+/// </summary>
+internal sealed unsafe partial class GameFlowHooks
+{
+    // SequenceControl.SceneResult.
+    private const int ResultBack = 1;
+    private const int ResultDone = 2;
+
+    // SequenceControl.SceneResultParam of a finished battle, as Versus's update (+5D676A0) reads them.
+    private const int AfterBattleMainMenu = 2;
+    private const int AfterBattleCharacterSelect = 9;
+    private const int AfterBattleStageSelect = 10;
+    private const int AfterBattleMainMenu2 = 0x13;
+
+    private const FlowMode SessionMode = FlowMode.VersusPlayerVsCpu;
+
+    private ModeSession? _session;
+
+    public bool IsSessionRunning => _session is not null;
+
+    /// <summary>Starts a session. Null when one is running, the main menu is not open, or something it needs is missing
+    /// on this game version. Game thread only.</summary>
+    public ModeSession? StartSession(string id, IPluginLog log)
+    {
+        if (_session is not null)
+        {
+            log.Warning($"'{id}' was not started: custom mode '{_session.Id}' is running.");
+            return null;
+        }
+
+        if (!IsInstalled || _mainMenu?.IsInstalled != true || _sideSelectHook is null || _characterSelectHook is null)
+        {
+            log.Warning($"'{id}' was not started: custom modes are not available on this game version.");
+            return null;
+        }
+
+        if (CurrentScreen != GameScreen.MainMenu)
+        {
+            log.Warning($"'{id}' was not started: custom modes can only start on the main menu.");
+            return null;
+        }
+
+        Logger.Info($"Custom mode '{id}' started.");
+        return _session = new ModeSession(id, log);
+    }
+
+    /// <summary>Asks for a screen of the session. Game thread only.</summary>
+    public Task<T> RequestStep<T>(ModeSession session, ModeStep<T> step)
+    {
+        if (session != _session || session.ExitRequested)
+        {
+            step.Cancel();
+            return step.Task;
+        }
+
+        if (session.Pending is not null || session.Current is not null)
+        {
+            throw new InvalidOperationException("The custom mode asked for a screen while another one is open.");
+        }
+
+        if (step is ModeStep.Difficulty && (GameSequence.Addresses.ChangeToDifficultySelect.Value == 0
+            || SaveData.Addresses.Instance.Value == 0 || GameContext.Instance() == null
+            || GameContext.Instance()->Arcade == null))
+        {
+            throw new NotSupportedException("The difficulty select is not available on this game version.");
+        }
+
+        session.Pending = step;
+        return step.Task;
+    }
+
+    /// <summary>The mode returned or failed: back to the main menu now, or once the open screen is done. Game thread
+    /// only.</summary>
+    public void FinishSession(ModeSession session)
+    {
+        if (session != _session)
+        {
+            return;
+        }
+
+        if (!session.Launched)
+        {
+            // Still on the main menu.
+            EndSession(session, "finished");
+            return;
+        }
+
+        session.Pending?.Cancel();
+        session.Pending = null;
+        session.Current?.Cancel();
+        session.ExitRequested = true;
+    }
+
+    private void EndSession(ModeSession session, string reason)
+    {
+        _session = null;
+        Logger.Info($"Custom mode '{session.Id}' ended ({reason}).");
+        session.End();
+    }
+
+    /// <summary>Before the scene update. True when it must be skipped.</summary>
+    private bool UpdateSessionBefore(GameSequence* sequence, SequenceControl* control)
+    {
+        if (_session is not { } session || session.Sequence != (nint)sequence)
+        {
+            return false;
+        }
+
+        if (session.FillOnUpdate)
+        {
+            session.FillOnUpdate = false;
+            if (!FillBattle(((ModeStep.Battle)session.Current!).Options, session.Log, sequence->Mode))
+            {
+                LeaveToMainMenu(control);
+                EndSession(session, "its battle could not be set up");
+                return true;
+            }
+
+            PrepareLoading(sequence);
+            return false;
+        }
+
+        if (!session.IsHolding)
+        {
+            return false;
+        }
+
+        // The sequence reads the result after this; a scene change ends the old scene with the task context.
+        control->SceneResult = 0;
+        sequence->TaskContext = control->TaskContext;
+
+        if (session.ExitRequested)
+        {
+            LeaveToMainMenu(control);
+            EndSession(session, "finished");
+            return true;
+        }
+
+        if (session.Pending is not { } step)
+        {
+            return true;
+        }
+
+        session.Pending = null;
+        session.Current = step;
+        session.IsHolding = false;
+        if (step is ModeStep.Battle battle && !FillBattle(battle.Options, session.Log, sequence->Mode))
+        {
+            LeaveToMainMenu(control);
+            EndSession(session, "its battle could not be set up");
+            return true;
+        }
+
+        OpenStep(session, step, sequence);
+        if (step is ModeStep.Battle)
+        {
+            PrepareLoading(sequence);
+        }
+
+        return true;
+    }
+
+    /// <summary>After the scene update, before the sequence reads its result.</summary>
+    private void UpdateSessionAfter(GameSequence* sequence, SequenceControl* control)
+    {
+        if (_session is not { } session)
+        {
+            return;
+        }
+
+        if (session.Sequence == 0)
+        {
+            LaunchSession(session, sequence);
+            return;
+        }
+
+        if (session.Sequence != (nint)sequence || sequence->Mode != SessionMode)
+        {
+            EndSession(session, "the game went to another mode");
+            return;
+        }
+
+        if (control->SceneResult == 0)
+        {
+            return;
+        }
+
+        var result = control->SceneResult;
+        switch (sequence->CurrentScene, result)
+        {
+            case (SceneId.DifficultySelect, ResultDone or ResultBack) when session.Current is ModeStep.Difficulty step:
+                var choice = TakeDifficulty(session);
+                Hold(session, control);
+                step.Complete(result == ResultBack ? null : choice);
+                break;
+
+            case (SceneId.SideSelect, ResultBack) when session.Current is ModeStep.CharacterSelect step:
+                Hold(session, control);
+                step.Complete(null);
+                break;
+
+            case (SceneId.CharacterSelect, ResultDone) when session.Current is ModeStep.CharacterSelect step:
+                Hold(session, control);
+                step.Complete(ReadPick());
+                break;
+
+            case (SceneId.Battle, ResultDone) when session.Current is ModeStep.Battle step
+                && ToAfterBattleChoice(control->SceneResultParam) is { } after:
+                Hold(session, control);
+                step.Complete(after);
+                break;
+        }
+    }
+
+    private static void Hold(ModeSession session, SequenceControl* control)
+    {
+        control->SceneResult = 0;
+        session.Current = null;
+        session.IsHolding = true;
+    }
+
+    /// <summary>On the main menu, with the mode's first screen known: leaves for the base mode, through the menu's own
+    /// choice. The first screen opens when that mode starts (<see cref="OpenFirstStep"/>).</summary>
+    private void LaunchSession(ModeSession session, GameSequence* sequence)
+    {
+        if (sequence->Mode != FlowMode.MainMenu)
+        {
+            // The base mode's constructor has opened the first screen by its first update, so this is another mode.
+            EndSession(session, "the game went to another mode");
+            return;
+        }
+
+        if (session.Launched || session.Pending is not { } step)
+        {
+            return;
+        }
+
+        if (sequence->CurrentScene != SceneId.MainMenu
+            || ToMenuChoice(GameMode.Versus, VersusType.PlayerVsCpu) is not { } choice
+            || !_mainMenu!.TryDecide(choice.Mode, choice.Param, null))
+        {
+            session.Log.Warning($"'{session.Id}' could not leave the main menu.");
+            EndSession(session, "the main menu had already made a choice");
+            return;
+        }
+
+        session.Pending = null;
+        session.Current = step;
+        session.Launched = true;
+    }
+
+    /// <summary>When the base mode opens its side select (in its constructor): opens the mode's first screen instead.</summary>
+    private bool OpenFirstStep(GameSequence* sequence)
+    {
+        if (_session is not { Launched: true, Sequence: 0, Current: { } step } session || sequence->Mode != SessionMode)
+        {
+            return false;
+        }
+
+        session.Sequence = (nint)sequence;
+        session.FillOnUpdate = step is ModeStep.Battle;
+        OpenStep(session, step, sequence);
+        return true;
+    }
+
+    private void OpenStep(ModeSession session, ModeStep step, GameSequence* sequence)
+    {
+        var mode = sequence->Mode;
+        switch (step)
+        {
+            case ModeStep.Difficulty:
+                KeepDifficulty(session);
+                sequence->ChangeToDifficultySelect(&mode);
+                break;
+
+            case ModeStep.CharacterSelect { ShowSideSelect: true }:
+                _sideSelectHook!.Original((nint)sequence, &mode);
+                break;
+
+            case ModeStep.CharacterSelect:
+                OpenSinglePickSelect((nint)sequence);
+                break;
+
+            case ModeStep.Battle:
+                OpenLoading(sequence);
+                break;
+        }
+    }
+
+    private void OpenSinglePickSelect(nint sequence)
+    {
+        var mode = FlowMode.Arcade;
+        _characterSelectHook!.Original(sequence, &mode);
+    }
+
+    /// <summary>The difficulty select stores its choice as Arcade's; remembers what was there.</summary>
+    private static void KeepDifficulty(ModeSession session)
+    {
+        var arcade = GameContext.Instance()->Arcade;
+        var save = SaveData.Instance();
+        session.ArcadeDifficulty = (arcade->Difficulty, save == null ? 0 : save->ArcadeDifficulty);
+    }
+
+    /// <summary>Reads the choice and puts Arcade's own difficulty back. The game may already have saved the choice to
+    /// disk; the next save writes the old value again.</summary>
+    private static ModeDifficulty TakeDifficulty(ModeSession session)
+    {
+        var arcade = GameContext.Instance()->Arcade;
+        var choice = (ModeDifficulty)Math.Clamp(arcade->Difficulty, 0, 2);
+        if (session.ArcadeDifficulty is { } kept)
+        {
+            arcade->Difficulty = kept.State;
+            var save = SaveData.Instance();
+            if (save != null)
+            {
+                save->ArcadeDifficulty = kept.Saved;
+            }
+
+            session.ArcadeDifficulty = null;
+        }
+
+        return choice;
+    }
+
+    private static CharacterPick? ReadPick()
+    {
+        var players = PlayerInfoList.Instance();
+        var user = players == null ? null : players->Find(1);
+        if (user == null || user->Selection == null)
+        {
+            Logger.Warning("Character select finished without a player slot.");
+            return null;
+        }
+
+        return new CharacterPick((FighterId)user->FighterId, user->Selection->CostumeType, user->Selection->CustomizeSlot,
+            user->Side == 1 ? PlayerSide.P2 : PlayerSide.P1);
+    }
+
+    private static AfterBattleChoice? ToAfterBattleChoice(int param) => param switch
+    {
+        AfterBattleMainMenu or AfterBattleMainMenu2 => AfterBattleChoice.MainMenu,
+        AfterBattleCharacterSelect => AfterBattleChoice.CharacterSelect,
+        AfterBattleStageSelect => AfterBattleChoice.StageSelect,
+        _ => null,
+    };
+
+    private static void LeaveToMainMenu(SequenceControl* control)
+    {
+        control->SceneResult = 0;
+        control->NextMode = FlowMode.MainMenu;
+        control->RecreateSequence = true;
+        control->ChangeMode = true;
+    }
+}

@@ -5,6 +5,7 @@
   <Folder Name="/samples/">
     <Project Path="samples/BattleInfo/BattleInfo.csproj" />
     <Project Path="samples/HelloWorld/HelloWorld.csproj" />
+    <Project Path="samples/SuperSurvival/SuperSurvival.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Hemisphere.API/Hemisphere.API.csproj" />
