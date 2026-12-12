@@ -76,6 +76,27 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
             DisableSideSelect = true, 
             PreferredSide = PlayerSide.P2,
         });
+        
+        var randomBattleTest = _menuEntry.AddSubEntry(new MainMenuEntryOptions
+        {
+            Label = "Random Battle",
+            Description = "Creates a random match based on",
+        });
+        randomBattleTest.OnTriggered += () => GameFlow.CreateBattle(new ()
+        {
+            Mode = GameMode.Versus,
+            Type =  VersusType.PlayerVsCpu,
+            Player1 = new BattleFighter
+            {
+                FighterId = FighterId.Jin,
+            },
+            Player2 = new BattleFighter
+            {
+                FighterId = FighterId.Kazuya,
+            },
+            StageId = StageId.ColiseumOfFate,
+        });
+
 
         // A button in the bar along the bottom of the main menu, just before Quit.
         _shortcut = MainMenu.AddShortcut(new MainMenuEntryOptions

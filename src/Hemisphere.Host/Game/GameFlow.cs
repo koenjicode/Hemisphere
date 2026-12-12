@@ -33,5 +33,11 @@ internal sealed class GameFlow : IGameFlow, IDisposable
     public Task<bool> OpenCharacterSelect(CharacterSelectOptions? options = null) =>
         _hooks.OpenCharacterSelect(options ?? new CharacterSelectOptions(), _log);
 
+    public Task<bool> CreateBattle(BattleOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return _hooks.CreateBattle(options, _log);
+    }
+
     public void Dispose() => _screenChanged.Dispose();
 }

@@ -5,6 +5,7 @@ using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Flow;
 using PolarisStructs.Tekken.Match;
 using Reloaded.Hooks.Definitions.X64;
+using GameMode = Hemisphere.Plugin.Services.GameMode;
 
 namespace Hemisphere.Host.Hooking;
 
@@ -60,7 +61,10 @@ internal sealed unsafe class GameFlowHooks
     public delegate void UpdateSceneFn(nint sequence, nint control);
 
     [Function(CallingConventions.Microsoft)]
-    public delegate void ChangeSceneFn(nint sequence, GameMode* mode);
+    public delegate void ChangeSceneFn(nint sequence, PolarisStructs.Tekken.Flow.GameMode* mode);
+
+    [Function(CallingConventions.Microsoft)]
+    public delegate void OpenSceneFn(nint sequence);
 
     private sealed class Request(CharacterSelectOptions options, IPluginLog log)
     {
@@ -69,10 +73,28 @@ internal sealed unsafe class GameFlowHooks
         public TaskCompletionSource<bool> Completion { get; } = new();
     }
 
+    private sealed class BattleRequest(BattleOptions options, IPluginLog log)
+    {
+        public BattleOptions Options { get; } = options;
+        public IPluginLog Log { get; } = log;
+        public TaskCompletionSource<bool> Completion { get; } = new();
+    }
+
     private readonly Lock _gate = new();
     private Request? _pending;
+    private BattleRequest? _pendingBattle;
     private Hook<UpdateSceneFn>? _hook;
     private Hook<ChangeSceneFn>? _sideSelectHook;
+    private Hook<ChangeSceneFn>? _characterSelectHook;
+    private Hook<OpenSceneFn>? _practiceSideSelectHook;
+
+    // CreateBattle with a mode switch: armed when the switch is requested. When the mode starts it opens
+    // the loading screen in place of its first screen, and the match is filled in on the sequence's first update
+    // (its start runs the player setup again after the constructor). Game thread only.
+    private BattleRequest? _armedBattle;
+    private PolarisStructs.Tekken.Flow.GameMode _armedBattleMode;
+    private PolarisStructs.Tekken.Flow.GameMode _armedBattleFrom;
+    private nint _battleSequence;
 
     // Skip side select: armed when the main menu is given a Versus Player vs CPU choice with the skip; the Versus
     // sequence that then starts is remembered until another mode runs. Game thread only.
@@ -131,6 +153,28 @@ internal sealed unsafe class GameFlowHooks
             _sideSelectHook.Enable();
         }
 
+        var characterSelect = GameSequence.Addresses.ChangeToCharacterSelect.Value;
+        if (characterSelect == 0)
+        {
+            Logger.Warning("No character select change on this game version: CreateBattle cannot switch modes.");
+        }
+        else
+        {
+            _characterSelectHook = new Hook<ChangeSceneFn>((nint)characterSelect, OnChangeToCharacterSelect);
+            _characterSelectHook.Enable();
+        }
+
+        var practiceSideSelect = PracticeSequence.Addresses.OpenSideSelect.Value;
+        if (practiceSideSelect == 0 || PracticeSequence.Addresses.OpenMakuai.Value == 0)
+        {
+            Logger.Warning("No Practice screen changes on this game version: CreateBattle cannot start Practice.");
+        }
+        else
+        {
+            _practiceSideSelectHook = new Hook<OpenSceneFn>((nint)practiceSideSelect, OnPracticeSideSelect);
+            _practiceSideSelectHook.Enable();
+        }
+
         Logger.Info("Game flow hook installed.");
     }
 
@@ -160,35 +204,87 @@ internal sealed unsafe class GameFlowHooks
     }
 
     /// <summary>The main menu item (mode, parameter) for these options; null when the mode has no such type.</summary>
-    private static (int Mode, int Param)? ToMenuChoice(CharacterSelectOptions options) => options.Mode switch
+    private static (int Mode, int Param)? ToMenuChoice(CharacterSelectOptions options)
+        => ToMenuChoice(options.Mode, options.Type);
+
+    private static (int Mode, int Param)? ToMenuChoice(GameMode mode, VersusType type) => mode switch
     {
-        CharacterSelectMode.Versus => options.Type switch
+        GameMode.Versus => type switch
         {
             VersusType.PlayerVsPlayer => (MenuVersus, 1),
             VersusType.PlayerVsCpu => (MenuVersus, 2),
             VersusType.CpuVsCpu => (MenuVersus, 3),
             _ => null,
         },
-        CharacterSelectMode.TekkenBall => options.Type switch
+        GameMode.TekkenBall => type switch
         {
             VersusType.PlayerVsPlayer => (MenuTekkenBall, 1),
             VersusType.PlayerVsCpu => (MenuTekkenBall, 2),
             _ => null,
         },
-        CharacterSelectMode.Practice => (MenuPractice, 0),
+        GameMode.Practice => (MenuPractice, 0),
         _ => null,
     };
 
-    private void Complete(Request request, bool result)
+    /// <summary>The game mode the main menu starts for a mode and type; null when the mode has no such type.</summary>
+    private static PolarisStructs.Tekken.Flow.GameMode? ToGameMode(GameMode mode, VersusType type) => (mode, type) switch
+    {
+        (GameMode.Versus, VersusType.PlayerVsPlayer) => PolarisStructs.Tekken.Flow.GameMode.VersusPlayerVsPlayer,
+        (GameMode.Versus, VersusType.PlayerVsCpu) => PolarisStructs.Tekken.Flow.GameMode.VersusPlayerVsCpu,
+        (GameMode.Versus, VersusType.CpuVsCpu) => PolarisStructs.Tekken.Flow.GameMode.VersusCpuVsCpu,
+        (GameMode.TekkenBall, VersusType.PlayerVsPlayer) => PolarisStructs.Tekken.Flow.GameMode.TekkenBallPlayerVsPlayer,
+        (GameMode.TekkenBall, VersusType.PlayerVsCpu) => PolarisStructs.Tekken.Flow.GameMode.TekkenBallPlayerVsCpu,
+        (GameMode.Practice, _) => PolarisStructs.Tekken.Flow.GameMode.Practice,
+        _ => null,
+    };
+
+    /// <summary>The kind of mode a game mode is; null for modes CreateBattle doesn't know.</summary>
+    private static GameMode? ToSelectMode(PolarisStructs.Tekken.Flow.GameMode mode) => mode switch
+    {
+        PolarisStructs.Tekken.Flow.GameMode.VersusPlayerVsPlayer or PolarisStructs.Tekken.Flow.GameMode.VersusPlayerVsCpu or PolarisStructs.Tekken.Flow.GameMode.VersusCpuVsCpu
+            => GameMode.Versus,
+        PolarisStructs.Tekken.Flow.GameMode.TekkenBallPlayerVsPlayer or PolarisStructs.Tekken.Flow.GameMode.TekkenBallPlayerVsCpu => GameMode.TekkenBall,
+        PolarisStructs.Tekken.Flow.GameMode.Practice => GameMode.Practice,
+        _ => null,
+    };
+
+    public Task<bool> CreateBattle(BattleOptions options, IPluginLog log)
+    {
+        var request = new BattleRequest(options, log);
+        if (!IsInstalled)
+        {
+            log.Warning("The game flow is not available on this game version; the battle was not created.");
+            return Task.FromResult(false);
+        }
+
+        BattleRequest? replaced;
+        lock (_gate)
+        {
+            replaced = _pendingBattle;
+            _pendingBattle = request;
+        }
+
+        if (replaced is not null)
+        {
+            replaced.Log.Warning("A battle request was replaced by a newer one.");
+            Complete(replaced.Completion, false);
+        }
+
+        return request.Completion.Task;
+    }
+
+    private void Complete(Request request, bool result) => Complete(request.Completion, result);
+
+    private void Complete(TaskCompletionSource<bool> completion, bool result)
     {
         // Continuations run from the framework queue, outside the game's fibers.
         if (_framework is null)
         {
-            request.Completion.TrySetResult(result);
+            completion.TrySetResult(result);
         }
         else
         {
-            _ = _framework.RunOnGameThread(() => request.Completion.TrySetResult(result));
+            _ = _framework.RunOnGameThread(() => completion.TrySetResult(result));
         }
     }
 
@@ -200,6 +296,11 @@ internal sealed unsafe class GameFlowHooks
             ApplyPendingSide(sequence, side);
         }
 
+        if (_armedBattle is not null && sequence != 0)
+        {
+            StartArmedBattle((GameSequence*)sequence);
+        }
+
         _hook!.Original(sequence, control);
         try
         {
@@ -208,6 +309,8 @@ internal sealed unsafe class GameFlowHooks
                 Track((GameSequence*)sequence);
                 KeepSkipState((GameSequence*)sequence);
                 Apply((GameSequence*)sequence);
+                KeepArmedBattle((GameSequence*)sequence);
+                ApplyBattle((GameSequence*)sequence, control);
             }
         }
         catch (Exception ex)
@@ -217,11 +320,113 @@ internal sealed unsafe class GameFlowHooks
         }
     }
 
-    private void OnChangeToSideSelect(nint sequence, GameMode* mode)
+    private void OnChangeToCharacterSelect(nint sequence, PolarisStructs.Tekken.Flow.GameMode* mode)
     {
         try
         {
-            if (sequence != 0 && ((GameSequence*)sequence)->Mode == GameMode.VersusPlayerVsCpu)
+            if (OpenArmedBattle((GameSequence*)sequence, mode))
+            {
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Starting the battle's mode failed.", ex);
+        }
+
+        _characterSelectHook!.Original(sequence, mode);
+    }
+
+    private void OnPracticeSideSelect(nint sequence)
+    {
+        try
+        {
+            if (OpenArmedBattle((GameSequence*)sequence, null))
+            {
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Starting the battle's mode failed.", ex);
+        }
+
+        _practiceSideSelectHook!.Original(sequence);
+    }
+
+    /// <summary>When the armed mode opens its first screen (in its constructor or start): opens the loading screen in place of the first screen.</summary>
+    private bool OpenArmedBattle(GameSequence* sequence, PolarisStructs.Tekken.Flow.GameMode* mode)
+    {
+        if (_armedBattle is null || _battleSequence != 0 || sequence == null || sequence->Mode != _armedBattleMode)
+        {
+            return false;
+        }
+
+        _battleSequence = (nint)sequence;
+        OpenLoading(sequence);
+        return true;
+    }
+
+    /// <summary>Fills in the armed match on its sequence's first update, before the loading screen's first one.</summary>
+    private void StartArmedBattle(GameSequence* sequence)
+    {
+        if (_armedBattle is not { } request)
+        {
+            return;
+        }
+
+        // Practice opens the loading screen by itself when it is set to start with the last picks.
+        var opened = (nint)sequence == _battleSequence
+            || (_battleSequence == 0 && sequence->Mode == _armedBattleMode && sequence->CurrentScene == SceneId.Makuai);
+        if (!opened)
+        {
+            return;
+        }
+
+        _armedBattle = null;
+        _battleSequence = 0;
+        var started = false;
+        try
+        {
+            started = FillBattle(request, sequence->Mode);
+            if (started)
+            {
+                PrepareLoading(sequence);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Filling in the battle failed.", ex);
+        }
+
+        Complete(request.Completion, started);
+    }
+
+    /// <summary>Gives up on an armed battle when the game went to another mode, or the armed mode runs without
+    /// having opened the loading screen.</summary>
+    private void KeepArmedBattle(GameSequence* sequence)
+    {
+        if (_armedBattle is not { } request || sequence->Mode == _armedBattleFrom || _battleSequence != 0)
+        {
+            return;
+        }
+
+        _armedBattle = null;
+        _battleSequence = 0;
+        request.Log.Warning("The game did not start the battle's mode as expected; the battle was not created.");
+        Complete(request.Completion, false);
+    }
+
+    private void OnChangeToSideSelect(nint sequence, PolarisStructs.Tekken.Flow.GameMode* mode)
+    {
+        try
+        {
+            if (OpenArmedBattle((GameSequence*)sequence, mode))
+            {
+                return;
+            }
+
+            if (sequence != 0 && ((GameSequence*)sequence)->Mode == PolarisStructs.Tekken.Flow.GameMode.VersusPlayerVsCpu)
             {
                 if (_armedSide is { } side)
                 {
@@ -241,7 +446,7 @@ internal sealed unsafe class GameFlowHooks
                 {
                     // Back from character select: Player vs Player goes to the main menu here.
                     var control = (SequenceControl*)_lastControl;
-                    control->NextMode = GameMode.MainMenu;
+                    control->NextMode = PolarisStructs.Tekken.Flow.GameMode.MainMenu;
                     control->RecreateSequence = true;
                     control->ChangeMode = true;
                     Logger.Info("Game flow: back from character select to the main menu (side select skipped).");
@@ -255,6 +460,240 @@ internal sealed unsafe class GameFlowHooks
         }
 
         _sideSelectHook!.Original(sequence, mode);
+    }
+
+    /// <summary>
+    /// Applies a <see cref="CreateBattle"/> request: the steps character select and stage select take on decide, then
+    /// the change the mode makes when its selection screens are done. The selection screens normally preload the picks, so the
+    /// loading screen is told to load everything again (<see cref="MakuaiScene.ReloadAll"/>, as Arcade does).
+    /// </summary>
+    private void ApplyBattle(GameSequence* sequence, nint control)
+    {
+        BattleRequest? request;
+        lock (_gate)
+        {
+            request = _pendingBattle;
+            _pendingBattle = null;
+        }
+
+        if (request is null)
+        {
+            return;
+        }
+
+        var mode = sequence->Mode;
+        var scene = sequence->CurrentScene;
+        var onMenu = mode == PolarisStructs.Tekken.Flow.GameMode.MainMenu && scene == SceneId.MainMenu;
+        var running = ToSelectMode(mode);
+        if (!onMenu && (running is null || scene is not (SceneId.CharacterSelect or SceneId.StageSelect)))
+        {
+            request.Log.Warning("A battle can only be created on the main menu, or on character select or stage "
+                + "select in Versus, Tekken Ball or Practice, for now.");
+            Complete(request.Completion, false);
+            return;
+        }
+
+        var selectMode = request.Options.Mode ?? running ?? GameMode.Versus;
+        var type = request.Options.Type ?? VersusType.PlayerVsCpu;
+        var target = request.Options.Type is null && selectMode == running ? mode : ToGameMode(selectMode, type);
+        if (target is null)
+        {
+            request.Log.Warning($"{selectMode} has no {type} type; the battle was not created.");
+            Complete(request.Completion, false);
+            return;
+        }
+
+        if (target != mode)
+        {
+            SwitchModeForBattle(request, mode, target.Value, ToMenuChoice(selectMode, type),
+                (SequenceControl*)control);
+            return;
+        }
+
+        if (!FillBattle(request, mode))
+        {
+            Complete(request.Completion, false);
+            return;
+        }
+
+        OpenLoading(sequence);
+        PrepareLoading(sequence);
+        Complete(request.Completion, true);
+    }
+
+    /// <summary>Asks the game for the battle's mode: through the main menu's own choice, or from another mode's
+    /// selection screens through the sequence control. The match is filled in once that mode starts.</summary>
+    private void SwitchModeForBattle(BattleRequest request, PolarisStructs.Tekken.Flow.GameMode from, PolarisStructs.Tekken.Flow.GameMode target,
+        (int Mode, int Param)? menuChoice, SequenceControl* control)
+    {
+        if (target == PolarisStructs.Tekken.Flow.GameMode.Practice && from != PolarisStructs.Tekken.Flow.GameMode.MainMenu)
+        {
+            // Practice takes the mode it returns to from the main menu's start.
+            request.Log.Warning("Practice can only be started from the main menu; the battle was not created.");
+            Complete(request.Completion, false);
+            return;
+        }
+
+        var ready = target == PolarisStructs.Tekken.Flow.GameMode.Practice
+            ? _practiceSideSelectHook is not null
+            : _characterSelectHook is not null && _sideSelectHook is not null;
+        if (ready && from == PolarisStructs.Tekken.Flow.GameMode.MainMenu)
+        {
+            ready = menuChoice is { } choice && _mainMenu?.IsInstalled == true
+                && _mainMenu.TryDecide(choice.Mode, choice.Param, false);
+        }
+        else if (ready)
+        {
+            ready = control != null && !control->ChangeMode;
+            if (ready)
+            {
+                control->NextMode = target;
+                control->RecreateSequence = true;
+                control->ChangeMode = true;
+            }
+        }
+
+        if (!ready)
+        {
+            request.Log.Warning("The game could not switch to the battle's mode; the battle was not created.");
+            Complete(request.Completion, false);
+            return;
+        }
+
+        if (_armedBattle is { } replaced)
+        {
+            replaced.Log.Warning("A battle request was replaced by a newer one.");
+            Complete(replaced.Completion, false);
+        }
+
+        _armedBattle = request;
+        _armedBattleMode = target;
+        _armedBattleFrom = from;
+        _battleSequence = 0;
+        Logger.Info($"Game flow: switching to {target} for a battle.");
+    }
+
+    /// <summary>Changes to the loading screen the way the sequence's mode does.</summary>
+    private static void OpenLoading(GameSequence* sequence)
+    {
+        var mode = sequence->Mode;
+        if (mode == PolarisStructs.Tekken.Flow.GameMode.Practice)
+        {
+            ((PracticeSequence*)sequence)->OpenMakuai();
+        }
+        else
+        {
+            sequence->ChangeToMakuai(&mode);
+        }
+    }
+
+    /// <summary>The rest of the change to the loading screen: the mode's rules, and loading everything again.</summary>
+    private static void PrepareLoading(GameSequence* sequence)
+    {
+        switch (ToSelectMode(sequence->Mode))
+        {
+            case GameMode.Versus:
+                sequence->PrepareVersusMatch();
+                break;
+
+            case GameMode.TekkenBall:
+                // Also sets the mode's own stage.
+                var work = ((TekkenBallSequence*)sequence)->Work;
+                if (work != null && work->Players != null)
+                {
+                    work->Players->PrepareMatch();
+                }
+
+                break;
+
+            case GameMode.Practice:
+                // The match type is already set when the mode starts.
+                MatchSettings.Instance()->Unk2B0 = 0;
+                MatchSettings.Instance()->IsReverse = false;
+                break;
+        }
+
+        var makuai = (MakuaiScene*)sequence->FindScene(SceneId.Makuai);
+        if (makuai != null)
+        {
+            makuai->ReloadAll = true;
+        }
+    }
+
+    /// <summary>Writes the request into the player slots and match settings; false when they don't exist.</summary>
+    private static bool FillBattle(BattleRequest request, PolarisStructs.Tekken.Flow.GameMode mode)
+    {
+        var players = PlayerInfoList.Instance();
+        var settings = MatchSettings.Instance();
+        if (players == null || settings == null)
+        {
+            request.Log.Warning("The player slots or match settings are not available; the battle was not created.");
+            return false;
+        }
+
+        var user = players->FindOrCreate(1);
+        var opponent = players->FindOrCreate(mode == PolarisStructs.Tekken.Flow.GameMode.Practice ? 0 : 2);
+        if (user == null || opponent == null || user->Selection == null || opponent->Selection == null)
+        {
+            request.Log.Warning("The player slots are not set up; the battle was not created.");
+            return false;
+        }
+
+        var options = request.Options;
+        var side1 = (byte)(options.Player1Side == PlayerSide.P2 ? 1 : 0);
+        var side2 = (byte)(1 - side1);
+        SetPlayer(user, settings, options.Player1, side1);
+        SetPlayer(opponent, settings, options.Player2, side2);
+
+        user->StageId = (int)options.StageId;
+        opponent->StageId = (int)options.StageId;
+        user->AllowRandomSide = false;
+        user->Selection->SideSelectChoice = side1;
+        settings->SetStageId((int)options.StageId);
+        settings->SetLocalSide(side1);
+
+        if (ToSelectMode(mode) == GameMode.TekkenBall)
+        {
+            // Character select writes these two for Tekken Ball only.
+            if (settings->TekkenBallId is 0 or -1)
+            {
+                settings->TekkenBallId = MatchSettings.DefaultTekkenBallId;
+            }
+
+            if (options.BallDamage is { } damage)
+            {
+                settings->TekkenBallDamage = (byte)Math.Clamp(damage, 50, 250);
+            }
+            else if (settings->TekkenBallDamage < 50)
+            {
+                settings->TekkenBallDamage = 100;
+            }
+        }
+
+        Logger.Info($"Game flow: {mode} battle filled in, fighters {options.Player1.FighterId} (1P, {options.Player1Side}) "
+            + $"vs {options.Player2.FighterId}, stage {options.StageId}.");
+        return true;
+    }
+
+    /// <summary>What character select writes for one pick: the player slot and the match settings of its side.</summary>
+    private static void SetPlayer(PlayerInfo* player, MatchSettings* settings, BattleFighter fighter, byte side)
+    {
+        player->SetSide(side);
+        player->SetFighter((int)fighter.FighterId);
+        player->Selection->CostumeType = fighter.CostumeType;
+        player->Selection->CustomizeSlot = fighter.CustomizeSlot;
+        settings->SetFighterId(side, (int)fighter.FighterId);
+        settings->SetCostumeType(side, fighter.CostumeType);
+        settings->SetCustomizeSlot(side, fighter.CustomizeSlot);
+
+        var level = MatchPlayerSetup.NoCpuLevel;
+        if (player->ControlType == (int)PlayerControlType.Cpu)
+        {
+            var current = settings->Players[side].CpuLevel;
+            level = fighter.CpuLevel is { } wanted ? Math.Clamp(wanted, 0, 4) : current is >= 0 and <= 4 ? current : 2;
+        }
+
+        settings->SetCpuLevel(side, level);
     }
 
     /// <summary>Sets the sides as side select would, on the skipped Versus's first update (before its scene runs).</summary>
@@ -289,7 +728,7 @@ internal sealed unsafe class GameFlowHooks
     private void KeepSkipState(GameSequence* sequence)
     {
         var mode = sequence->Mode;
-        if (_armedSide is not null && mode != GameMode.MainMenu && mode != GameMode.VersusPlayerVsCpu)
+        if (_armedSide is not null && mode != PolarisStructs.Tekken.Flow.GameMode.MainMenu && mode != PolarisStructs.Tekken.Flow.GameMode.VersusPlayerVsCpu)
         {
             _armedSide = null;
         }
@@ -299,7 +738,7 @@ internal sealed unsafe class GameFlowHooks
             return;
         }
 
-        if ((nint)sequence != _skipSequence || mode != GameMode.VersusPlayerVsCpu)
+        if ((nint)sequence != _skipSequence || mode != PolarisStructs.Tekken.Flow.GameMode.VersusPlayerVsCpu)
         {
             _skipSequence = 0;
             _pendingSide = null;
@@ -416,7 +855,7 @@ internal sealed unsafe class GameFlowHooks
             return;
         }
 
-        _armedSide = options.DisableSideSelect && options.Mode == CharacterSelectMode.Versus
+        _armedSide = options.DisableSideSelect && options.Mode == GameMode.Versus
             && options.Type == VersusType.PlayerVsCpu
             ? options.PreferredSide
             : null;

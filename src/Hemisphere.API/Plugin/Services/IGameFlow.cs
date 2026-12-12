@@ -24,7 +24,7 @@ public enum PlayerSide
 }
 
 /// <summary>Game modes whose first screen is the shared character select, as the main menu offers them.</summary>
-public enum CharacterSelectMode
+public enum GameMode
 {
     /// <summary>Versus. Takes every <see cref="VersusType"/>.</summary>
     Versus,
@@ -40,7 +40,7 @@ public enum CharacterSelectMode
 public sealed class CharacterSelectOptions
 {
     /// <summary>The mode to start; it opens its character select.</summary>
-    public CharacterSelectMode Mode { get; init; } = CharacterSelectMode.Versus;
+    public GameMode Mode { get; init; } = GameMode.Versus;
 
     /// <summary>
     /// Who plays each side. Together with <see cref="Mode"/> it picks the game mode the game switches to, and so what
@@ -68,6 +68,56 @@ public sealed class CharacterSelectOptions
     /// <summary>The side the player takes when <see cref="DisableSideSelect"/> skips side select; the CPU takes the
     /// other. Ignored otherwise.</summary>
     public PlayerSide PreferredSide { get; init; } = PlayerSide.P1;
+}
+
+/// <summary>One player's fighter for <see cref="IGameFlow.CreateBattle"/>.</summary>
+public sealed class BattleFighter
+{
+    /// <summary>The fighter.</summary>
+    public required FighterId FighterId { get; init; }
+
+    /// <summary>The costume: below 50 a preset costume number (0 is the first), 50 a custom costume from
+    /// <see cref="CustomizeSlot"/>.</summary>
+    public int CostumeType { get; init; }
+
+    /// <summary>The saved customize slot to load, or -1 (the default) for none.</summary>
+    public int CustomizeSlot { get; init; } = -1;
+
+    /// <summary>The CPU difficulty, 0 (lowest) to 4 (highest), in the order character select lists them. Null (the
+    /// default) keeps the level of the last match, or 2 when there is none. Ignored when the CPU doesn't play this
+    /// fighter.</summary>
+    public int? CpuLevel { get; init; }
+}
+
+/// <summary>The match <see cref="IGameFlow.CreateBattle"/> sets up: both fighters, the sides and the stage.</summary>
+public sealed class BattleOptions
+{
+    /// <summary>The mode the match runs in. Null (the default) keeps the running mode, or starts
+    /// <see cref="GameMode.Versus"/> from the main menu.</summary>
+    public GameMode? Mode { get; init; }
+
+    /// <summary>Who plays each side; together with <see cref="Mode"/> it picks the game mode, which sets up who
+    /// controls the players. Null (the default) keeps the running type when the mode stays the same, and is
+    /// <see cref="VersusType.PlayerVsCpu"/> otherwise. Tekken Ball has no <see cref="VersusType.CpuVsCpu"/>; Practice
+    /// ignores this.</summary>
+    public VersusType? Type { get; init; }
+
+    /// <summary>1P's fighter (the local user, the player character select's cursor belongs to).</summary>
+    public required BattleFighter Player1 { get; init; }
+
+    /// <summary>The opponent's fighter (2P or the CPU, depending on <see cref="Type"/>; the training dummy in
+    /// Practice).</summary>
+    public required BattleFighter Player2 { get; init; }
+
+    /// <summary>The side 1P plays on; the opponent takes the other.</summary>
+    public PlayerSide Player1Side { get; init; } = PlayerSide.P1;
+
+    /// <summary>The stage. Tekken Ball ignores it: the mode always uses its own stage.</summary>
+    public StageId StageId { get; init; } = StageId.Arena;
+
+    /// <summary>Tekken Ball only: the ball's damage in percent; the game offers 50 and up in steps of 25. Null (the
+    /// default) keeps the last setting, or 100 when there is none.</summary>
+    public int? BallDamage { get; init; }
 }
 
 /// <summary>Screens of the game that <see cref="IGameFlow"/> reports. <see cref="Other"/> covers every screen
@@ -117,4 +167,21 @@ public interface IGameFlow : IHemisphereService
     /// </summary>
     /// <param name="options">The choices; null uses the defaults (Versus, Player vs CPU, the game's own Assist Setting prompt).</param>
     Task<bool> OpenCharacterSelect(CharacterSelectOptions? options = null);
+
+    /// <summary>
+    /// Sets up a match and starts it: fills both players' fighters, the sides and the stage into the player slots and
+    /// the match settings (as character select and stage select do), then changes to the loading screen and fills
+    /// the mode's rules, as the mode itself does after its selection screens. The loading screen loads both fighters and the stage, then
+    /// the battle starts; afterwards the mode carries on as usual (after-battle menu, rematch).
+    /// </summary>
+    /// <remarks>
+    /// Works on the main menu, and on character select or stage select in Versus, Tekken Ball and Practice; Practice
+    /// can only be started from the main menu or from Practice itself. From the main menu, or when
+    /// <see cref="BattleOptions.Mode"/> and <see cref="BattleOptions.Type"/> don't match what is running, the game first
+    /// switches to that mode, which then starts on the loading screen instead of side select or character select. The request is applied on the
+    /// game's next screen update; the task completes with true once the match was filled in and the loading screen
+    /// opened, false otherwise (another screen or mode, a newer request replaced it, or the game version is not
+    /// supported). The IDs are not checked against the game's lists.
+    /// </remarks>
+    Task<bool> CreateBattle(BattleOptions options);
 }
