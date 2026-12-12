@@ -1,0 +1,98 @@
+﻿namespace Hemisphere.Plugin.Services;
+
+/// <summary>Who plays each side of a versus match. Each kind is one of the game's versus modes.</summary>
+public enum VersusType
+{
+    /// <summary>1P vs 2P, both on local pads.</summary>
+    PlayerVsPlayer,
+
+    /// <summary>1P vs the CPU.</summary>
+    PlayerVsCpu,
+
+    /// <summary>The CPU on both sides.</summary>
+    CpuVsCpu,
+}
+
+/// <summary>Game modes whose first screen is the shared character select, as the main menu offers them.</summary>
+public enum CharacterSelectMode
+{
+    /// <summary>Versus. Takes every <see cref="VersusType"/>.</summary>
+    Versus,
+
+    /// <summary>Tekken Ball. Takes <see cref="VersusType.PlayerVsPlayer"/> and <see cref="VersusType.PlayerVsCpu"/>.</summary>
+    TekkenBall,
+
+    /// <summary>Practice. <see cref="CharacterSelectOptions.Type"/> is ignored.</summary>
+    Practice,
+}
+
+/// <summary>How <see cref="IGameFlow.OpenCharacterSelect"/> leaves the main menu and which mode it starts.</summary>
+public sealed class CharacterSelectOptions
+{
+    /// <summary>The mode to start; it opens its character select.</summary>
+    public CharacterSelectMode Mode { get; init; } = CharacterSelectMode.Versus;
+
+    /// <summary>
+    /// Who plays each side. Together with <see cref="Mode"/> it picks the game mode the game switches to, and so what
+    /// that mode sets up. In Versus, Player vs Player and CPU vs CPU go straight to character select and Player vs
+    /// CPU shows side select first.
+    /// </summary>
+    public VersusType Type { get; init; } = VersusType.PlayerVsCpu;
+
+    /// <summary>
+    /// Whether the main menu shows the Assist Setting prompt before leaving (the game skips it once the player has
+    /// dealt with it). Null (the default) does what the game's own menu item for this mode and type does: Versus
+    /// Player vs Player and Player vs CPU show it, CPU vs CPU and Practice don't.
+    /// </summary>
+    /// <remarks>This is not the fade to black: that plays on every mode change, from the game's own menu items too.</remarks>
+    public bool? ShowAssistSetting { get; init; }
+}
+
+/// <summary>Screens of the game that <see cref="IGameFlow"/> reports. <see cref="Other"/> covers every screen
+/// without a name here.</summary>
+public enum GameScreen
+{
+    Other,
+    Title,
+    MainMenu,
+    SideSelect,
+    CharacterSelect,
+    StageSelect,
+
+    /// <summary>The loading screen between the selection screens and the battle.</summary>
+    Loading,
+    Battle,
+}
+
+/// <summary>
+/// The game's flow between screens: which mode and screen are running, and a call that opens character select for
+/// Versus, Tekken Ball or Practice.
+/// </summary>
+/// <remarks>
+/// Character select opens the way the main menu's own items open it (the select sound and short wait have already
+/// happened when a menu entry's handler runs): the menu plays its exit, then the chosen mode runs its own screens
+/// (in Versus Player vs CPU, side select comes first, then character select, stage select, the loading screen, the
+/// battle and the after-battle menu). For now this only works while the main menu is shown. The request is applied
+/// on the game's next screen update; the task completes with true once the menu was given the choice, or false when
+/// it could not be (not on the main menu, a type the mode doesn't have, the menu already made a choice, a newer
+/// request replaced it, or the game version is not supported). Methods can be called from any thread; tasks
+/// complete on the game thread.
+/// </remarks>
+public interface IGameFlow : IHemisphereService
+{
+    /// <summary>The game mode running now, as the game's mode ID (0 before the first update).</summary>
+    int CurrentMode { get; }
+
+    /// <summary>The screen running now.</summary>
+    GameScreen CurrentScreen { get; }
+
+    /// <summary>Raised on the game thread when <see cref="CurrentScreen"/> changes.</summary>
+    event Action<GameScreen>? ScreenChanged;
+
+    /// <summary>
+    /// Opens character select from the main menu: the menu plays its exit, the game switches to the mode
+    /// <paramref name="options"/> picks, and that mode sets up the players and opens its first screen.
+    /// </summary>
+    /// <param name="options">The choices; null uses the defaults (Versus, Player vs CPU, the game's own Assist Setting prompt).</param>
+    Task<bool> OpenCharacterSelect(CharacterSelectOptions? options = null);
+}

@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
@@ -47,6 +47,17 @@ internal sealed unsafe class MainMenuHooks
     private const int MenuMapOffset = 0x128; // std::map<int, MenuDef>
     private const int ItemMapOffset = 0x188; // std::map<int, ItemDef>
 
+    // Main menu controller: what was picked. When an item with a next mode is chosen, the controller copies the
+    // item's mode, parameter and two flags here and sets Decided; its loop then plays the exit (the Assist Setting
+    // prompt the flag asks for, closing the menu), sets Finished, and the main menu scene turns mode + parameter into the next
+    // game mode (Versus 6 with 1 / 2 / 3 = the three versus modes).
+    private const int ControllerNextMode = 0x30;   // int
+    private const int ControllerNextParam = 0x34;  // int
+    private const int ControllerFinished = 0x38;   // bool: the menu loop has ended
+    private const int ControllerDecided = 0x39;    // bool: an item with a next mode was chosen
+    private const int ControllerAssistSetting = 0x51; // bool: copied from ItemAssistSetting
+    private const int ControllerExtraHelp = 0x53;  // bool: copied from ItemExtraHelp
+
     // MSVC std::_Tree: the map holds { head, size }; head is a nil sentinel whose parent is the root.
     private const int NodeLeft = 0x00;
     private const int NodeParent = 0x08;
@@ -66,12 +77,15 @@ internal sealed unsafe class MainMenuHooks
 
     // ItemDef (map value, 0x68 bytes).
     private const int ItemNextMode = 0x00;     // int: mode to switch to after the action (0 = none)
+    private const int ItemNextParam = 0x04;    // int: sub choice for the mode (versus: 1 PvP, 2 PvCPU, 3 CPUvCPU)
     private const int ItemLabelTextId = 0x08;  // const char*
     private const int ItemDescTextId = 0x10;   // const char*
     private const int ItemEnabled = 0x18;      // bool: false shows the "not available" message
     private const int ItemSelectableA = 0x19;  // bool: selectable (one of two modes, picked by the controller)
     private const int ItemSelectableB = 0x1A;  // bool: selectable (other mode)
     private const int ItemNewIcon = 0x1F;      // bool
+    private const int ItemAssistSetting = 0x1D; // bool: shows the Assist Setting prompt before leaving (until it was seen)
+    private const int ItemExtraHelp = 0x1E;    // bool: shows a first-time help before leaving (one item uses it)
     private const int ItemLocked = 0x21;       // bool
     private const int ItemChildMenu = 0x24;    // int: 0 = leaf
     private const int ItemActionImpl = 0x60;   // std::function implementation pointer (null = no action)
@@ -101,6 +115,9 @@ internal sealed unsafe class MainMenuHooks
     private readonly List<(string Prefix, Func<int, string?> Resolve)> _textSources = [];
 
     private int _nextItemId = FirstItemId;
+
+    // The controller that built its menus last: the live one while the main menu scene runs.
+    private nint _controller;
     private bool _menusLogged;
 
     private Hook<BuildMenuTreeFn>? _buildMenuTree;
@@ -265,6 +282,7 @@ internal sealed unsafe class MainMenuHooks
     private void OnBuildMenuTree(nint controller)
     {
         _buildMenuTree!.Original(controller);
+        Volatile.Write(ref _controller, controller);
 
         try
         {
@@ -274,6 +292,45 @@ internal sealed unsafe class MainMenuHooks
         {
             Logger.Error("Adding entries to the main menu failed.", ex);
         }
+    }
+
+    /// <summary>
+    /// Makes the main menu leave with this next mode and parameter, the same writes the controller makes after the
+    /// player chooses an item: its loop then plays the exit (with the Assist Setting prompt when
+    /// <paramref name="assistSetting"/> is true, the game's own item value when null) and closes the menu, and the main
+    /// menu scene turns mode + parameter into the next game mode. Call on the game thread, and only while the main
+    /// menu scene runs (the controller is only alive then). False when the menu has already made its choice.
+    /// </summary>
+    public bool TryDecide(int mode, int param, bool? assistSetting)
+    {
+        var controller = Volatile.Read(ref _controller);
+        if (controller == 0 || *(byte*)(controller + ControllerFinished) != 0
+            || *(byte*)(controller + ControllerDecided) != 0)
+        {
+            return false;
+        }
+
+        if (assistSetting is null)
+        {
+            // Default to what the game's own item for this choice does.
+            nint item = 0;
+            Walk(*(nint*)(*(nint*)(controller + ItemMapOffset) + NodeParent), node =>
+            {
+                var value = node + NodeValue;
+                if (item == 0 && *(int*)(value + ItemNextMode) == mode && *(int*)(value + ItemNextParam) == param)
+                {
+                    item = value;
+                }
+            });
+            assistSetting = item != 0 && *(byte*)(item + ItemAssistSetting) != 0;
+        }
+
+        *(int*)(controller + ControllerNextMode) = mode;
+        *(int*)(controller + ControllerNextParam) = param;
+        *(byte*)(controller + ControllerAssistSetting) = assistSetting.Value ? (byte)1 : (byte)0;
+        *(byte*)(controller + ControllerExtraHelp) = 0;
+        *(byte*)(controller + ControllerDecided) = 1;
+        return true;
     }
 
     private byte OnRunItemAction(nint context, nint item, nint running)

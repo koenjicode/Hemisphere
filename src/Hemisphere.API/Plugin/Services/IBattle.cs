@@ -18,14 +18,4 @@ public interface IBattle : IHemisphereService
 
     /// <summary>Raised after each simulated battle frame, when the frame's results can be read.</summary>
     event Action<BattleFrameUpdate>? PostBattleFrame;
-    
-    /// <summary>
-    /// Gets if the player is action in a battle.
-    /// </summary>
-    bool IsBattle { get; }
-    
-    /// <summary>
-    ///  Gets if the player is in an online match.
-    /// </summary>
-    bool IsOnline { get; }
 }
