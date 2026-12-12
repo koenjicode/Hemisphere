@@ -88,12 +88,16 @@ public static class GameAddress
     public const string MenuPadVtable = "MenuPad.Vtable";
 
     /// <summary><c>HelpDialogLauncher* g_helpDialogLauncher</c>: the game's help modal launcher (address of the
-    /// pointer variable). Behind <see cref="IModalGui.ShowHelp"/>.</summary>
+    /// pointer variable). Behind <see cref="IModalGui.ShowHelp(string)"/>.</summary>
     public const string HelpDialogLauncher = "HelpDialog.Launcher";
 
     /// <summary><c>HelpDialog* HelpDialog_Create()</c>: allocates the game's help modal object. Behind
-    /// <see cref="IModalGui.ShowHelp"/>.</summary>
+    /// <see cref="IModalGui.ShowHelp(string)"/>.</summary>
     public const string HelpDialogCreate = "HelpDialog.Create";
+
+    /// <summary><c>void HelpPages_Reserve(std::vector&lt;HelpPage&gt;*, size_t)</c>: reserves the help modal's page
+    /// list. Behind <see cref="IModalGui.ShowHelp(HelpModal)"/>.</summary>
+    public const string HelpDialogReservePages = "HelpDialog.ReservePages";
 
     /// <summary><c>void Dialog_OnFinished(int result, uint requestId)</c>: called by the dialog launcher when a modal
     /// closes, with the picked button (negative for cancel).</summary>

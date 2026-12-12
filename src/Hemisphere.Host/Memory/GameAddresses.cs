@@ -135,6 +135,11 @@ internal sealed class GameAddresses : IGameAddresses
             "E8 ?? ?? ?? ?? 48 8B F8 48 89 45 B7 48 8B 00 48 8D 55 D7",
             static (s, match) => s.ResolveRelative(match, 1, 5)),
 
+        // HelpPages_Reserve (std::vector<HelpPage>::reserve) at +5EC74B0, through its call in the page loader.
+        new(GameAddress.HelpDialogReservePages,
+            "E8 ?? ?? ?? ?? 4C 8B 3B 4C 8B 63 08 4D 3B FC 0F 84 ?? ?? ?? ??",
+            static (s, match) => s.ResolveRelative(match, 1, 5)),
+
         // Dialog_OnFinished at +2E8D440.
         new(GameAddress.DialogFinished,
             "48 89 5C 24 20 56 57 41 57 48 83 EC 20 4C 8B 0D ?? ?? ?? ??",

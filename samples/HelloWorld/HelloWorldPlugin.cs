@@ -57,6 +57,13 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
         });
         helpTest.OnTriggered += ShowHelpFromMenu;
 
+        var customHelpTest = _menuEntry.AddSubEntry(new MainMenuEntryOptions
+        {
+            Label = "Custom Help Modal Test",
+            Description = "Shows a help modal made by this plugin.",
+        });
+        customHelpTest.OnTriggered += ShowCustomHelpFromMenu;
+
         // A button in the bar along the bottom of the main menu, just before Quit.
         _shortcut = MainMenu.AddShortcut(new MainMenuEntryOptions
         {
@@ -109,6 +116,32 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
         catch (Exception ex)
         {
             Log.Error("The help modal failed.", ex);
+        }
+    }
+
+    private static readonly HelpModal HelloHelp = new("Hello World Help",
+    [
+        new HelpModalPage("This help modal was made by the Hello World plugin. Move left or right to change pages."),
+        new HelpModalPage("This page has its own header instead of the modal's name.")
+        {
+            Header = "A Different Header",
+        },
+        new HelpModalPage("This page shows one of the game's own textures above its text.")
+        {
+            Image = "/Game/UI/Rep_Texture/BP_BG/T_UI_BP_BG_0000",
+        },
+    ]);
+
+    private async void ShowCustomHelpFromMenu()
+    {
+        try
+        {
+            await Modal.ShowHelp(HelloHelp);
+            Log.Info("The custom help modal was closed.");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("The custom help modal failed.", ex);
         }
     }
 

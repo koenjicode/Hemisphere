@@ -54,4 +54,15 @@ internal sealed class ModalGui : IModalGui
 
         return _hooks.ShowHelp(helpId, _log);
     }
+
+    public Task ShowHelp(HelpModal modal)
+    {
+        ArgumentNullException.ThrowIfNull(modal);
+        if (!_hooks.IsCustomHelpInstalled)
+        {
+            _log.Warning($"Plugin help modals are not available on this game version; '{modal.Name}' will not be shown.");
+        }
+
+        return _hooks.ShowHelp(modal, _log);
+    }
 }

@@ -59,9 +59,23 @@ internal sealed unsafe class ModalHooks
     private const int HelpWidgetVtOpen = 0x28;       // void (widget): loads the pages and shows the widget
     private const int HelpWidgetVtIsClosed = 0x30;   // bool (widget)
 
-    /// <summary>A queued modal: a choice (<see cref="Options"/>) or a help page (<see cref="HelpId"/>).</summary>
+    // Plugin help pages: the widget's page list is a std::vector of 0x60-byte pages, each three std::strings:
+    // header text id, description text id, texture path (empty = no picture). The game fills it from its help
+    // table when the widget's coroutine starts, appending only when the id's hash is found; a widget with no id
+    // (hash 0) keeps what Hemisphere put there. Text ids go through the text lookup hook as HEMI_MODAL_<n>.
+    private const int HelpWidgetPages = 0x38;        // std::vector<HelpPage>: first, last, end
+    private const int HelpPageSize = 0x60;
+    private const int HelpPageHeader = 0x00;
+    private const int HelpPageDescription = 0x20;
+    private const int HelpPageImage = 0x40;
+    private const int StdStringCapacity = 0x18;      // MSVC std::string: buffer/SSO (16), size, capacity
+    private const int HelpTextLifetimeTicks = 60;
+
+    /// <summary>A queued modal: a choice (<see cref="Options"/>), a game help page (<see cref="HelpId"/>) or a plugin
+    /// help modal (<see cref="Help"/>).</summary>
     private sealed record Request(
-        ModalChoiceOptions? Options, string? HelpId, TaskCompletionSource<int> Completion, IPluginLog Log, nint Fiber);
+        ModalChoiceOptions? Options, string? HelpId, HelpModal? Help, TaskCompletionSource<int> Completion,
+        IPluginLog Log, nint Fiber);
 
     private readonly ConcurrentQueue<Request> _queue = new();
     private readonly Lock _gate = new();
@@ -73,8 +87,10 @@ internal sealed unsafe class ModalHooks
     private nint _launcher; // address of the launcher pointer variable
     private nint _helpLauncher; // address of the help launcher pointer variable (optional)
     private delegate* unmanaged<nint> _createHelpWidget;
+    private delegate* unmanaged<nint, nuint, void> _reserveHelpPages;
     private Request? _openHelp;
     private nint _helpWidget;
+    private int[] _helpTextIds = [];
     private delegate* unmanaged<nint, byte*, nuint, void> _assign; // std::string::assign(const char*, size)
     private Framework.Framework? _framework;
 
@@ -88,6 +104,8 @@ internal sealed unsafe class ModalHooks
     public bool IsInstalled { get; private set; }
 
     public bool IsHelpInstalled => IsInstalled && _createHelpWidget != null;
+
+    public bool IsCustomHelpInstalled => IsHelpInstalled && _reserveHelpPages != null;
 
     public void Install(GameAddresses addresses, MainMenuHooks text, Framework.Framework framework)
     {
@@ -116,6 +134,14 @@ internal sealed unsafe class ModalHooks
         if (addresses.TryGet(GameAddress.HelpDialogCreate, out var createHelp))
         {
             _createHelpWidget = (delegate* unmanaged<nint>)createHelp;
+            if (addresses.TryGet(GameAddress.HelpDialogReservePages, out var reserve))
+            {
+                _reserveHelpPages = (delegate* unmanaged<nint, nuint, void>)reserve;
+            }
+            else
+            {
+                Logger.Warning("No help page list on this game version: plugin help modals will not be shown.");
+            }
         }
         else
         {
@@ -203,11 +229,13 @@ internal sealed unsafe class ModalHooks
     }
 
     /// <summary>Queues a choice modal; it opens on the game thread once the launcher is idle.</summary>
-    public Task<int> ShowChoice(ModalChoiceOptions options, IPluginLog log) => Enqueue(options, null, log);
+    public Task<int> ShowChoice(ModalChoiceOptions options, IPluginLog log) => Enqueue(options, null, null, log);
 
-    public Task ShowHelp(string helpId, IPluginLog log) => Enqueue(null, helpId, log);
+    public Task ShowHelp(string helpId, IPluginLog log) => Enqueue(null, helpId, null, log);
 
-    private Task<int> Enqueue(ModalChoiceOptions? options, string? helpId, IPluginLog log)
+    public Task ShowHelp(HelpModal modal, IPluginLog log) => Enqueue(null, null, modal, log);
+
+    private Task<int> Enqueue(ModalChoiceOptions? options, string? helpId, HelpModal? help, IPluginLog log)
     {
         var completion = new TaskCompletionSource<int>();
 
@@ -223,7 +251,7 @@ internal sealed unsafe class ModalHooks
             }
         }
 
-        _queue.Enqueue(new Request(options, helpId, completion, log, blockFiber));
+        _queue.Enqueue(new Request(options, helpId, help, completion, log, blockFiber));
         return completion.Task;
     }
 
@@ -256,6 +284,8 @@ internal sealed unsafe class ModalHooks
             _openHelp = null;
             _helpWidget = 0;
             ((delegate* unmanaged<nint, int, nint>)Vt(widget, HelpWidgetVtDelete))(widget, 1);
+            DropTextsLater(_helpTextIds);
+            _helpTextIds = [];
             Finish(openHelp, 0);
         }
 
@@ -281,14 +311,14 @@ internal sealed unsafe class ModalHooks
 
         try
         {
-            if (request.HelpId is { } helpId)
+            if (request.HelpId is not null || request.Help is not null)
             {
-                if (_createHelpWidget == null)
+                if (_createHelpWidget == null || (request.Help is not null && _reserveHelpPages == null))
                 {
                     throw new InvalidOperationException("The game's help dialog is not available.");
                 }
 
-                _helpWidget = OpenHelp(helpId);
+                _helpWidget = OpenHelp(request);
                 _openHelp = request;
             }
             else
@@ -304,7 +334,7 @@ internal sealed unsafe class ModalHooks
         }
     }
 
-    private nint OpenHelp(string helpId)
+    private nint OpenHelp(Request request)
     {
         var widget = _createHelpWidget();
         if (widget == 0)
@@ -312,14 +342,94 @@ internal sealed unsafe class ModalHooks
             throw new InvalidOperationException("The game could not create a help dialog.");
         }
 
-        var bytes = Encoding.UTF8.GetBytes(helpId + "\0");
-        fixed (byte* data = bytes)
+        if (request.Help is { } help)
         {
-            ((delegate* unmanaged<nint, byte*, void>)Vt(widget, HelpWidgetVtSetId))(widget, data);
+            FillHelpPages(widget, help); // no id: the game's table adds nothing
+        }
+        else
+        {
+            var bytes = Encoding.UTF8.GetBytes(request.HelpId + "\0");
+            fixed (byte* data = bytes)
+            {
+                ((delegate* unmanaged<nint, byte*, void>)Vt(widget, HelpWidgetVtSetId))(widget, data);
+            }
         }
 
         ((delegate* unmanaged<nint, void>)Vt(widget, HelpWidgetVtOpen))(widget);
         return widget;
+    }
+
+    /// <summary>Writes the plugin's pages into the widget's page list, with the game's own vector and string
+    /// functions so the widget can free them.</summary>
+    private void FillHelpPages(nint widget, HelpModal help)
+    {
+        var textIds = new int[help.Pages.Count * 2];
+        lock (_gate)
+        {
+            for (var i = 0; i < help.Pages.Count; i++)
+            {
+                var page = help.Pages[i];
+                textIds[i * 2] = AddText(page.Header ?? help.Name);
+                textIds[i * 2 + 1] = AddText(page.Description);
+            }
+        }
+
+        _helpTextIds = textIds;
+        var vector = widget + HelpWidgetPages;
+        _reserveHelpPages(vector, (nuint)help.Pages.Count);
+        for (var i = 0; i < help.Pages.Count; i++)
+        {
+            var element = *(nint*)(vector + 8);
+            NativeMemory.Clear((void*)element, HelpPageSize);
+            AssignString(element + HelpPageHeader, $"{TextIdPrefix}{textIds[i * 2]}");
+            AssignString(element + HelpPageDescription, $"{TextIdPrefix}{textIds[i * 2 + 1]}");
+            AssignString(element + HelpPageImage, ImagePath(help.Pages[i].Image));
+            *(nint*)(vector + 8) = element + HelpPageSize;
+        }
+    }
+
+    /// <summary>Makes <paramref name="text"/> into the empty MSVC std::string at <paramref name="address"/>.</summary>
+    private void AssignString(nint address, string text)
+    {
+        *(nuint*)(address + StdStringCapacity) = 15; // empty, using the inline buffer
+        var bytes = Encoding.UTF8.GetBytes(text);
+        fixed (byte* data = bytes)
+        {
+            _assign(address, data, (nuint)bytes.Length);
+        }
+    }
+
+    /// <summary>Turns <c>/Game/Path/Name</c> into the object path <c>/Game/Path/Name.Name</c> the game loads.</summary>
+    private static string ImagePath(string? image)
+    {
+        if (string.IsNullOrWhiteSpace(image))
+        {
+            return "";
+        }
+
+        var name = image[(image.LastIndexOf('/') + 1)..];
+        return name.Contains('.') ? image : $"{image}.{name}";
+    }
+
+    private void DropTextsLater(int[] textIds)
+    {
+        if (textIds.Length == 0)
+        {
+            return;
+        }
+
+        _ = _framework!.RunOnTick(() =>
+        {
+            lock (_gate)
+            {
+                foreach (var id in textIds)
+                {
+                    _texts.Remove(id);
+                }
+            }
+
+            return true;
+        }, TimeSpan.Zero, HelpTextLifetimeTicks, CancellationToken.None);
     }
 
     private void Open(nint launcher, Request request)
