@@ -1,4 +1,4 @@
-using Hemisphere;
+﻿using Hemisphere;
 using Hemisphere.IoC;
 using Hemisphere.Plugin;
 using Hemisphere.Plugin.Services;
@@ -18,6 +18,7 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
     [PluginService] private INavBar NavBar { get; set; } = null!;
     [PluginService] private IPadState Pad { get; set; } = null!;
     [PluginService] private IModalGui Modal { get; set; } = null!;
+    [PluginService] private IGameFlow GameFlow { get; set; } = null!;
 
     private IMainMenuTab? _menuTab;
     private IMainMenuEntry? _menuEntry;
@@ -55,14 +56,26 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
             Label = "Help Modal Test",
             Description = "Shows one of training mode's help pages.",
         });
-        helpTest.OnTriggered += ShowHelpFromMenu;
-
+        helpTest.OnTriggered += ShowHelpFromMenu;   
+        
         var customHelpTest = _menuEntry.AddSubEntry(new MainMenuEntryOptions
         {
             Label = "Custom Help Modal Test",
             Description = "Shows a help modal made by this plugin.",
         });
         customHelpTest.OnTriggered += ShowCustomHelpFromMenu;
+        
+        // Game flow: jump straight into versus character select.
+        var flowEntry = MainMenu.AddEntry(_menuTab, new MainMenuEntryOptions
+        {
+            Label = "Game Flow Tests",
+            Description = "Opens character select for Versus, Tekken Ball or Practice through IGameFlow.",
+        });
+        flowEntry.AddSubEntry(new MainMenuEntryOptions
+        {
+            Label = "Jump to Character Select",
+            Description = "Opens a Player vs CPU match.",
+        }).OnTriggered += () => GameFlow.OpenCharacterSelect(new CharacterSelectOptions { Type = VersusType.PlayerVsCpu });
 
         // A button in the bar along the bottom of the main menu, just before Quit.
         _shortcut = MainMenu.AddShortcut(new MainMenuEntryOptions
