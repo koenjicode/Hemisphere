@@ -26,8 +26,9 @@ namespace Hemisphere.Host.Hooking;
 /// <see cref="CharacterSelectOptions.DisableSideSelect"/> hooks the change to side select (+5CFF2B0). Versus Player vs
 /// CPU calls it twice: when it starts, and when character select is left with Back while 2P is the CPU and 1P isn't
 /// (the same check also sets <see cref="CharacterSelectController.BackReturnsToSideSelect"/>, which lets 1P
-/// pick for the CPU). In a Versus started with the skip, the first becomes the change to character select, after setting the
-/// sides as side select would, and the second becomes what Player vs Player does there: a change to the main menu.
+/// pick for the CPU). In a Versus started with the skip, the first becomes the change to character select, and the
+/// second becomes what Player vs Player does there: a change to the main menu. The sides are set as side select
+/// would on the mode's first update, since its start runs the versus player setup again (+5D5BF90, 1P on the left).
 /// </para>
 /// <para>
 /// Character select's back confirmation (+5E432F0) runs the same check to pick its question: "chasel_msg_037"
@@ -78,6 +79,7 @@ internal sealed unsafe class GameFlowHooks
     private PlayerSide? _armedSide;
     private nint _skipSequence;
     private nint _lastControl;
+    private PlayerSide? _pendingSide;
     private nint _backPromptJump;
     private bool _backPromptPatched;
     private Framework.Framework? _framework;
@@ -193,6 +195,11 @@ internal sealed unsafe class GameFlowHooks
     private void OnUpdateScene(nint sequence, nint control)
     {
         _lastControl = control;
+        if (_pendingSide is { } side && sequence != 0)
+        {
+            ApplyPendingSide(sequence, side);
+        }
+
         _hook!.Original(sequence, control);
         try
         {
@@ -221,11 +228,9 @@ internal sealed unsafe class GameFlowHooks
                     _armedSide = null;
                     _skipSequence = sequence;
                     SetBackPromptPatch(true);
-                    var players = PlayerInfoList.Instance();
-                    if (players != null)
-                    {
-                        players->SetLocalUserSide((byte)(side == PlayerSide.P2 ? 1 : 0));
-                    }
+                    // The sequence's start (after this constructor call) runs the versus player setup again,
+                    // which puts 1P back on the left; the side is applied on its first update instead.
+                    _pendingSide = side;
 
                     Logger.Info($"Game flow: skipping side select, 1P on the {side} side.");
                     ((GameSequence*)sequence)->ChangeToCharacterSelect(mode);
@@ -252,6 +257,34 @@ internal sealed unsafe class GameFlowHooks
         _sideSelectHook!.Original(sequence, mode);
     }
 
+    /// <summary>Sets the sides as side select would, on the skipped Versus's first update (before its scene runs).</summary>
+    private void ApplyPendingSide(nint sequence, PlayerSide side)
+    {
+        try
+        {
+            if (sequence != _skipSequence)
+            {
+                if (_skipSequence == 0)
+                {
+                    _pendingSide = null;
+                }
+
+                return;
+            }
+
+            _pendingSide = null;
+            var players = PlayerInfoList.Instance();
+            if (players != null)
+            {
+                players->SetLocalUserSide((byte)(side == PlayerSide.P2 ? 1 : 0));
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Setting the side failed.", ex);
+        }
+    }
+
     /// <summary>Drops the skip (and restores the back prompt) once another mode runs.</summary>
     private void KeepSkipState(GameSequence* sequence)
     {
@@ -269,6 +302,7 @@ internal sealed unsafe class GameFlowHooks
         if ((nint)sequence != _skipSequence || mode != GameMode.VersusPlayerVsCpu)
         {
             _skipSequence = 0;
+            _pendingSide = null;
             SetBackPromptPatch(false);
         }
     }
