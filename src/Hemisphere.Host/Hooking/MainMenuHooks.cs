@@ -15,6 +15,8 @@ namespace Hemisphere.Host.Hooking;
 /// draws it, moves the cursor over it and decides it like any of its own items.</item>
 /// <item>When an item is decided, the game runs its action. For Hemisphere's items that raises the entry's
 /// <see cref="IMainMenuEntry.OnTriggered"/> and reports success without a mode change, so the menu stays put.</item>
+/// <item>After every cursor move the game updates the description line. That call tells which item the cursor is on;
+/// when it arrives on one of Hemisphere's, the next engine tick raises <see cref="IMainMenuEntry.OnHovered"/>.</item>
 /// <item>Plugin tabs (<see cref="IMainMenu.AddTab"/>) are added the same way, as a menu node plus their id at the
 /// end of the controller's tab list, in creation order and only while an entry is in them: the game expects every
 /// tab to have items.</item>
@@ -41,9 +43,14 @@ internal sealed unsafe class MainMenuHooks
     private const string DescriptionSuffix = "_DESC";
 
     // Main menu controller.
+    private const int FocusOffset = 0x8C;    // int: what the cursor is in (0 = menu, 1 = bottom bar, 2 and 3 = panels)
+    private const int MenuStackOffset = 0xB0; // std::vector<MenuDef*>*: the open tab and its sub menus, last is current
+    private const int ShortcutCursorOffset = 0x13C; // int: cursor index in the bottom bar
     private const int TabIdsOffset = 0xD0;   // std::vector<int>: menu ids of the tabs, in order
     private const int ShortcutIdsOffset = 0x148; // std::vector<int>: item ids of the bottom bar, in order
     private const int QuitShortcutId = 0x26;
+    private const int FocusMenu = 0;
+    private const int FocusShortcuts = 1;
     private const int MenuMapOffset = 0x128; // std::map<int, MenuDef>
     private const int ItemMapOffset = 0x188; // std::map<int, ItemDef>
 
@@ -70,6 +77,7 @@ internal sealed unsafe class MainMenuHooks
 
     // MenuDef (map value, 0x30 bytes).
     private const int MenuId = 0x00;          // int
+    private const int MenuCursor = 0x04;      // int: cursor index in the item list
     private const int MenuTitleTextId = 0x08; // const char*
     private const int MenuItemIds = 0x10;     // std::vector<int>: first, last, end
     private const int MenuFlag = 0x28;        // bool, unknown; sub menus copy the game's own sub menu's value
@@ -98,6 +106,9 @@ internal sealed unsafe class MainMenuHooks
     public delegate byte RunItemActionFn(nint context, nint item, nint running);
 
     [Function(CallingConventions.Microsoft)]
+    public delegate void UpdateDescriptionFn(nint controller);
+
+    [Function(CallingConventions.Microsoft)]
     public delegate byte TextLookupFn(nint manager, ulong hash, nint textId, nint text);
 
     private readonly Lock _gate = new();
@@ -120,8 +131,12 @@ internal sealed unsafe class MainMenuHooks
     private nint _controller;
     private bool _menusLogged;
 
+    private int _hoveredItem;  // item id under the cursor, 0 when it is on none
+    private int _pendingHover; // plugin item id the cursor just moved onto, until the next engine tick raises it
+
     private Hook<BuildMenuTreeFn>? _buildMenuTree;
     private Hook<RunItemActionFn>? _runItemAction;
+    private Hook<UpdateDescriptionFn>? _updateDescription;
     private Hook<TextLookupFn>? _textLookup;
     private delegate* unmanaged<nuint, nint> _alloc;
     private delegate* unmanaged<nint, nint, nint, nint> _insertNode;
@@ -131,7 +146,7 @@ internal sealed unsafe class MainMenuHooks
     /// <summary>True when entries can be added to the main menu on this game version.</summary>
     public bool IsInstalled { get; private set; }
 
-    public void Install(GameAddresses addresses)
+    public void Install(GameAddresses addresses, Framework.Framework framework)
     {
         if (addresses.TryGet(GameAddress.TextLookup, out var textLookup)
             && addresses.TryGet(GameAddress.TextFromString, out var textFromString))
@@ -164,6 +179,18 @@ internal sealed unsafe class MainMenuHooks
         _buildMenuTree.Enable();
         _runItemAction.Enable();
         IsInstalled = true;
+
+        if (addresses.TryGet(GameAddress.MainMenuUpdateDescription, out var updateDescription))
+        {
+            _updateDescription = new Hook<UpdateDescriptionFn>(updateDescription, OnUpdateDescription);
+            _updateDescription.Enable();
+            framework.Update += RaisePendingHover;
+        }
+        else
+        {
+            Logger.Warning("No main menu cursor hook: IMainMenuEntry.OnHovered will not be raised.");
+        }
+
         Logger.Info("Main menu hooks installed.");
     }
 
@@ -283,6 +310,7 @@ internal sealed unsafe class MainMenuHooks
     {
         _buildMenuTree!.Original(controller);
         Volatile.Write(ref _controller, controller);
+        _hoveredItem = 0; // a new menu: the item the cursor starts on counts as hovered again
 
         try
         {
@@ -292,6 +320,68 @@ internal sealed unsafe class MainMenuHooks
         {
             Logger.Error("Adding entries to the main menu failed.", ex);
         }
+    }
+
+    /// <summary>Runs inside the menu's fiber, where managed code must not throw, so it only notes the item.
+    /// <see cref="RaisePendingHover"/> runs the plugins' handlers.</summary>
+    private void OnUpdateDescription(nint controller)
+    {
+        _updateDescription!.Original(controller);
+
+        // Also called for redraws without a cursor move, such as after a modal.
+        var itemId = ItemUnderCursor(controller);
+        if (itemId != _hoveredItem)
+        {
+            _hoveredItem = itemId;
+            Volatile.Write(ref _pendingHover, itemId >= FirstItemId ? itemId : 0);
+        }
+    }
+
+    private void RaisePendingHover(FrameworkUpdate update)
+    {
+        var itemId = Interlocked.Exchange(ref _pendingHover, 0);
+        if (itemId != 0)
+        {
+            Find(itemId)?.RaiseHovered();
+        }
+    }
+
+    /// <summary>Id of the item the cursor is on, in the open menu or the bottom bar; 0 when it is elsewhere.</summary>
+    private static int ItemUnderCursor(nint controller)
+    {
+        nint ids;
+        int index;
+        switch (*(int*)(controller + FocusOffset))
+        {
+            case FocusMenu:
+                var stack = *(nint*)(controller + MenuStackOffset);
+                if (stack == 0 || *(nint*)stack == *(nint*)(stack + 8))
+                {
+                    return 0;
+                }
+
+                var menu = *(nint*)(*(nint*)(stack + 8) - sizeof(nint));
+                if (menu == 0)
+                {
+                    return 0;
+                }
+
+                ids = menu + MenuItemIds;
+                index = *(int*)(menu + MenuCursor);
+                break;
+
+            case FocusShortcuts:
+                ids = controller + ShortcutIdsOffset;
+                index = *(int*)(controller + ShortcutCursorOffset);
+                break;
+
+            default:
+                return 0;
+        }
+
+        var first = *(int**)ids;
+        var count = *(int**)(ids + 8) - first;
+        return index >= 0 && index < count ? first[index] : 0;
     }
 
     /// <summary>
@@ -489,7 +579,7 @@ internal sealed unsafe class MainMenuHooks
         bool logMenus;
         lock (_gate)
         {
-            entries = [.. _entries.Values];
+            entries = [.. _entries.Values.Where(static e => e.Visible)]; // a hidden entry's sub menu is not made either
             tabs = [.. _tabs.Keys];
             logMenus = !_menusLogged;
             _menusLogged = true;
@@ -512,7 +602,7 @@ internal sealed unsafe class MainMenuHooks
             }
         }
 
-        // Sub menus of entries that have sub options, before the sub options go into them.
+        // Sub menus of entries that have sub entries, before the sub entries go into them.
         var withChildren = entries.Where(e => e.SubMenuId != 0 && entries.Any(c => c.MenuId == e.SubMenuId))
             .Select(e => e.SubMenuId)
             .ToHashSet();
@@ -529,7 +619,7 @@ internal sealed unsafe class MainMenuHooks
         foreach (var entry in entries)
         {
             var childMenu = withChildren.Contains(entry.SubMenuId) ? entry.SubMenuId : 0;
-            if (entry.MenuId == MainMenuId.Shortcuts)
+            if (entry.MenuId == MainMenuTabId.Shortcuts)
             {
                 if (FindValue(items, entry.ItemId) == 0)
                 {
@@ -545,7 +635,7 @@ internal sealed unsafe class MainMenuHooks
             {
                 if (entry.MenuId >= FirstTabId)
                 {
-                    continue; // its tab was removed
+                    continue; // its tab was removed, or the entry it is under is hidden
                 }
 
                 entry.Log.Warning($"Main menu {entry.MenuId} does not exist; entry '{entry.Label}' was not added.");

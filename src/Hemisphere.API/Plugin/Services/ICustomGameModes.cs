@@ -1,3 +1,5 @@
+using Hemisphere.Data;
+
 namespace Hemisphere.Plugin.Services;
 
 /// <summary>Runs game modes made by plugins.</summary>
@@ -206,16 +208,16 @@ public enum AfterBattleChoice
 }
 
 /// <summary>What the player picked on <see cref="ModeContext.CharacterSelect"/>.</summary>
-/// <param name="FighterId">The fighter.</param>
+/// <param name="Fighter">The fighter.</param>
 /// <param name="CostumeType">As <see cref="BattleFighter.CostumeType"/>.</param>
 /// <param name="CustomizeSlot">As <see cref="BattleFighter.CustomizeSlot"/>.</param>
 /// <param name="Side">The side the player is on.</param>
-public sealed record CharacterPick(FighterId FighterId, int CostumeType, int CustomizeSlot, PlayerSide Side)
+public sealed record CharacterPick(Fighter Fighter, int CostumeType, int CustomizeSlot, PlayerSide Side)
 {
     /// <summary>The pick as <see cref="BattleOptions.Player1"/>.</summary>
     public BattleFighter ToFighter() => new()
     {
-        FighterId = FighterId,
+        Fighter = Fighter,
         CostumeType = CostumeType,
         CustomizeSlot = CustomizeSlot,
     };

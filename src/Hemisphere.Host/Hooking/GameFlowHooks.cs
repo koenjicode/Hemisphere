@@ -1,5 +1,6 @@
 ﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
 using Hemisphere.Plugin.Services;
@@ -49,6 +50,9 @@ internal sealed unsafe partial class GameFlowHooks
     private const int MenuVersus = 6;
     private const int MenuTekkenBall = 0x24;
     private const int MenuPractice = 7;
+
+    // Arena, for a battle that names no stage.
+    private const int DefaultStageId = 0;
 
     /// <summary>In the back confirmation: <c>cmp [rax+0xC], ebp ; je side_select_question</c> (2P's control type is
     /// the CPU), then the controller's +0x49 / +0x4A tests. The <c>je</c> (2 bytes at +3) is replaced with NOPs
@@ -107,6 +111,7 @@ internal sealed unsafe partial class GameFlowHooks
     private bool _backPromptPatched;
     private Framework.Framework? _framework;
     private MainMenuHooks? _mainMenu;
+    private GameData? _gameData;
     private SceneId _lastScene;
 
     // A match made here wrote the health settings.
@@ -121,7 +126,7 @@ internal sealed unsafe partial class GameFlowHooks
     /// <summary>Raised on the game thread (from the framework queue, outside the game's fibers).</summary>
     public event Action<GameScreen>? ScreenChanged;
 
-    public void Install(Framework.Framework framework, MainMenuHooks mainMenu, SigScanner scanner, GameAddresses addresses)
+    public void Install(Framework.Framework framework, MainMenuHooks mainMenu, GameData gameData, SigScanner scanner, GameAddresses addresses)
     {
         if (scanner.TryScan(BackPromptCheck, out var check))
         {
@@ -134,6 +139,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         _framework = framework;
+        _gameData = gameData;
         _mainMenu = mainMenu;
         var updateScene = GameSequence.Addresses.UpdateScene.Value;
         if (updateScene == 0)
@@ -725,11 +731,12 @@ internal sealed unsafe partial class GameFlowHooks
         SetPlayer(user, settings, options.Player1, side1);
         SetPlayer(opponent, settings, options.Player2, side2);
 
-        user->StageId = (int)options.StageId;
-        opponent->StageId = (int)options.StageId;
+        var stageId = options.Stage?.Id ?? DefaultStageId;
+        user->StageId = stageId;
+        opponent->StageId = stageId;
         user->AllowRandomSide = false;
         user->Selection->SideSelectChoice = side1;
-        settings->SetStageId((int)options.StageId);
+        settings->SetStageId(stageId);
         settings->SetLocalSide(side1);
 
         if (ToSelectMode(mode) == GameMode.TekkenBall)
@@ -750,8 +757,8 @@ internal sealed unsafe partial class GameFlowHooks
             }
         }
 
-        Logger.Info($"Game flow: {mode} battle filled in, fighters {options.Player1.FighterId} (1P, {options.Player1Side}) "
-            + $"vs {options.Player2.FighterId}, stage {options.StageId}.");
+        Logger.Info($"Game flow: {mode} battle filled in, fighters {options.Player1.Fighter} (1P, {options.Player1Side}) "
+            + $"vs {options.Player2.Fighter}, stage {options.Stage?.Code ?? "Arena"}.");
         return true;
     }
 
@@ -759,10 +766,10 @@ internal sealed unsafe partial class GameFlowHooks
     private static void SetPlayer(PlayerInfo* player, MatchSettings* settings, BattleFighter fighter, byte side)
     {
         player->SetSide(side);
-        player->SetFighter((int)fighter.FighterId);
+        player->SetFighter(fighter.Fighter.Id);
         player->Selection->CostumeType = fighter.CostumeType;
         player->Selection->CustomizeSlot = fighter.CustomizeSlot;
-        settings->SetFighterId(side, (int)fighter.FighterId);
+        settings->SetFighterId(side, fighter.Fighter.Id);
         settings->SetCostumeType(side, fighter.CostumeType);
         settings->SetCustomizeSlot(side, fighter.CustomizeSlot);
 

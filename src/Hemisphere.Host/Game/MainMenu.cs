@@ -1,3 +1,4 @@
+using System.Collections;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
@@ -22,24 +23,42 @@ internal sealed class MainMenu : IMainMenu, IDisposable
         this.log = log;
     }
 
-    public IMainMenuEntry AddEntry(int menuId, MainMenuEntryOptions options)
+    public IMainMenuEntry AddEntry(int menuId, MainMenuEntryOptions options) => AddEntry(menuId, options, null);
+
+    private MainMenuEntry AddEntry(int menuId, MainMenuEntryOptions options, MainMenuEntry? parent)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Label);
+        ArgumentNullException.ThrowIfNull(options.SubEntries);
 
         if (!hooks.IsInstalled)
         {
             log.Warning($"Main menu hooks are not available on this game version; entry '{options.Label}' will not appear.");
         }
 
+        MainMenuEntry entry;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var entry = new MainMenuEntry(this, hooks.AllocateItemId(), menuId, options, log);
+            entry = new MainMenuEntry(this, parent, hooks.AllocateItemId(), menuId, options, log);
             _entries.Add(entry);
             hooks.Add(entry);
-            return entry;
         }
+
+        try
+        {
+            foreach (var subEntry in options.SubEntries)
+            {
+                entry.AddSubEntry(subEntry);
+            }
+        }
+        catch
+        {
+            entry.Dispose(); // all or nothing: a bad sub entry does not leave half a menu behind
+            throw;
+        }
+
+        return entry;
     }
 
     public IMainMenuEntry AddEntry(IMainMenuTab tab, MainMenuEntryOptions options)
@@ -48,14 +67,14 @@ internal sealed class MainMenu : IMainMenu, IDisposable
         return AddEntry(tab.MenuId, options);
     }
 
-    public IMainMenuEntry AddShortcut(MainMenuEntryOptions options) => AddEntry(MainMenuId.Shortcuts, options);
+    public IMainMenuEntry AddShortcut(MainMenuEntryOptions options) => AddEntry(MainMenuTabId.Shortcuts, options);
 
-    /// <summary>Adds a sub option under <paramref name="parent"/>, giving the parent a sub menu on first use.</summary>
+    /// <summary>Adds a sub entry under <paramref name="parent"/>, giving the parent a sub menu on first use.</summary>
     internal MainMenuEntry AddSubEntry(MainMenuEntry parent, MainMenuEntryOptions options)
     {
-        if (parent.MenuId == MainMenuId.Shortcuts)
+        if (parent.MenuId == MainMenuTabId.Shortcuts)
         {
-            throw new InvalidOperationException("Bottom bar buttons cannot have sub options.");
+            throw new InvalidOperationException("Bottom bar buttons cannot have sub entries.");
         }
 
         int subMenuId;
@@ -70,7 +89,7 @@ internal sealed class MainMenu : IMainMenu, IDisposable
             subMenuId = parent.SubMenuId;
         }
 
-        return (MainMenuEntry)AddEntry(subMenuId, options);
+        return AddEntry(subMenuId, options, parent);
     }
 
     public IMainMenuTab AddTab(string title)
@@ -154,26 +173,33 @@ internal sealed class MainMenuTab(MainMenu owner, int menuId, string title) : IM
 }
 
 /// <summary>An entry added through <see cref="MainMenu"/>. <see cref="MainMenuHooks"/> reads its state when the
-/// menu is built and drawn, and raises <see cref="OnTriggered"/>.</summary>
+/// menu is built and drawn, and raises <see cref="OnTriggered"/> and <see cref="OnHovered"/>.</summary>
 internal sealed class MainMenuEntry : IMainMenuEntry
 {
     private readonly MainMenu owner;
+    private readonly MainMenuEntry? parent;
     private readonly Lock _gate = new();
     private readonly List<MainMenuEntry> _children = [];
     private Action? _triggered;
+    private Action? _hovered;
     private bool _disposed;
 
-    public MainMenuEntry(MainMenu owner, int itemId, int menuId, MainMenuEntryOptions options, IPluginLog log)
+    public MainMenuEntry(MainMenu owner, MainMenuEntry? parent, int itemId, int menuId, MainMenuEntryOptions options, IPluginLog log)
     {
         this.owner = owner;
+        this.parent = parent;
         ItemId = itemId;
         MenuId = menuId;
         AfterItemId = options.AfterItemId;
         Label = options.Label;
         Description = options.Description;
         Enabled = options.Enabled;
+        Visible = options.Visible;
         ShowNewIcon = options.ShowNewIcon;
         Log = log;
+        SubEntries = new SubEntryList(this);
+        _triggered = options.OnTriggered;
+        _hovered = options.OnHovered;
     }
 
     public int ItemId { get; }
@@ -182,10 +208,12 @@ internal sealed class MainMenuEntry : IMainMenuEntry
 
     public int? AfterItemId { get; }
 
-    /// <summary>Menu id of this entry's sub menu, given when its first sub option is added; 0 while it has none.</summary>
+    /// <summary>Menu id of this entry's sub menu, given when its first sub entry is added; 0 while it has none.</summary>
     public int SubMenuId { get; set; }
 
-    public IMainMenuEntry AddSubEntry(MainMenuEntryOptions options)
+    public IMainMenuSubEntries SubEntries { get; }
+
+    internal MainMenuEntry AddSubEntry(MainMenuEntryOptions options)
     {
         lock (_gate)
         {
@@ -219,6 +247,8 @@ internal sealed class MainMenuEntry : IMainMenuEntry
 
     public bool Enabled { get; set; }
 
+    public bool Visible { get; set; }
+
     public bool ShowNewIcon { get; set; }
 
     public event Action? OnTriggered
@@ -240,8 +270,26 @@ internal sealed class MainMenuEntry : IMainMenuEntry
         }
     }
 
-    /// <summary>Called on the game thread when the player chooses the entry. Each handler's exception is logged
-    /// against the plugin.</summary>
+    public event Action? OnHovered
+    {
+        add
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                _hovered += value;
+            }
+        }
+        remove
+        {
+            lock (_gate)
+            {
+                _hovered -= value;
+            }
+        }
+    }
+
+    /// <summary>Called on the game thread when the player chooses the entry.</summary>
     public void RaiseTriggered()
     {
         Action? handlers;
@@ -250,6 +298,24 @@ internal sealed class MainMenuEntry : IMainMenuEntry
             handlers = _triggered;
         }
 
+        Raise(handlers, nameof(OnTriggered));
+    }
+
+    /// <summary>Called on the game thread when the cursor moves onto the entry.</summary>
+    public void RaiseHovered()
+    {
+        Action? handlers;
+        lock (_gate)
+        {
+            handlers = _hovered;
+        }
+
+        Raise(handlers, nameof(OnHovered));
+    }
+
+    /// <summary>Runs every handler; each one's exception is logged against the plugin.</summary>
+    private void Raise(Action? handlers, string eventName)
+    {
         if (handlers is null)
         {
             return;
@@ -263,7 +329,7 @@ internal sealed class MainMenuEntry : IMainMenuEntry
             }
             catch (Exception ex)
             {
-                Log.Error($"OnTriggered handler of main menu entry '{Label}' threw.", ex);
+                Log.Error($"{eventName} handler of main menu entry '{Label}' threw.", ex);
             }
         }
     }
@@ -279,6 +345,7 @@ internal sealed class MainMenuEntry : IMainMenuEntry
 
             _disposed = true;
             _triggered = null;
+            _hovered = null;
         }
 
         MainMenuEntry[] children;
@@ -293,6 +360,39 @@ internal sealed class MainMenuEntry : IMainMenuEntry
             child.Dispose();
         }
 
+        parent?.RemoveSubEntry(this);
         owner.Remove(this);
+    }
+
+    private void RemoveSubEntry(MainMenuEntry child)
+    {
+        lock (_gate)
+        {
+            _children.Remove(child);
+        }
+    }
+
+    private MainMenuEntry[] SubEntrySnapshot()
+    {
+        lock (_gate)
+        {
+            return [.. _children];
+        }
+    }
+
+    /// <summary>The plugin's view of <see cref="_children"/>. Reads work on a snapshot, so an entry can be disposed
+    /// while enumerating.</summary>
+    private sealed class SubEntryList(MainMenuEntry entry) : IMainMenuSubEntries
+    {
+        public int Count => entry.SubEntrySnapshot().Length;
+
+        public IMainMenuEntry this[int index] => entry.SubEntrySnapshot()[index];
+
+        public IMainMenuEntry Add(MainMenuEntryOptions options) => entry.AddSubEntry(options);
+
+        public IEnumerator<IMainMenuEntry> GetEnumerator() =>
+            ((IEnumerable<IMainMenuEntry>)entry.SubEntrySnapshot()).GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

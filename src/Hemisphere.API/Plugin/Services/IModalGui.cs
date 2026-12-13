@@ -32,49 +32,48 @@ public interface IModalGui : IHemisphereService
 /// <see cref="IModalGui.ShowHelp(HelpModal)"/>.</summary>
 public sealed class HelpModal
 {
-    /// <param name="name">The modal's name, shown as the header of every page that has no
-    /// <see cref="HelpModalPage.Header"/> of its own.</param>
-    /// <param name="pages">The pages, in order. At least one.</param>
-    public HelpModal(string name, IReadOnlyList<HelpModalPage> pages)
+    /// <summary>The modal's name, shown as the header of every page that has no <see cref="HelpModalPage.Header"/> of
+    /// its own.</summary>
+    public required string Header
     {
-        ArgumentNullException.ThrowIfNull(name);
-        ArgumentNullException.ThrowIfNull(pages);
-        if (pages.Count == 0)
-        {
-            throw new ArgumentException("A help modal needs at least one page.", nameof(pages));
-        }
-
-        if (pages.Any(static p => p is null))
-        {
-            throw new ArgumentException("Pages cannot be null.", nameof(pages));
-        }
-
-        Name = name;
-        Pages = [.. pages];
+        get;
+        init => field = value ?? throw new ArgumentNullException(nameof(value));
     }
 
-    /// <summary>The modal's name; the header of pages without their own.</summary>
-    public string Name { get; }
+    /// <summary>The pages, in order. At least one.</summary>
+    public required IReadOnlyList<HelpModalPage> Pages
+    {
+        get;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            if (value.Count == 0)
+            {
+                throw new ArgumentException("A help modal needs at least one page.", nameof(value));
+            }
 
-    /// <summary>The pages, in order.</summary>
-    public IReadOnlyList<HelpModalPage> Pages { get; }
+            if (value.Any(static p => p is null))
+            {
+                throw new ArgumentException("Pages cannot be null.", nameof(value));
+            }
+
+            field = [.. value];
+        }
+    }
 }
 
 /// <summary>One page of a <see cref="HelpModal"/>.</summary>
 public sealed class HelpModalPage
 {
-    /// <param name="description">The page's text.</param>
-    public HelpModalPage(string description)
-    {
-        ArgumentNullException.ThrowIfNull(description);
-        Description = description;
-    }
+    /// <summary>A header for this page instead of the modal's <see cref="HelpModal.Header"/>.</summary>
+    public string? Header { get; init; }
 
     /// <summary>The page's text.</summary>
-    public string Description { get; }
-
-    /// <summary>A header for this page instead of the modal's <see cref="HelpModal.Name"/>.</summary>
-    public string? Header { get; init; }
+    public required string Description
+    {
+        get;
+        init => field = value ?? throw new ArgumentNullException(nameof(value));
+    }
 
     /// <summary>A picture shown above the text: the path of a texture in the game's files, such as
     /// <c>/Game/UI/Rep_Texture/BP_BG/T_UI_BP_BG_0000</c>. The object name after a dot may be left out.</summary>

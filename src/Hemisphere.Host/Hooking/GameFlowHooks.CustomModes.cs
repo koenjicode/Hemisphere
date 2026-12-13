@@ -411,7 +411,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
     }
 
-    private static CharacterPick? ReadPick()
+    private CharacterPick? ReadPick()
     {
         var players = PlayerInfoList.Instance();
         var user = players == null ? null : players->Find(1);
@@ -421,7 +421,13 @@ internal sealed unsafe partial class GameFlowHooks
             return null;
         }
 
-        return new CharacterPick((FighterId)user->FighterId, user->Selection->CostumeType, user->Selection->CustomizeSlot,
+        if (_gameData?.Fighters.TryGetById(user->FighterId, out var fighter) != true)
+        {
+            Logger.Warning($"Character select finished with fighter {user->FighterId}, which is not in the game data.");
+            return null;
+        }
+
+        return new CharacterPick(fighter!, user->Selection->CostumeType, user->Selection->CustomizeSlot,
             user->Side == 1 ? PlayerSide.P2 : PlayerSide.P1);
     }
 

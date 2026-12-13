@@ -1,3 +1,4 @@
+using Hemisphere.Data;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Battle;
@@ -9,20 +10,19 @@ namespace Hemisphere.Host.Framework;
 [ScopedService(typeof(IUnlocks))]
 internal sealed unsafe class Unlocks : IUnlocks
 {
-    // Fighter IDs are small (the DLC ones go up to 46, the story ones to 123).
-    private const int FighterIdEnd = 128;
-
     private readonly Framework _framework;
+    private readonly GameData _gameData;
     private readonly IPluginLog _log;
 
     [ServiceConstructor]
-    public Unlocks(Framework framework, IPluginLog log)
+    public Unlocks(Framework framework, GameData gameData, IPluginLog log)
     {
         _framework = framework;
+        _gameData = gameData;
         _log = log;
     }
 
-    public IReadOnlyList<FighterId> GetFighters()
+    public IReadOnlyList<Fighter> GetFighters()
     {
         RequireGameThread();
         if (FighterRoster.Addresses.Instance.Value == 0 || FighterRoster.Addresses.IsAvailable.Value == 0)
@@ -42,19 +42,19 @@ internal sealed unsafe class Unlocks : IUnlocks
         var licences = context == null ? null : context->FighterLicences;
         var checkLicence = licences != null && licences->Manager != null && FighterLicences.Addresses.Check.Value != 0;
 
-        var fighters = new List<FighterId>();
-        for (var id = 0; id < FighterIdEnd; id++)
+        var fighters = new List<Fighter>();
+        foreach (var fighter in _gameData.Fighters)
         {
-            if (roster->IsAvailable(id) && (!checkLicence || licences->Check(id) == id))
+            if (roster->IsAvailable(fighter.Id) && (!checkLicence || licences->Check(fighter.Id) == fighter.Id))
             {
-                fighters.Add((FighterId)id);
+                fighters.Add(fighter);
             }
         }
 
         return fighters;
     }
 
-    public IReadOnlyList<StageId> GetStages()
+    public IReadOnlyList<Stage> GetStages()
     {
         RequireGameThread();
         if (StageManager.Addresses.Instance.Value == 0 || StageManager.Addresses.GetStageId.Value == 0
@@ -72,7 +72,7 @@ internal sealed unsafe class Unlocks : IUnlocks
             return [];
         }
 
-        var stages = new List<StageId>();
+        var stages = new List<Stage>();
         var onlyFiltered = false;
         for (var row = 0; row < manager->RowCount; row++)
         {
@@ -82,10 +82,9 @@ internal sealed unsafe class Unlocks : IUnlocks
                 continue;
             }
 
-            var stage = manager->GetStageId(row);
-            if (stage != 0xFF)
+            if (_gameData.Stages.TryGetById(manager->GetStageId(row), out var stage))
             {
-                stages.Add((StageId)stage);
+                stages.Add(stage);
             }
         }
 

@@ -6,4 +6,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- The host creates the API's game data entries. -->
+    <InternalsVisibleTo Include="Hemisphere.Host" />
+  </ItemGroup>
+
 </Project>

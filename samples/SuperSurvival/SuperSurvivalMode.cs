@@ -6,20 +6,36 @@ namespace SuperSurvival;
 
 /// <summary>For now: matches in a row against random CPUs on random stages, until the player loses, which ends
 /// the run. The player's health carries over from match to match. Waves come later.</summary>
-public sealed class SuperSurvivalMode(IHemispherePluginInterface plugin, IUnlocks unlocks, IModalGui modal, IPluginLog log)
+public sealed class SuperSurvivalMode(IHemispherePluginInterface plugin, IGameData gameData, IUnlocks unlocks, IModalGui modal,
+    IPluginLog log)
     : CustomGameMode
 {
     private const string HelpSeenKey = "help-seen";
 
     // Placeholder text.
-    private static readonly HelpModal Help = new("Super Survival Mode",
-    [
-        new HelpModalPage("Placeholder: what Super Survival is."),
-        new HelpModalPage("Placeholder: how a run works.")
-        {
-            Header = "How to Play",
-        },
-    ]);
+    private static readonly HelpModal Help = new()
+    {
+        Header = "Super Survival Mode",
+        Pages =
+        [
+            new HelpModalPage
+            {
+                Description = "Super Survival Mode will put your perseverance to the test. In this game mode you'll fight against and endless wave of enemies until your health runs out."
+            },
+            new HelpModalPage
+            {
+                Header = "Special Enemies",
+                Description = "Along the way, you may encounter special enemies, from ghosts to bosses, providing you a difficult challenge during your run."
+            },
+            new HelpModalPage
+            {
+                Header = "Notes on Super Survival Mode",
+                Description = "In Super Survival Mode, use the character that you're most comfortable with and aim to defeat as many enemies as you can." +
+                              " Winning matches will recover a small portion of your health, whilst defeating bosses and ghosts will recover larger amounts. " +
+                              "Losing will restart you back to the beginning."
+            },
+        ],
+    };
 
     public override string Id => "super-survival";
 
@@ -94,9 +110,10 @@ public sealed class SuperSurvivalMode(IHemispherePluginInterface plugin, IUnlock
 
     private BattleOptions NextMatch(CharacterPick pick, float health, int cpuLevel)
     {
-        var opponent = PickRandom(unlocks.GetFighters(), FighterId.Paul);
-        var stage = PickRandom(unlocks.GetStages(), StageId.Arena);
-        log.Info($"Next match: {pick.FighterId} ({pick.Side}, {health:0}% health) vs {opponent}, CPU level {cpuLevel}, on {stage}.");
+        // Paul and Arena are always there, should the game not have its unlocks ready.
+        var opponent = PickRandom(unlocks.GetFighters(), gameData.Fighters["GRF"]);
+        var stage = PickRandom(unlocks.GetStages(), gameData.Stages["Arena"]);
+        log.Info($"Next match: {pick.Fighter.Name} ({pick.Side}, {health:0}% health) vs {opponent.Name}, CPU level {cpuLevel}, on {stage.Name}.");
 
         return new BattleOptions
         {
@@ -104,13 +121,13 @@ public sealed class SuperSurvivalMode(IHemispherePluginInterface plugin, IUnlock
             Player1Side = pick.Side,
             Player2 = new BattleFighter
             {
-                FighterId = opponent,
+                Fighter = opponent,
                 // The same fighter in the same costume would be hard to tell apart.
-                CostumeType = opponent == pick.FighterId && pick.CostumeType == 0 ? 1 : 0,
+                CostumeType = opponent == pick.Fighter && pick.CostumeType == 0 ? 1 : 0,
                 CpuLevel = cpuLevel,
             },
             RoundCount = 1,
-            StageId = stage,
+            Stage = stage,
         };
     }
 

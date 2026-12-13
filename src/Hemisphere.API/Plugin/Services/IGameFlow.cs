@@ -1,4 +1,6 @@
-﻿namespace Hemisphere.Plugin.Services;
+﻿using Hemisphere.Data;
+
+namespace Hemisphere.Plugin.Services;
 
 /// <summary>Who plays each side of a versus match. Each kind is one of the game's versus modes.</summary>
 public enum VersusType
@@ -73,8 +75,8 @@ public sealed class CharacterSelectOptions
 /// <summary>One player's fighter for <see cref="IGameFlow.CreateBattle"/>.</summary>
 public sealed record BattleFighter
 {
-    /// <summary>The fighter.</summary>
-    public required FighterId FighterId { get; init; }
+    /// <summary>The fighter, from <see cref="IGameData.Fighters"/>.</summary>
+    public required Fighter Fighter { get; init; }
 
     /// <summary>The costume: below 50 a preset costume number (0 is the first), 50 a custom costume from
     /// <see cref="CustomizeSlot"/>.</summary>
@@ -122,8 +124,9 @@ public sealed class BattleOptions
     /// <summary>The side 1P plays on; the opponent takes the other.</summary>
     public PlayerSide Player1Side { get; init; } = PlayerSide.P1;
 
-    /// <summary>The stage. Tekken Ball ignores it: the mode always uses its own stage.</summary>
-    public StageId StageId { get; init; } = StageId.Arena;
+    /// <summary>The stage, from <see cref="IGameData.Stages"/>. Null (the default) is Arena. Tekken Ball ignores it: the
+    /// mode always uses its own stage.</summary>
+    public Stage? Stage { get; init; }
 
     /// <summary>How many rounds a player has to win to take the match, from 1 to 5; other values are clamped. Null (the
     /// default) uses the round count from the player's own game options. Practice ignores this.</summary>

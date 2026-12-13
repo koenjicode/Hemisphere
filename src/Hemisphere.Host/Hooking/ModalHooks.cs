@@ -392,7 +392,7 @@ internal sealed unsafe class ModalHooks
             for (var i = 0; i < help.Pages.Count; i++)
             {
                 var page = help.Pages[i];
-                textIds[i * 2] = AddText(page.Header ?? help.Name);
+                textIds[i * 2] = AddText(page.Header ?? help.Header);
                 textIds[i * 2 + 1] = AddText(page.Description);
             }
         }

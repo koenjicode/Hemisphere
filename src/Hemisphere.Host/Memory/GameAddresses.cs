@@ -43,6 +43,11 @@ internal sealed class GameAddresses : IGameAddresses
             "40 53 48 83 EC 20 48 8B C1 41 C6 00 01 48 8B 4A 60",
             static (_, match) => match),
 
+        // MainMenu_UpdateDescription at +5EF5B30: picks the text by the controller's focus (+0x8C).
+        new(GameAddress.MainMenuUpdateDescription,
+            "48 89 5C 24 10 48 89 74 24 18 55 57 41 56 48 8D 6C 24 B9 48 81 EC A0 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 37 48 8B F9 33 DB 89 5D CF",
+            static (_, match) => match),
+
         // GameAlloc at +2CDC060: `size ? size : 1`, 16-byte aligned.
         new(GameAddress.GameAlloc,
             "48 85 C9 B8 01 00 00 00 BA 10 00 00 00 48 0F 45 C1",

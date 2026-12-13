@@ -3,10 +3,10 @@ namespace Hemisphere.Plugin.Services;
 /// <summary>Adds entries to the game's main menu.</summary>
 /// <remarks>
 /// The game rebuilds the main menu every time it opens, so an added entry appears the next time the main menu
-/// opens, and changes to an entry's <see cref="IMainMenuEntry.Enabled"/> or <see cref="IMainMenuEntry.ShowNewIcon"/>
-/// show from then on too. Entries are removed when disposed or when the plugin unloads.
+/// opens, and changes to an entry's <see cref="IMainMenuEntry.Enabled"/>, <see cref="IMainMenuEntry.Visible"/>,
+/// <see cref="IMainMenuEntry.ShowNewIcon"/> or <see cref="IMainMenuEntry.SubEntries"/> show from then on too. Entries are removed when disposed or when the plugin unloads.
 /// <para>
-/// Menus are picked by the game's own menu id; <see cref="MainMenuId"/> names the tabs. Hemisphere also logs every
+/// Menus are picked by the game's own menu id; <see cref="MainMenuTabId"/> names the tabs. Hemisphere also logs every
 /// menu id with its items the first time the main menu is built.
 /// </para>
 /// </remarks>
@@ -31,7 +31,7 @@ public interface IMainMenu : IHemisphereService
     /// game calls shortcuts.</summary>
     /// <remarks>The button goes just before Quit, or after <see cref="MainMenuEntryOptions.AfterItemId"/> when that is
     /// one of the <see cref="MainMenuShortcutId"/> buttons in the bar. For now it shows the game's News icon.
-    /// The returned entry's <see cref="IMainMenuEntry.MenuId"/> is <see cref="MainMenuId.Shortcuts"/>.</remarks>
+    /// The returned entry's <see cref="IMainMenuEntry.MenuId"/> is <see cref="MainMenuTabId.Shortcuts"/>.</remarks>
     /// <param name="options">Label and initial state of the button. <see cref="MainMenuEntryOptions.ShowNewIcon"/>
     /// has no effect on the bar.</param>
     IMainMenuEntry AddShortcut(MainMenuEntryOptions options);
@@ -49,7 +49,7 @@ public interface IMainMenuTab : IDisposable
 
 /// <summary>The game's ids of the main menu tabs, for <see cref="IMainMenu.AddEntry(int, MainMenuEntryOptions)"/>.</summary>
 /// <remarks>Ids 4, 5 and 8 are sub menus opened from items of other tabs; the log lists them with their items.</remarks>
-public static class MainMenuId
+public static class MainMenuTabId
 {
     public const int Favorites = 1;
     public const int Story = 2;
@@ -91,12 +91,25 @@ public sealed class MainMenuEntryOptions
     /// raising <see cref="IMainMenuEntry.OnTriggered"/>.</summary>
     public bool Enabled { get; init; } = true;
 
+    /// <summary>When false, the entry is left out of the menu, along with its <see cref="SubEntries"/>.</summary>
+    public bool Visible { get; init; } = true;
+
     /// <summary>Shows the game's "new" icon on the entry.</summary>
     public bool ShowNewIcon { get; init; }
 
     /// <summary>The game item to put the entry after. The entry goes at the end of the menu when this is null or
     /// the item is not in the menu.</summary>
     public int? AfterItemId { get; init; }
+
+    /// <summary>Handler added to <see cref="IMainMenuEntry.OnTriggered"/> when the entry is created.</summary>
+    public Action? OnTriggered { get; init; }
+
+    /// <summary>Handler added to <see cref="IMainMenuEntry.OnHovered"/> when the entry is created.</summary>
+    public Action? OnHovered { get; init; }
+
+    /// <summary>Entries of the sub menu that choosing this entry opens, in order. They can have sub entries of their
+    /// own. Not available on bottom bar buttons. <see cref="IMainMenuEntry.SubEntries"/> changes them later.</summary>
+    public IReadOnlyList<MainMenuEntryOptions> SubEntries { get; init; } = [];
 }
 
 /// <summary>An entry added through <see cref="IMainMenu"/>. Dispose it to remove it.</summary>
@@ -117,22 +130,40 @@ public interface IMainMenuEntry : IDisposable
     /// <summary>See <see cref="MainMenuEntryOptions.Enabled"/>. Takes effect the next time the main menu opens.</summary>
     bool Enabled { get; set; }
 
+    /// <summary>See <see cref="MainMenuEntryOptions.Visible"/>. Takes effect the next time the main menu opens.</summary>
+    bool Visible { get; set; }
+
     /// <summary>See <see cref="MainMenuEntryOptions.ShowNewIcon"/>. Takes effect the next time the main menu opens.</summary>
     bool ShowNewIcon { get; set; }
 
     /// <summary>Raised on the game thread when the player chooses the entry. The menu stays open.</summary>
-    /// <remarks>Not raised while the entry has sub options: choosing it opens them instead. An exception thrown by a
+    /// <remarks>Not raised while the entry has visible sub entries: choosing it opens them instead. An exception thrown by a
     /// handler is logged and does not reach the game.</remarks>
     event Action? OnTriggered;
 
-    /// <summary>Adds a sub option under this entry.</summary>
-    /// <remarks>
-    /// While the entry has at least one sub option, choosing it opens a sub menu, titled with the entry's label,
-    /// that lists them (the game does the same for its own entries with sub menus, and cancel goes back). Sub options
-    /// can have sub options of their own. Disposing this entry also disposes its sub options. Takes effect the next
-    /// time the main menu opens. Not available on bottom bar buttons.
-    /// </remarks>
-    /// <param name="options">Label and initial state of the sub option. <see cref="MainMenuEntryOptions.AfterItemId"/>
-    /// can name another sub option of this entry.</param>
-    IMainMenuEntry AddSubEntry(MainMenuEntryOptions options);
+    /// <summary>Raised on the game thread when the cursor moves onto the entry.</summary>
+    /// <remarks>Raised once each time the cursor arrives, by pad, keyboard or mouse, not while it stays there. Opening
+    /// the menu, a tab or a sub menu with the cursor already on the entry counts as arriving, and so does coming back
+    /// from its sub menu. Unlike <see cref="OnTriggered"/> it is also raised when the entry is disabled or has sub
+    /// entries. An exception thrown by a handler is logged and does not reach the game.</remarks>
+    event Action? OnHovered;
+
+    /// <summary>The entries of this entry's sub menu: those declared in <see cref="MainMenuEntryOptions.SubEntries"/>,
+    /// then those added since.</summary>
+    /// <remarks>While at least one is visible, choosing this entry opens a sub menu, titled with the entry's label,
+    /// that lists them (the game does the same for its own entries with sub menus, and cancel goes back). Disposing
+    /// this entry also disposes its sub entries.</remarks>
+    IMainMenuSubEntries SubEntries { get; }
+}
+
+/// <summary>The sub entries of an <see cref="IMainMenuEntry"/>, in the order they were added. Changes take effect the
+/// next time the main menu opens.</summary>
+/// <remarks>To take one out, dispose it, or set its <see cref="IMainMenuEntry.Visible"/> to false to hide it.
+/// Enumerating goes over the entries as they were when it started.</remarks>
+public interface IMainMenuSubEntries : IReadOnlyList<IMainMenuEntry>
+{
+    /// <summary>Adds a sub entry. Not available on bottom bar buttons.</summary>
+    /// <param name="options">Label and initial state of the sub entry. <see cref="MainMenuEntryOptions.AfterItemId"/>
+    /// can name another sub entry of the same entry.</param>
+    IMainMenuEntry Add(MainMenuEntryOptions options);
 }
