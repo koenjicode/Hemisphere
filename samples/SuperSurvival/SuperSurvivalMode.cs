@@ -1,12 +1,16 @@
 using Hemisphere;
+using Hemisphere.Plugin;
 using Hemisphere.Plugin.Services;
 
 namespace SuperSurvival;
 
 /// <summary>For now: matches in a row against random CPUs on random stages, until the player loses, which ends
 /// the run. The player's health carries over from match to match. Waves come later.</summary>
-public sealed class SuperSurvivalMode(IUnlocks unlocks, IModalGui modal, IPluginLog log) : CustomGameMode
+public sealed class SuperSurvivalMode(IHemispherePluginInterface plugin, IUnlocks unlocks, IModalGui modal, IPluginLog log)
+    : CustomGameMode
 {
+    private const string HelpSeenKey = "help-seen";
+
     // Placeholder text.
     private static readonly HelpModal Help = new("Super Survival Mode",
     [
@@ -23,7 +27,11 @@ public sealed class SuperSurvivalMode(IUnlocks unlocks, IModalGui modal, IPlugin
 
     public override async Task RunAsync(ModeContext ctx)
     {
-        await ctx.ShowHelpOnce(Help);
+        if (!plugin.GetKey(HelpSeenKey, false))
+        {
+            await modal.ShowHelp(Help).WaitAsync(ctx.Ended);
+            plugin.SetKey(HelpSeenKey, true);
+        }
         
         while (await ctx.DifficultySelect() is not null)
         {

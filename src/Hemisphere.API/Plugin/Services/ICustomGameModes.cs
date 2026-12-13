@@ -38,8 +38,7 @@ public interface ICustomGameModes : IHemisphereService
 /// <remarks>The same object can be started again after it ended; fields then keep their values.</remarks>
 public abstract class CustomGameMode
 {
-    /// <summary>The mode's own key, such as <c>super-survival</c>. What Hemisphere saves for the mode is stored under
-    /// it, so keep it the same between versions. Not shown to the player.</summary>
+    /// <summary>The mode's own name in the log, such as <c>super-survival</c>. Not shown to the player.</summary>
     public abstract string Id { get; }
 
     /// <summary>The game mode it is built on, which supplies the battle rules and the after-battle menu.</summary>
@@ -61,13 +60,6 @@ public abstract class ModeContext
 {
     /// <summary>Cancelled when the mode ends.</summary>
     public abstract CancellationToken Ended { get; }
-
-    /// <summary>
-    /// Shows a help modal the first time the player starts this mode, and does nothing after that. Hemisphere
-    /// remembers it per <see cref="CustomGameMode.Id"/>, in <c>modes.json</c> in the plugin's folder, once the player has
-    /// closed the modal.
-    /// </summary>
-    public abstract Task ShowHelpOnce(HelpModal help);
 
     /// <summary>The current difficulty: the last choice on <see cref="DifficultySelect"/>, or what the player changed it to
     /// on the menu after a lost match (<see cref="BattleMenus.Arcade"/>). Such a change also moves the CPU level of the

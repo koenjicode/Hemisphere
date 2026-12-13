@@ -20,7 +20,7 @@ public sealed class SuperSurvivalPlugin : IHemispherePlugin
 
     public void Initialize(IHemispherePluginInterface pluginInterface)
     {
-        var survivalMode = new SuperSurvivalMode(Unlocks, Modal, Log);
+        var survivalMode = new SuperSurvivalMode(pluginInterface, Unlocks, Modal, Log);
         
         _menuEntry = MainMenu.AddEntry(MainMenuId.Offline, new MainMenuEntryOptions
         {

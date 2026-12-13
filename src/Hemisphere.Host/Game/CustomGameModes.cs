@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Text.Json;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
@@ -12,9 +11,7 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
 {
     private readonly GameFlowHooks _hooks;
     private readonly Framework _framework;
-    private readonly IModalGui _modal;
     private readonly IPluginLog _log;
-    private readonly ModeStorage _storage;
     private readonly CancellationTokenSource _disposed = new();
 
     // Replaced as a whole when a handler is added or removed, which can happen on any thread.
@@ -23,13 +20,11 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
     private ModeSession? _session;
 
     [ServiceConstructor]
-    public CustomGameModes(GameFlowHooks hooks, Framework framework, IModalGui modal, IPluginLog log, PluginIdentity identity)
+    public CustomGameModes(GameFlowHooks hooks, Framework framework, IPluginLog log)
     {
         _hooks = hooks;
         _framework = framework;
-        _modal = modal;
         _log = log;
-        _storage = new ModeStorage(Path.Combine(identity.Directory, "modes.json"), log);
     }
 
     public bool IsRunning => _hooks.IsSessionRunning;
@@ -177,18 +172,6 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
 
         public override BattleResult? LastBattle => session.LastBattle;
 
-        public override async Task ShowHelpOnce(HelpModal help)
-        {
-            ArgumentNullException.ThrowIfNull(help);
-            if (owner._storage.IsHelpSeen(session.Id))
-            {
-                return;
-            }
-
-            await owner._modal.ShowHelp(help).WaitAsync(session.Ended);
-            owner._storage.SetHelpSeen(session.Id);
-        }
-
         public override Task<ModeDifficulty?> DifficultySelect() => Request(new ModeStep.Difficulty());
 
         public override Task<CharacterPick?> CharacterSelect(bool showSideSelect = true) =>
@@ -243,64 +226,4 @@ internal sealed class DecidedMatch(int? winnerIndex, bool playerWon, float playe
     public override void MainMenu() => End(MatchEnding.MainMenu);
 
     private void End(MatchEnding ending) => Interlocked.CompareExchange(ref _ending, (int)ending, -1);
-}
-
-/// <summary>What Hemisphere remembers about a plugin's custom modes, by mode ID, in a JSON file.</summary>
-internal sealed class ModeStorage(string path, IPluginLog log)
-{
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-
-    private readonly Lock _gate = new();
-    private Dictionary<string, ModeRecord>? _records;
-
-    public bool IsHelpSeen(string id)
-    {
-        lock (_gate)
-        {
-            return Load().TryGetValue(id, out var record) && record.HelpSeen;
-        }
-    }
-
-    public void SetHelpSeen(string id)
-    {
-        lock (_gate)
-        {
-            Load()[id] = new ModeRecord { HelpSeen = true };
-            try
-            {
-                File.WriteAllText(path, JsonSerializer.Serialize(_records, Json));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                log.Error($"Could not save {path}; the help will show again next time.", ex);
-            }
-        }
-    }
-
-    private Dictionary<string, ModeRecord> Load()
-    {
-        if (_records is not null)
-        {
-            return _records;
-        }
-
-        try
-        {
-            if (File.Exists(path))
-            {
-                _records = JsonSerializer.Deserialize<Dictionary<string, ModeRecord>>(File.ReadAllText(path));
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            log.Error($"Could not read {path}; starting over.", ex);
-        }
-
-        return _records ??= [];
-    }
-
-    private sealed class ModeRecord
-    {
-        public bool HelpSeen { get; set; }
-    }
 }

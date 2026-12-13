@@ -1,3 +1,5 @@
+using Hemisphere.Host.Plugins;
+
 namespace Hemisphere.Host.IoC;
 
 /// <summary>
@@ -24,4 +26,5 @@ internal sealed class ServiceConstructorAttribute : Attribute;
 /// <param name="InternalName">The plugin's folder and assembly name.</param>
 /// <param name="TypeName">The plugin class's name, used to tag its log.</param>
 /// <param name="Directory">The plugin's folder.</param>
-internal sealed record PluginIdentity(string InternalName, string TypeName, string Directory);
+/// <param name="Keys">The folder's saved keys, shared by every plugin class in it.</param>
+internal sealed record PluginIdentity(string InternalName, string TypeName, string Directory, PluginKeyStore Keys);
