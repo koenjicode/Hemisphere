@@ -11,6 +11,9 @@ internal static unsafe class BattleWatcher
     // Rollback goes back fewer frames than this; a new intro or round starts at frame 1.
     private const int RollbackFrames = 30;
 
+    /// <summary>The fighters the events pass. Set once at start-up; no events run before that.</summary>
+    public static BattlePlayers? Fighters { get; set; }
+
     private static readonly bool[] Introduced = new bool[2];
     private static readonly bool[] KnockedOut = new bool[2];
     private static readonly float[] Healths = new float[2];
@@ -26,7 +29,7 @@ internal static unsafe class BattleWatcher
     {
         var battle = BattleModule.Instance();
         var players = PlayerManager.Instance();
-        if (battle == null || players == null)
+        if (battle == null || players == null || Fighters == null)
         {
             return;
         }
@@ -94,7 +97,7 @@ internal static unsafe class BattleWatcher
         if (!Introduced[player])
         {
             Introduced[player] = true;
-            Battle.RaisePlayerIntroStarted(player);
+            Battle.RaisePlayerIntroStarted(Fighters!.Get(player)!);
         }
     }
 
@@ -106,7 +109,7 @@ internal static unsafe class BattleWatcher
             if (!KnockedOut[i] && player != null && player->Health.FixedValue <= 0)
             {
                 KnockedOut[i] = true;
-                Battle.RaiseKo(i);
+                Battle.RaiseKo(Fighters!.Get(i)!);
             }
         }
     }

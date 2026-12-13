@@ -6,8 +6,8 @@ using PolarisStructs.Tekken.Match;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>The fighters behind <see cref="IBattle.Players"/> and <see cref="IBattle.LocalPlayer"/>. Nothing is cached: each
-/// read looks the fighter up in the game again. Game thread only.</summary>
+/// <summary>The fighters behind <see cref="IBattle.Players"/> and <see cref="IBattle.LocalPlayer"/>. Host-wide, so
+/// every plugin and event has the same objects. Nothing is cached: each read looks the fighter up in the game again. Game thread only.</summary>
 internal sealed unsafe class BattlePlayers : IReadOnlyList<BattlePlayer?>
 {
     private readonly BattleState _state;
@@ -32,6 +32,10 @@ internal sealed unsafe class BattlePlayers : IReadOnlyList<BattlePlayer?>
             return Find(index) == null ? null : _entries[index];
         }
     }
+
+    /// <summary>The fighter on a side, for an event that has the player index. Null when the index is neither side. Unlike the
+    /// indexer it does not look whether a battle is running.</summary>
+    public BattlePlayer? Get(int index) => (uint)index < (uint)_entries.Length ? _entries[index] : null;
 
     /// <summary>The fighter the local player controls, or null.</summary>
     public BattlePlayer? Local

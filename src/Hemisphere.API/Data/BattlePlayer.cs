@@ -2,8 +2,8 @@ using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Data;
 
-/// <summary>One of the two fighters in the running battle, from <see cref="IBattle.LocalPlayer"/> or
-/// <see cref="IBattle.Players"/>.</summary>
+/// <summary>One of the two fighters in the running battle, from <see cref="IBattle.LocalPlayer"/>,
+/// <see cref="IBattle.Players"/> or an event. The same fighter is always the same object, so you can compare them.</summary>
 /// <remarks>Every property reads the game's memory when you use it, so the values are always current. The object stands for
 /// a side of the battle and is safe to keep: once the battle is over, <see cref="IsValid"/> is false, the numbers are 0 and
 /// the rest is null, until the next battle puts a fighter on that side. Use it on the game thread.</remarks>
@@ -16,8 +16,8 @@ public abstract class BattlePlayer
     /// <summary>Whether a battle is running with a fighter on this side.</summary>
     public bool IsValid => Address != 0;
 
-    /// <summary>The player index: 0 for the left side (1P), 1 for the right side (2P). The same number as in
-    /// <see cref="IBattle.OnKo"/> and <see cref="IBattle.OnPlayerIntroStarted"/>.</summary>
+    /// <summary>The player index: 0 for the left side (1P), 1 for the right side (2P). The position in
+    /// <see cref="IBattle.Players"/>.</summary>
     public abstract int Index { get; }
 
     /// <summary><see cref="Index"/> as a side.</summary>
@@ -39,4 +39,7 @@ public abstract class BattlePlayer
     /// <summary>Where the fighter is in memory, for what this class doesn't have: cast it to PolarisStructs'
     /// <c>PolarisStructs.Tekken.Battle.Player*</c>. 0 when the battle is over. Don't keep it: read it again each time.</summary>
     public abstract nint Address { get; }
+
+    /// <summary>The side and the fighter's name, such as <c>P1 Jin</c>, for logging.</summary>
+    public override string ToString() => Fighter is { } fighter ? $"{Side} {fighter.Name}" : Side.ToString();
 }

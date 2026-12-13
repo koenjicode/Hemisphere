@@ -10,7 +10,11 @@ public readonly record struct BattleFrameUpdate(bool Flag, float StepTime);
 /// <summary>The running battle: its mode, round, time and fighters, and events around each simulated battle frame and at the steps of a
 /// match.</summary>
 /// <remarks>All events are raised on the game thread. An exception thrown by a handler is logged and does not reach
-/// other plugins or the game. A player index is 0 for the left side (1P) and 1 for the right side (2P).</remarks>
+/// other plugins or the game. An event with one value passes that value; one with more
+/// passes a record. A <see cref="BattlePlayer"/> in them is live: read what you need in the handler, because later it shows the
+/// fighter as it is then.
+/// From <see cref="OnHit"/> on, the events are passed on from the game as they come: whether online rollback can raise one
+/// twice is not checked yet.</remarks>
 public interface IBattle : IHemisphereService
 {
     /// <summary>The mode the battle is in. Null outside battle. A custom game mode counts as the mode it is based on. Use it
@@ -47,14 +51,47 @@ public interface IBattle : IHemisphereService
     /// <summary>Raised after each simulated battle frame, when the frame's results can be read.</summary>
     event Action<BattleFrameUpdate>? PostBattleFrame;
 
-    /// <summary>Raised when a fighter starts its intro, with the player index. Once per fighter and match; not raised when
+    /// <summary>Raised when a fighter starts its intro, with that fighter. Once per fighter and match; not raised when
     /// the game skips the intros, as it does for a rematch.</summary>
-    event Action<int>? OnPlayerIntroStarted;
+    event Action<BattlePlayer>? OnPlayerIntroStarted;
 
     /// <summary>Raised when the fighters can move ("Fight"), with the round number, from 1.</summary>
     event Action<int>? OnRoundStarted;
 
-    /// <summary>Raised when a fighter is knocked out, with the player index of the one who lost. A double K.O. raises it for
+    /// <summary>Raised when a fighter is knocked out, with the one who lost. A double K.O. raises it for
     /// both; running out of time does not raise it.</summary>
-    event Action<int>? OnKo;
+    event Action<BattlePlayer>? OnKo;
+
+    // The events below come straight from the game's own battle events (its EventDispatcherObject), just before the game's
+    // effects and stage react to them.
+
+    /// <summary>Raised when an attack hits.</summary>
+    event Action<HitEvent>? OnHit;
+
+    /// <summary>Raised when an attack is blocked.</summary>
+    event Action<GuardEvent>? OnGuard;
+
+    /// <summary>Raised when a fighter hits a wall.</summary>
+    event Action<WallHitEvent>? OnWallHit;
+
+    /// <summary>Raised when a wall breaks.</summary>
+    event Action<WallBreakEvent>? OnWallBreak;
+
+    /// <summary>Raised when the round runs out of time, with the winner, or null when it is a draw.</summary>
+    event Action<BattlePlayer?>? OnTimeUp;
+
+    /// <summary>Raised when a fighter enters or leaves Rage.</summary>
+    event Action<RageChangedEvent>? OnRageChanged;
+
+    /// <summary>Raised when a fighter starts a Rage Art, with that fighter.</summary>
+    event Action<BattlePlayer>? OnRageArtStarted;
+
+    /// <summary>Raised when a Rage Art is over, with the fighter who did it.</summary>
+    event Action<BattlePlayer>? OnRageArtEnded;
+
+    /// <summary>Raised when a fighter enters Heat.</summary>
+    event Action<HeatStartedEvent>? OnHeatStarted;
+
+    /// <summary>Raised when a fighter's Heat is over.</summary>
+    event Action<HeatEndedEvent>? OnHeatEnded;
 }

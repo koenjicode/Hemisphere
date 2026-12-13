@@ -1,4 +1,5 @@
 using Hemisphere;
+using Hemisphere.Data;
 using Hemisphere.IoC;
 using Hemisphere.Plugin;
 using Hemisphere.Plugin.Services;
@@ -60,11 +61,11 @@ public sealed unsafe class BattleInfoPlugin : IHemispherePlugin
         }
     }
 
-    private void OnPlayerIntroStarted(int player) => Log.Info($"Intro of P{player + 1} started.");
+    private void OnPlayerIntroStarted(BattlePlayer player) => Log.Info($"Intro of {player} started.");
 
     private void OnRoundStarted(int round) => Log.Info($"Round {round} started.");
 
-    private void OnKo(int player) => Log.Info($"P{player + 1} was knocked out.");
+    private void OnKo(BattlePlayer player) => Log.Info($"{player} was knocked out.");
 
     private void OnPostBattleFrame(BattleFrameUpdate update)
     {
