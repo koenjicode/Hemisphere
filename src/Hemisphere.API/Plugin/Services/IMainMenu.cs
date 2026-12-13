@@ -1,13 +1,15 @@
+using System.Runtime.CompilerServices;
+
 namespace Hemisphere.Plugin.Services;
 
 /// <summary>Adds entries to the game's main menu.</summary>
 /// <remarks>
 /// The game rebuilds the main menu every time it opens, so an added entry appears the next time the main menu
-/// opens, and changes to an entry's <see cref="IMainMenuEntry.Enabled"/>, <see cref="IMainMenuEntry.Visible"/>,
-/// <see cref="IMainMenuEntry.ShowNewIcon"/> or <see cref="IMainMenuEntry.SubEntries"/> show from then on too. Entries are removed when disposed or when the plugin unloads.
+/// opens, and changes to an entry's <see cref="IMainMenuItem.Enabled"/>, <see cref="IMainMenuItem.Visible"/>,
+/// <see cref="IMainMenuItem.ShowNewIcon"/>, <see cref="IMainMenuItem.RequiresInternetAccess"/> or <see cref="IMainMenuEntry.SubEntries"/> show from then on too. Entries are removed when disposed or when the plugin unloads.
 /// <para>
 /// Menus are picked by the game's own menu id; <see cref="MainMenuTabId"/> names the tabs. Hemisphere also logs every
-/// menu id with its items the first time the main menu is built.
+/// menu id with its items the first time the main menu is built, and each tab's title when the game shows it.
 /// </para>
 /// </remarks>
 public interface IMainMenu : IHemisphereService
@@ -17,7 +19,7 @@ public interface IMainMenu : IHemisphereService
     /// <param name="options">Label and initial state of the entry.</param>
     IMainMenuEntry AddEntry(int menuId, MainMenuEntryOptions options);
 
-    /// <summary>Adds an entry to a tab this or another plugin created with <see cref="AddTab"/>.</summary>
+    /// <summary>Adds an entry to a tab this or another plugin created with <see cref="AddTab(string)"/>.</summary>
     IMainMenuEntry AddEntry(IMainMenuTab tab, MainMenuEntryOptions options);
 
     /// <summary>Adds a tab of the plugin's own after the game's tabs.</summary>
@@ -27,17 +29,33 @@ public interface IMainMenu : IHemisphereService
     /// <param name="title">Text shown on the tab.</param>
     IMainMenuTab AddTab(string title);
 
+    /// <summary>Adds a tab like <see cref="AddTab(string)"/>, with its other settings.</summary>
+    /// <param name="options">Title and initial state of the tab.</param>
+    [OverloadResolutionPriority(1)] // so that AddTab(new() { ... }) compiles
+    IMainMenuTab AddTab(MainMenuTabOptions options);
+
     /// <summary>Adds a button to the bar along the bottom of the main menu (Option, Community, ... Quit), which the
     /// game calls shortcuts.</summary>
-    /// <remarks>The button goes just before Quit, or after <see cref="MainMenuEntryOptions.AfterItemId"/> when that is
+    /// <remarks>The button goes just before Quit, or after <see cref="MainMenuItemOptions.AfterItemId"/> when that is
     /// one of the <see cref="MainMenuShortcutId"/> buttons in the bar. For now it shows the game's News icon.
-    /// The returned entry's <see cref="IMainMenuEntry.MenuId"/> is <see cref="MainMenuTabId.Shortcuts"/>.</remarks>
-    /// <param name="options">Label and initial state of the button. <see cref="MainMenuEntryOptions.ShowNewIcon"/>
+    /// The returned entry's <see cref="IMainMenuItem.MenuId"/> is <see cref="MainMenuTabId.Shortcuts"/>.</remarks>
+    /// <param name="options">Label and initial state of the button. <see cref="MainMenuItemOptions.ShowNewIcon"/>
     /// has no effect on the bar.</param>
     IMainMenuEntry AddShortcut(MainMenuEntryOptions options);
 }
 
-/// <summary>A main menu tab added with <see cref="IMainMenu.AddTab"/>. Dispose it to remove it.</summary>
+/// <summary>What a new main menu tab looks like.</summary>
+public sealed class MainMenuTabOptions
+{
+    /// <summary>Text shown on the tab.</summary>
+    public required string Title { get; init; }
+
+    /// <summary>When true, every entry in the tab acts as if it had
+    /// <see cref="MainMenuItemOptions.RequiresInternetAccess"/>.</summary>
+    public bool RequiresInternetAccess { get; init; }
+}
+
+/// <summary>A main menu tab added with <see cref="IMainMenu.AddTab(MainMenuTabOptions)"/>. Dispose it to remove it.</summary>
 public interface IMainMenuTab : IDisposable
 {
     /// <summary>Menu id Hemisphere gave the tab; usable with <see cref="IMainMenu.AddEntry(int, MainMenuEntryOptions)"/>.</summary>
@@ -45,6 +63,9 @@ public interface IMainMenuTab : IDisposable
 
     /// <summary>Text shown on the tab. Takes effect the next time the game draws it.</summary>
     string Title { get; set; }
+
+    /// <summary>See <see cref="MainMenuTabOptions.RequiresInternetAccess"/>. Takes effect the next time the main menu opens.</summary>
+    bool RequiresInternetAccess { get; set; }
 }
 
 /// <summary>The game's ids of the main menu tabs, for <see cref="IMainMenu.AddEntry(int, MainMenuEntryOptions)"/>.</summary>
@@ -54,8 +75,8 @@ public static class MainMenuTabId
     public const int Favorites = 1;
     public const int Story = 2;
     public const int Offline = 3;
-    public const int Online = 6;
-    public const int Customization = 7;
+    public const int Customization = 6;
+    public const int Online = 7;
     public const int Replay = 9;
 
     /// <summary>Not a game menu id: stands for the bar along the bottom of the main menu.
@@ -64,7 +85,7 @@ public static class MainMenuTabId
 }
 
 /// <summary>The game's item ids of the buttons in the main menu's bottom bar, for
-/// <see cref="MainMenuEntryOptions.AfterItemId"/> with <see cref="IMainMenu.AddShortcut"/>.</summary>
+/// <see cref="MainMenuItemOptions.AfterItemId"/> with <see cref="IMainMenu.AddShortcut"/>.</summary>
 /// <remarks>Normally shown in the order Option, Community, Accessibility, PlayData, News, Store, Quit. In some game
 /// states the bar only has Option and Accessibility.</remarks>
 public static class MainMenuShortcutId
@@ -78,20 +99,30 @@ public static class MainMenuShortcutId
     public const int Quit = 0x26;
 }
 
-/// <summary>What a new main menu entry looks like.</summary>
-public sealed class MainMenuEntryOptions
+/// <summary>What <see cref="MainMenuEntryOptions"/> and <see cref="MainMenuSubEntryOptions"/> have in common.</summary>
+public abstract class MainMenuItemOptions
 {
+    private protected MainMenuItemOptions()
+    {
+    }
+
     /// <summary>Text shown on the entry.</summary>
     public required string Label { get; init; }
 
     /// <summary>Text shown while the entry is selected, if the menu shows one. Empty when not set.</summary>
     public string? Description { get; init; }
 
-    /// <summary>When false, choosing the entry shows the game's "not available" message instead of
-    /// raising <see cref="IMainMenuEntry.OnTriggered"/>.</summary>
+    /// <summary>When false, the entry is greyed out, and choosing it shows the game's "not available" message instead of
+    /// raising <see cref="IMainMenuItem.OnTriggered"/> or opening its sub menu.</summary>
     public bool Enabled { get; init; } = true;
 
-    /// <summary>When false, the entry is left out of the menu, along with its <see cref="SubEntries"/>.</summary>
+    /// <summary>When true, the entry is only available while the game is connected to its online service. Without a
+    /// connection it looks and acts as if <see cref="Enabled"/> were false, and so do its sub entries.</summary>
+    /// <remarks>It becomes available when the game connects. If the connection is lost while the main menu is open, the
+    /// entry may not turn grey until the menu opens again, but <see cref="IMainMenuItem.OnTriggered"/> is not raised.</remarks>
+    public bool RequiresInternetAccess { get; init; }
+
+    /// <summary>When false, the entry is left out of the menu, along with its sub entries.</summary>
     public bool Visible { get; init; } = true;
 
     /// <summary>Shows the game's "new" icon on the entry.</summary>
@@ -101,19 +132,29 @@ public sealed class MainMenuEntryOptions
     /// the item is not in the menu.</summary>
     public int? AfterItemId { get; init; }
 
-    /// <summary>Handler added to <see cref="IMainMenuEntry.OnTriggered"/> when the entry is created.</summary>
+    /// <summary>Handler added to <see cref="IMainMenuItem.OnTriggered"/> when the entry is created.</summary>
     public Action? OnTriggered { get; init; }
 
-    /// <summary>Handler added to <see cref="IMainMenuEntry.OnHovered"/> when the entry is created.</summary>
+    /// <summary>Handler added to <see cref="IMainMenuItem.OnHovered"/> when the entry is created.</summary>
     public Action? OnHovered { get; init; }
-
-    /// <summary>Entries of the sub menu that choosing this entry opens, in order. They can have sub entries of their
-    /// own. Not available on bottom bar buttons. <see cref="IMainMenuEntry.SubEntries"/> changes them later.</summary>
-    public IReadOnlyList<MainMenuEntryOptions> SubEntries { get; init; } = [];
 }
 
-/// <summary>An entry added through <see cref="IMainMenu"/>. Dispose it to remove it.</summary>
-public interface IMainMenuEntry : IDisposable
+/// <summary>What a new main menu entry looks like.</summary>
+public sealed class MainMenuEntryOptions : MainMenuItemOptions
+{
+    /// <summary>Entries of the sub menu that choosing this entry opens, in order. Not available on bottom bar buttons,
+    /// or on entries added to a sub menu: the game has no sub menus inside sub menus.
+    /// <see cref="IMainMenuEntry.SubEntries"/> changes them later.</summary>
+    public IReadOnlyList<MainMenuSubEntryOptions> SubEntries { get; init; } = [];
+}
+
+/// <summary>What a new entry of a sub menu looks like. It can't have sub entries of its own, because the game has no
+/// sub menus inside sub menus.</summary>
+public sealed class MainMenuSubEntryOptions : MainMenuItemOptions;
+
+/// <summary>An entry of the main menu or of a sub menu: an <see cref="IMainMenuEntry"/>, or one of its
+/// <see cref="IMainMenuEntry.SubEntries"/>. Dispose it to remove it.</summary>
+public interface IMainMenuItem : IDisposable
 {
     /// <summary>Item id Hemisphere gave the entry in the game's menu.</summary>
     int ItemId { get; }
@@ -127,13 +168,16 @@ public interface IMainMenuEntry : IDisposable
     /// <summary>Text shown while the entry is selected. Takes effect the next time the game draws it.</summary>
     string? Description { get; set; }
 
-    /// <summary>See <see cref="MainMenuEntryOptions.Enabled"/>. Takes effect the next time the main menu opens.</summary>
+    /// <summary>See <see cref="MainMenuItemOptions.Enabled"/>. Takes effect the next time the main menu opens.</summary>
     bool Enabled { get; set; }
 
-    /// <summary>See <see cref="MainMenuEntryOptions.Visible"/>. Takes effect the next time the main menu opens.</summary>
+    /// <summary>See <see cref="MainMenuItemOptions.RequiresInternetAccess"/>. Takes effect the next time the main menu opens.</summary>
+    bool RequiresInternetAccess { get; set; }
+
+    /// <summary>See <see cref="MainMenuItemOptions.Visible"/>. Takes effect the next time the main menu opens.</summary>
     bool Visible { get; set; }
 
-    /// <summary>See <see cref="MainMenuEntryOptions.ShowNewIcon"/>. Takes effect the next time the main menu opens.</summary>
+    /// <summary>See <see cref="MainMenuItemOptions.ShowNewIcon"/>. Takes effect the next time the main menu opens.</summary>
     bool ShowNewIcon { get; set; }
 
     /// <summary>Raised on the game thread when the player chooses the entry. The menu stays open.</summary>
@@ -147,7 +191,11 @@ public interface IMainMenuEntry : IDisposable
     /// from its sub menu. Unlike <see cref="OnTriggered"/> it is also raised when the entry is disabled or has sub
     /// entries. An exception thrown by a handler is logged and does not reach the game.</remarks>
     event Action? OnHovered;
+}
 
+/// <summary>An entry added through <see cref="IMainMenu"/>. Dispose it to remove it.</summary>
+public interface IMainMenuEntry : IMainMenuItem
+{
     /// <summary>The entries of this entry's sub menu: those declared in <see cref="MainMenuEntryOptions.SubEntries"/>,
     /// then those added since.</summary>
     /// <remarks>While at least one is visible, choosing this entry opens a sub menu, titled with the entry's label,
@@ -158,12 +206,12 @@ public interface IMainMenuEntry : IDisposable
 
 /// <summary>The sub entries of an <see cref="IMainMenuEntry"/>, in the order they were added. Changes take effect the
 /// next time the main menu opens.</summary>
-/// <remarks>To take one out, dispose it, or set its <see cref="IMainMenuEntry.Visible"/> to false to hide it.
+/// <remarks>To take one out, dispose it, or set its <see cref="IMainMenuItem.Visible"/> to false to hide it.
 /// Enumerating goes over the entries as they were when it started.</remarks>
-public interface IMainMenuSubEntries : IReadOnlyList<IMainMenuEntry>
+public interface IMainMenuSubEntries : IReadOnlyList<IMainMenuItem>
 {
-    /// <summary>Adds a sub entry. Not available on bottom bar buttons.</summary>
-    /// <param name="options">Label and initial state of the sub entry. <see cref="MainMenuEntryOptions.AfterItemId"/>
+    /// <summary>Adds a sub entry. Not available on bottom bar buttons, or on entries added to a sub menu.</summary>
+    /// <param name="options">Label and initial state of the sub entry. <see cref="MainMenuItemOptions.AfterItemId"/>
     /// can name another sub entry of the same entry.</param>
-    IMainMenuEntry Add(MainMenuEntryOptions options);
+    IMainMenuItem Add(MainMenuSubEntryOptions options);
 }

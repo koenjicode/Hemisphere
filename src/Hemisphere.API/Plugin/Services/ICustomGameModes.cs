@@ -9,7 +9,7 @@ public interface ICustomGameModes : IHemisphereService
     bool IsRunning { get; }
 
     /// <summary>
-    /// Starts <paramref name="mode"/>, usually from a main menu entry's <see cref="IMainMenuEntry.OnTriggered"/>. The
+    /// Starts <paramref name="mode"/>, usually from a main menu entry's <see cref="IMainMenuItem.OnTriggered"/>. The
     /// main menu stays open until the mode asks for its first screen.
     /// </summary>
     /// <remarks>

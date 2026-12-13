@@ -1,0 +1,42 @@
+using Hemisphere.Plugin.Services;
+
+namespace Hemisphere.Data;
+
+/// <summary>One of the two fighters in the running battle, from <see cref="IBattle.LocalPlayer"/> or
+/// <see cref="IBattle.Players"/>.</summary>
+/// <remarks>Every property reads the game's memory when you use it, so the values are always current. The object stands for
+/// a side of the battle and is safe to keep: once the battle is over, <see cref="IsValid"/> is false, the numbers are 0 and
+/// the rest is null, until the next battle puts a fighter on that side. Use it on the game thread.</remarks>
+public abstract class BattlePlayer
+{
+    internal BattlePlayer()
+    {
+    }
+
+    /// <summary>Whether a battle is running with a fighter on this side.</summary>
+    public bool IsValid => Address != 0;
+
+    /// <summary>The player index: 0 for the left side (1P), 1 for the right side (2P). The same number as in
+    /// <see cref="IBattle.OnKo"/> and <see cref="IBattle.OnPlayerIntroStarted"/>.</summary>
+    public abstract int Index { get; }
+
+    /// <summary><see cref="Index"/> as a side.</summary>
+    public PlayerSide Side => Index == 0 ? PlayerSide.P1 : PlayerSide.P2;
+
+    /// <summary>The fighter, as in <see cref="IGameData.Fighters"/>. Null when the battle is over, or when the fighter is not in
+    /// that list.</summary>
+    public abstract Fighter? Fighter { get; }
+
+    /// <summary>The health left, from 0 to <see cref="MaxHealth"/>.</summary>
+    public abstract float Health { get; }
+
+    /// <summary>The health of a full bar, with the bonus some fighters have.</summary>
+    public abstract float MaxHealth { get; }
+
+    /// <summary>The fighter on the other side, or null when there is none.</summary>
+    public abstract BattlePlayer? Opponent { get; }
+
+    /// <summary>Where the fighter is in memory, for what this class doesn't have: cast it to PolarisStructs'
+    /// <c>PolarisStructs.Tekken.Battle.Player*</c>. 0 when the battle is over. Don't keep it: read it again each time.</summary>
+    public abstract nint Address { get; }
+}

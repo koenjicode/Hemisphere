@@ -48,6 +48,16 @@ internal sealed class GameAddresses : IGameAddresses
             "48 89 5C 24 10 48 89 74 24 18 55 57 41 56 48 8D 6C 24 B9 48 81 EC A0 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 37 48 8B F9 33 DB 89 5D CF",
             static (_, match) => match),
 
+        // MainMenu_ApplyOnlineLock at +5EF64E0: called at menu init after BuildMenuTree, and by the unlock at +5EF41D0.
+        new(GameAddress.MainMenuApplyOnlineLock,
+            "48 89 74 24 10 57 48 83 EC 20 48 8B F9 33 F6 48 8B 0D ?? ?? ?? ?? 48 85 C9 0F 84",
+            static (_, match) => match),
+
+        // g_onlineStatus at +9BDDA98, through MainMenu_ApplyOnlineLock's `(*g_onlineStatus & 0x154F) == 0x154F`.
+        new(GameAddress.OnlineStatus,
+            "48 8B 05 ?? ?? ?? ?? 8B 08 81 E1 4F 15 00 00 81 F9 4F 15 00 00 0F 84 ?? ?? ?? ?? 41 B1 01 BA 07 00 00 00",
+            static (s, match) => s.ResolveRelative(match, 3, 7)),
+
         // GameAlloc at +2CDC060: `size ? size : 1`, 16-byte aligned.
         new(GameAddress.GameAlloc,
             "48 85 C9 B8 01 00 00 00 BA 10 00 00 00 48 0F 45 C1",

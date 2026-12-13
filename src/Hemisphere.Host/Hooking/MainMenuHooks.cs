@@ -14,15 +14,18 @@ namespace Hemisphere.Host.Hooking;
 /// as a real item: a node in the controller's item map plus its id in the target menu's item list. The game then
 /// draws it, moves the cursor over it and decides it like any of its own items.</item>
 /// <item>When an item is decided, the game runs its action. For Hemisphere's items that raises the entry's
-/// <see cref="IMainMenuEntry.OnTriggered"/> and reports success without a mode change, so the menu stays put.</item>
+/// <see cref="IMainMenuItem.OnTriggered"/> and reports success without a mode change, so the menu stays put.</item>
 /// <item>After every cursor move the game updates the description line. That call tells which item the cursor is on;
-/// when it arrives on one of Hemisphere's, the next engine tick raises <see cref="IMainMenuEntry.OnHovered"/>.</item>
-/// <item>Plugin tabs (<see cref="IMainMenu.AddTab"/>) are added the same way, as a menu node plus their id at the
+/// when it arrives on one of Hemisphere's, the next engine tick raises <see cref="IMainMenuItem.OnHovered"/>.</item>
+/// <item>Plugin tabs (<see cref="IMainMenu.AddTab(string)"/>) are added the same way, as a menu node plus their id at the
 /// end of the controller's tab list, in creation order and only while an entry is in them: the game expects every
 /// tab to have items.</item>
 /// <item>Bottom bar buttons (<see cref="IMainMenu.AddShortcut"/>, the game's "shortcuts") are items too: their id goes
 /// into the controller's shortcut list instead of a menu's item list, before Quit unless placed after another
 /// button. The game sends unknown shortcut ids to the widget with the News icon.</item>
+/// <item>After the menu is built, and again once the game has connected, the game sets which items are available with
+/// and without a connection. In the Online tab it does that for every item in the list, so each time it has, the
+/// entries get their own state back.</item>
 /// <item>Items and tabs only carry text ids (<c>HEMI_MENU_&lt;id&gt;</c>, <c>HEMI_MENU_&lt;id&gt;_DESC</c>,
 /// <c>HEMI_TAB_&lt;id&gt;</c>); when the game looks one up, the result is replaced with the entry's label or
 /// description, or the tab's title.</item>
@@ -83,6 +86,12 @@ internal sealed unsafe class MainMenuHooks
     private const int MenuFlag = 0x28;        // bool, unknown; sub menus copy the game's own sub menu's value
     private const int GameSubMenuId = 4;      // a game sub menu (opened from an Offline tab item), used as template
 
+    // Status bits the game requires before it treats the player as online.
+    private const uint OnlineStatusBits = 0x154F;
+
+    // FText's data object (ITextData): vtable slot of `const FString& GetDisplayString()`.
+    private const int TextDataGetDisplayString = 2;
+
     // ItemDef (map value, 0x68 bytes).
     private const int ItemNextMode = 0x00;     // int: mode to switch to after the action (0 = none)
     private const int ItemNextParam = 0x04;    // int: sub choice for the mode (versus: 1 PvP, 2 PvCPU, 3 CPUvCPU)
@@ -94,7 +103,7 @@ internal sealed unsafe class MainMenuHooks
     private const int ItemNewIcon = 0x1F;      // bool
     private const int ItemAssistSetting = 0x1D; // bool: shows the Assist Setting prompt before leaving (until it was seen)
     private const int ItemExtraHelp = 0x1E;    // bool: shows a first-time help before leaving (one item uses it)
-    private const int ItemLocked = 0x21;       // bool
+    private const int ItemLocked = 0x21;       // bool: drawn greyed out; the cursor still reaches it and ItemEnabled decides what choosing does
     private const int ItemChildMenu = 0x24;    // int: 0 = leaf
     private const int ItemActionImpl = 0x60;   // std::function implementation pointer (null = no action)
 
@@ -107,6 +116,9 @@ internal sealed unsafe class MainMenuHooks
 
     [Function(CallingConventions.Microsoft)]
     public delegate void UpdateDescriptionFn(nint controller);
+
+    [Function(CallingConventions.Microsoft)]
+    public delegate void ApplyOnlineLockFn(nint controller);
 
     [Function(CallingConventions.Microsoft)]
     public delegate byte TextLookupFn(nint manager, ulong hash, nint textId, nint text);
@@ -131,12 +143,22 @@ internal sealed unsafe class MainMenuHooks
     private nint _controller;
     private bool _menusLogged;
 
+    // The entries' items in the live controller's item map, with what their state was when the menu was built.
+    private BuiltItem[] _builtItems = [];
+    private bool _builtOnline;
+
+    private uint** _onlineStatus;
+
+    // Title text id -> menu id of the game's tabs whose title was not logged yet; null when there are none.
+    private Dictionary<string, int>? _untitledTabs;
+
     private int _hoveredItem;  // item id under the cursor, 0 when it is on none
     private int _pendingHover; // plugin item id the cursor just moved onto, until the next engine tick raises it
 
     private Hook<BuildMenuTreeFn>? _buildMenuTree;
     private Hook<RunItemActionFn>? _runItemAction;
     private Hook<UpdateDescriptionFn>? _updateDescription;
+    private Hook<ApplyOnlineLockFn>? _applyOnlineLock;
     private Hook<TextLookupFn>? _textLookup;
     private delegate* unmanaged<nuint, nint> _alloc;
     private delegate* unmanaged<nint, nint, nint, nint> _insertNode;
@@ -188,7 +210,26 @@ internal sealed unsafe class MainMenuHooks
         }
         else
         {
-            Logger.Warning("No main menu cursor hook: IMainMenuEntry.OnHovered will not be raised.");
+            Logger.Warning("No main menu cursor hook: IMainMenuItem.OnHovered will not be raised.");
+        }
+
+        if (addresses.TryGet(GameAddress.OnlineStatus, out var onlineStatus))
+        {
+            _onlineStatus = (uint**)onlineStatus;
+        }
+        else
+        {
+            Logger.Warning("No online status: main menu entries that require internet access will stay disabled.");
+        }
+
+        if (addresses.TryGet(GameAddress.MainMenuApplyOnlineLock, out var applyOnlineLock))
+        {
+            _applyOnlineLock = new Hook<ApplyOnlineLockFn>(applyOnlineLock, OnApplyOnlineLock);
+            _applyOnlineLock.Enable();
+        }
+        else
+        {
+            Logger.Warning("No main menu online lock hook: the game decides which entries in the Online tab are enabled.");
         }
 
         Logger.Info("Main menu hooks installed.");
@@ -266,6 +307,15 @@ internal sealed unsafe class MainMenuHooks
         }
     }
 
+    /// <summary>True for the menu ids of sub menus, the game's own and plugin entries'.</summary>
+    public bool IsSubMenu(int menuId)
+    {
+        lock (_gate)
+        {
+            return menuId is 4 or 5 or 8 || _subMenuParents.ContainsKey(menuId);
+        }
+    }
+
     public void Add(MainMenuTab tab)
     {
         lock (_gate)
@@ -308,6 +358,7 @@ internal sealed unsafe class MainMenuHooks
 
     private void OnBuildMenuTree(nint controller)
     {
+        _builtItems = []; // they belong to the menu that is being replaced
         _buildMenuTree!.Original(controller);
         Volatile.Write(ref _controller, controller);
         _hoveredItem = 0; // a new menu: the item the cursor starts on counts as hovered again
@@ -334,6 +385,73 @@ internal sealed unsafe class MainMenuHooks
         {
             _hoveredItem = itemId;
             Volatile.Write(ref _pendingHover, itemId >= FirstItemId ? itemId : 0);
+        }
+
+        // The game does not look again when the connection is lost while the menu is open.
+        if (IsOnline() != _builtOnline)
+        {
+            ApplyStates(controller);
+        }
+    }
+
+    /// <summary>Runs inside the menu's fiber too, so it only writes fields.</summary>
+    private void OnApplyOnlineLock(nint controller)
+    {
+        _applyOnlineLock!.Original(controller);
+        ApplyStates(controller);
+    }
+
+    /// <summary>Puts the entries' own state on their items: enabled, unless turned off or in need of a connection that
+    /// is not there.</summary>
+    private void ApplyStates(nint controller)
+    {
+        if (controller != _controller)
+        {
+            return;
+        }
+
+        var online = IsOnline();
+        _builtOnline = online;
+        foreach (var built in _builtItems)
+        {
+            WriteState(built.Item, built.Enabled && (online || !built.NeedsInternet));
+        }
+    }
+
+    /// <summary>As the game does for its own items that can't be used without a connection, such as News: enabled off
+    /// and locked on.</summary>
+    private static void WriteState(nint item, bool available)
+    {
+        *(byte*)(item + ItemEnabled) = available ? (byte)1 : (byte)0;
+        *(byte*)(item + ItemLocked) = available ? (byte)0 : (byte)1;
+    }
+
+    /// <summary>The check the main menu itself makes. False when the status could not be found.</summary>
+    private bool IsOnline()
+    {
+        var status = _onlineStatus == null ? null : *_onlineStatus;
+        return status != null && (*status & OnlineStatusBits) == OnlineStatusBits;
+    }
+
+    /// <summary>True when the entry, the plugin tab it is in, or an entry it is under requires internet access.</summary>
+    private bool NeedsInternet(MainMenuEntry entry)
+    {
+        lock (_gate)
+        {
+            for (MainMenuEntry? current = entry; current is not null;)
+            {
+                if (current.RequiresInternetAccess
+                    || (_tabs.TryGetValue(current.MenuId, out var tab) && tab.RequiresInternetAccess))
+                {
+                    return true;
+                }
+
+                current = _subMenuParents.TryGetValue(current.MenuId, out var parentId)
+                    ? _entries.GetValueOrDefault(parentId)
+                    : null;
+            }
+
+            return false;
         }
     }
 
@@ -433,7 +551,19 @@ internal sealed unsafe class MainMenuHooks
 
         // Same result as an item without an action: success, and with no next mode the menu stays where it is.
         *(byte*)running = 0;
-        Find(itemId)?.RaiseTriggered();
+        if (Find(itemId) is { } entry)
+        {
+            if (IsOnline() || !NeedsInternet(entry))
+            {
+                entry.RaiseTriggered();
+            }
+            else
+            {
+                WriteState(item, false); // the connection was lost after the menu opened
+                entry.Log.Info($"Main menu entry '{entry.Label}' requires internet access, and the game is not connected.");
+            }
+        }
+
         return 1;
     }
 
@@ -450,7 +580,16 @@ internal sealed unsafe class MainMenuHooks
                 || TryParseTabTextId(*(FString*)textId, out tabId)
                 || TryResolveSourceText(*(FString*)textId, out source, out sourceId));
 
+        var titledTab = !ours && Volatile.Read(ref _untitledTabs) is not null && textId != 0
+            ? TakeUntitledTab(*(FString*)textId)
+            : 0;
+
         var result = _textLookup!.Original(manager, hash, textId, text);
+        if (titledTab != 0)
+        {
+            Logger.Info($"Main menu tab {titledTab} is titled '{ReadText(text)}'.");
+        }
+
         if (!ours)
         {
             return result;
@@ -487,6 +626,45 @@ internal sealed unsafe class MainMenuHooks
             Logger.Error("Setting a main menu entry's text failed.", ex);
             return result;
         }
+    }
+
+    /// <summary>Menu id of the game's tab with this title text id, the first time it is looked up; else 0.</summary>
+    private int TakeUntitledTab(FString textId)
+    {
+        if (textId.Data == null || textId.Num <= 1)
+        {
+            return 0;
+        }
+
+        var value = new ReadOnlySpan<char>(textId.Data, textId.Num - 1);
+        lock (_gate)
+        {
+            if (_untitledTabs is null
+                || !_untitledTabs.GetAlternateLookup<ReadOnlySpan<char>>().Remove(value, out _, out var menuId))
+            {
+                return 0;
+            }
+
+            if (_untitledTabs.Count == 0)
+            {
+                Volatile.Write(ref _untitledTabs, null);
+            }
+
+            return menuId;
+        }
+    }
+
+    /// <summary>The text an FText shows.</summary>
+    private static string ReadText(nint text)
+    {
+        var data = text == 0 ? 0 : ((FText*)text)->Data;
+        if (data == 0)
+        {
+            return "";
+        }
+
+        var value = ((delegate* unmanaged<nint, FString*>)(*(nint**)data)[TextDataGetDisplayString])(data);
+        return value == null || value->Data == null || value->Num <= 1 ? "" : new string(value->Data, 0, value->Num - 1);
     }
 
     private static bool TryParseTextId(FString textId, out int itemId, out bool isDescription)
@@ -590,6 +768,7 @@ internal sealed unsafe class MainMenuHooks
         if (logMenus)
         {
             LogMenus(menus, items);
+            ExpectTabTitles(controller + TabIdsOffset, menus);
             LogShortcuts(controller + ShortcutIdsOffset, items);
         }
 
@@ -650,9 +829,17 @@ internal sealed unsafe class MainMenuHooks
             InsertItem(items, entry, childMenu);
             InsertItemId(menu + MenuItemIds, entry.ItemId, entry.AfterItemId);
         }
+
+        _builtItems =
+        [
+            .. entries.Select(e => new BuiltItem(FindValue(items, e.ItemId), e.Enabled, NeedsInternet(e)))
+                .Where(static b => b.Item != 0),
+        ];
+        ApplyStates(controller);
     }
 
-    /// <summary>Adds an ItemDef node to the item map, laid out like the game's own (empty action, no next mode).</summary>
+    /// <summary>Adds an ItemDef node to the item map, laid out like the game's own (empty action, no next mode).
+    /// <see cref="ApplyStates"/> sets whether it is enabled.</summary>
     private void InsertItem(nint map, MainMenuEntry entry, int childMenu)
     {
         var node = NewNode(map, ItemNodeSize, entry.ItemId);
@@ -662,11 +849,9 @@ internal sealed unsafe class MainMenuHooks
         *(int*)(item + ItemNextMode) = 0;
         *(nint*)(item + ItemLabelTextId) = textIds.Label;
         *(nint*)(item + ItemDescTextId) = textIds.Description;
-        *(byte*)(item + ItemEnabled) = entry.Enabled ? (byte)1 : (byte)0;
         *(byte*)(item + ItemSelectableA) = 1;
         *(byte*)(item + ItemSelectableB) = 1;
         *(byte*)(item + ItemNewIcon) = entry.ShowNewIcon ? (byte)1 : (byte)0;
-        *(byte*)(item + ItemLocked) = 0;
         *(int*)(item + ItemChildMenu) = childMenu; // non-zero: deciding the item opens that menu
         *(nint*)(item + ItemActionImpl) = 0;
 
@@ -828,6 +1013,26 @@ internal sealed unsafe class MainMenuHooks
         });
     }
 
+    /// <summary>Has the text lookup hook log the title of each tab, in the player's language, when the game first looks
+    /// it up to draw it.</summary>
+    private void ExpectTabTitles(nint tabIds, nint menus)
+    {
+        var titles = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var p = *(int**)tabIds; p < *(int**)(tabIds + 8); p++)
+        {
+            var menu = FindValue(menus, *p);
+            if (menu != 0 && Marshal.PtrToStringAnsi(*(nint*)(menu + MenuTitleTextId)) is { Length: > 0 } title)
+            {
+                titles[title] = *p;
+            }
+        }
+
+        lock (_gate)
+        {
+            Volatile.Write(ref _untitledTabs, titles.Count == 0 ? null : titles);
+        }
+    }
+
     /// <summary>Logs the bottom bar's item ids once, next to the menus.</summary>
     private static void LogShortcuts(nint vector, nint items)
     {
@@ -854,6 +1059,9 @@ internal sealed unsafe class MainMenuHooks
         visit(node);
         Walk(*(nint*)(node + NodeRight), visit);
     }
+
+    /// <summary>An entry's item in the game's menu, and the entry's state when the menu was built.</summary>
+    private readonly record struct BuiltItem(nint Item, bool Enabled, bool NeedsInternet);
 
     /// <summary>UE's FText: a thread-safe shared reference to its text data, plus flags.</summary>
     [StructLayout(LayoutKind.Sequential)]

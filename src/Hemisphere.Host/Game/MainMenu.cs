@@ -23,28 +23,12 @@ internal sealed class MainMenu : IMainMenu, IDisposable
         this.log = log;
     }
 
-    public IMainMenuEntry AddEntry(int menuId, MainMenuEntryOptions options) => AddEntry(menuId, options, null);
-
-    private MainMenuEntry AddEntry(int menuId, MainMenuEntryOptions options, MainMenuEntry? parent)
+    public IMainMenuEntry AddEntry(int menuId, MainMenuEntryOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.Label);
         ArgumentNullException.ThrowIfNull(options.SubEntries);
 
-        if (!hooks.IsInstalled)
-        {
-            log.Warning($"Main menu hooks are not available on this game version; entry '{options.Label}' will not appear.");
-        }
-
-        MainMenuEntry entry;
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            entry = new MainMenuEntry(this, parent, hooks.AllocateItemId(), menuId, options, log);
-            _entries.Add(entry);
-            hooks.Add(entry);
-        }
-
+        var entry = AddItem(menuId, options, null);
         try
         {
             foreach (var subEntry in options.SubEntries)
@@ -61,6 +45,26 @@ internal sealed class MainMenu : IMainMenu, IDisposable
         return entry;
     }
 
+    private MainMenuEntry AddItem(int menuId, MainMenuItemOptions options, MainMenuEntry? parent)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(options.Label);
+
+        if (!hooks.IsInstalled)
+        {
+            log.Warning($"Main menu hooks are not available on this game version; entry '{options.Label}' will not appear.");
+        }
+
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var entry = new MainMenuEntry(this, parent, hooks.AllocateItemId(), menuId, options, log);
+            _entries.Add(entry);
+            hooks.Add(entry);
+            return entry;
+        }
+    }
+
     public IMainMenuEntry AddEntry(IMainMenuTab tab, MainMenuEntryOptions options)
     {
         ArgumentNullException.ThrowIfNull(tab);
@@ -70,11 +74,17 @@ internal sealed class MainMenu : IMainMenu, IDisposable
     public IMainMenuEntry AddShortcut(MainMenuEntryOptions options) => AddEntry(MainMenuTabId.Shortcuts, options);
 
     /// <summary>Adds a sub entry under <paramref name="parent"/>, giving the parent a sub menu on first use.</summary>
-    internal MainMenuEntry AddSubEntry(MainMenuEntry parent, MainMenuEntryOptions options)
+    internal MainMenuEntry AddSubEntry(MainMenuEntry parent, MainMenuSubEntryOptions options)
     {
         if (parent.MenuId == MainMenuTabId.Shortcuts)
         {
             throw new InvalidOperationException("Bottom bar buttons cannot have sub entries.");
+        }
+
+        // The option types already rule this out, except for an entry added straight to a sub menu by its id.
+        if (hooks.IsSubMenu(parent.MenuId))
+        {
+            throw new InvalidOperationException("Entries of a sub menu cannot have sub entries: the game has no sub menus inside sub menus.");
         }
 
         int subMenuId;
@@ -89,17 +99,20 @@ internal sealed class MainMenu : IMainMenu, IDisposable
             subMenuId = parent.SubMenuId;
         }
 
-        return AddEntry(subMenuId, options, parent);
+        return AddItem(subMenuId, options, parent);
     }
 
-    public IMainMenuTab AddTab(string title)
+    public IMainMenuTab AddTab(string title) => AddTab(new MainMenuTabOptions { Title = title });
+
+    public IMainMenuTab AddTab(MainMenuTabOptions options)
     {
-        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(options.Title);
 
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var tab = new MainMenuTab(this, hooks.AllocateTabId(), title);
+            var tab = new MainMenuTab(this, hooks.AllocateTabId(), options);
             _tabs.Add(tab);
             hooks.Add(tab);
             return tab;
@@ -151,7 +164,7 @@ internal sealed class MainMenu : IMainMenu, IDisposable
 
 /// <summary>A tab added through <see cref="MainMenu"/>. <see cref="MainMenuHooks"/> adds it to the main menu while
 /// an entry is in it.</summary>
-internal sealed class MainMenuTab(MainMenu owner, int menuId, string title) : IMainMenuTab
+internal sealed class MainMenuTab(MainMenu owner, int menuId, MainMenuTabOptions options) : IMainMenuTab
 {
     private int _disposed;
 
@@ -161,7 +174,9 @@ internal sealed class MainMenuTab(MainMenu owner, int menuId, string title) : IM
     {
         get;
         set => field = value ?? throw new ArgumentNullException(nameof(value));
-    } = title;
+    } = options.Title;
+
+    public bool RequiresInternetAccess { get; set; } = options.RequiresInternetAccess;
 
     public void Dispose()
     {
@@ -172,7 +187,7 @@ internal sealed class MainMenuTab(MainMenu owner, int menuId, string title) : IM
     }
 }
 
-/// <summary>An entry added through <see cref="MainMenu"/>. <see cref="MainMenuHooks"/> reads its state when the
+/// <summary>An entry added through <see cref="MainMenu"/>, or a sub entry of one. <see cref="MainMenuHooks"/> reads its state when the
 /// menu is built and drawn, and raises <see cref="OnTriggered"/> and <see cref="OnHovered"/>.</summary>
 internal sealed class MainMenuEntry : IMainMenuEntry
 {
@@ -184,7 +199,7 @@ internal sealed class MainMenuEntry : IMainMenuEntry
     private Action? _hovered;
     private bool _disposed;
 
-    public MainMenuEntry(MainMenu owner, MainMenuEntry? parent, int itemId, int menuId, MainMenuEntryOptions options, IPluginLog log)
+    public MainMenuEntry(MainMenu owner, MainMenuEntry? parent, int itemId, int menuId, MainMenuItemOptions options, IPluginLog log)
     {
         this.owner = owner;
         this.parent = parent;
@@ -194,6 +209,7 @@ internal sealed class MainMenuEntry : IMainMenuEntry
         Label = options.Label;
         Description = options.Description;
         Enabled = options.Enabled;
+        RequiresInternetAccess = options.RequiresInternetAccess;
         Visible = options.Visible;
         ShowNewIcon = options.ShowNewIcon;
         Log = log;
@@ -213,7 +229,7 @@ internal sealed class MainMenuEntry : IMainMenuEntry
 
     public IMainMenuSubEntries SubEntries { get; }
 
-    internal MainMenuEntry AddSubEntry(MainMenuEntryOptions options)
+    internal MainMenuEntry AddSubEntry(MainMenuSubEntryOptions options)
     {
         lock (_gate)
         {
@@ -246,6 +262,8 @@ internal sealed class MainMenuEntry : IMainMenuEntry
     public string? Description { get; set; }
 
     public bool Enabled { get; set; }
+
+    public bool RequiresInternetAccess { get; set; }
 
     public bool Visible { get; set; }
 
@@ -386,12 +404,12 @@ internal sealed class MainMenuEntry : IMainMenuEntry
     {
         public int Count => entry.SubEntrySnapshot().Length;
 
-        public IMainMenuEntry this[int index] => entry.SubEntrySnapshot()[index];
+        public IMainMenuItem this[int index] => entry.SubEntrySnapshot()[index];
 
-        public IMainMenuEntry Add(MainMenuEntryOptions options) => entry.AddSubEntry(options);
+        public IMainMenuItem Add(MainMenuSubEntryOptions options) => entry.AddSubEntry(options);
 
-        public IEnumerator<IMainMenuEntry> GetEnumerator() =>
-            ((IEnumerable<IMainMenuEntry>)entry.SubEntrySnapshot()).GetEnumerator();
+        public IEnumerator<IMainMenuItem> GetEnumerator() =>
+            ((IEnumerable<IMainMenuItem>)entry.SubEntrySnapshot()).GetEnumerator();
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
