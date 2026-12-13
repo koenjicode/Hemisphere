@@ -316,7 +316,7 @@ internal sealed unsafe partial class GameFlowHooks
             if (sequence != 0)
             {
                 UpdateSessionAfter((GameSequence*)sequence, (SequenceControl*)control);
-                UpdateBattleMenus();
+                UpdateBattleMenus((GameSequence*)sequence);
                 UpdateStageText();
                 Track((GameSequence*)sequence);
                 KeepSkipState((GameSequence*)sequence);

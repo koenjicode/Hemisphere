@@ -1,3 +1,4 @@
+using Hemisphere.Host.Framework;
 using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Hooking;
@@ -19,6 +20,12 @@ internal abstract class ModeStep
         public BattleOptions Options { get; } = options;
 
         public BattleUi Ui { get; } = ui;
+
+        /// <summary>What <see cref="ICustomGameModes.OnMatchFinished"/> ended the match with.</summary>
+        public AfterBattleChoice? Ended { get; set; }
+
+        /// <summary><see cref="ICustomGameModes.OnMatchFinished"/> asked for a rematch, which the game is setting up.</summary>
+        public bool IsRematching { get; set; }
     }
 }
 
@@ -39,11 +46,14 @@ internal abstract class ModeStep<T> : ModeStep
 /// A running custom game mode, as <see cref="GameFlowHooks"/> sees it. It asks for one screen at a time
 /// (<see cref="Pending"/>); while it has not asked for the next one, the game's sequence is held. Game thread only.
 /// </summary>
-internal sealed class ModeSession(string id, IPluginLog log)
+internal sealed class ModeSession(string id, CustomGameModes owner, IPluginLog log)
 {
     private readonly CancellationTokenSource _ended = new();
 
     public string Id { get; } = id;
+
+    /// <summary>The service of the mode's plugin; its handlers decide how the mode's matches end.</summary>
+    public CustomGameModes Owner { get; } = owner;
 
     public IPluginLog Log { get; } = log;
 
@@ -76,6 +86,10 @@ internal sealed class ModeSession(string id, IPluginLog log)
 
     /// <summary>The health in the last match, as of its last fighting frame. Plugins may read it from any thread.</summary>
     public volatile BattleResult? LastBattle;
+
+    /// <summary>Whether player 1 won the last match, or the last round of the current one. Null until that is
+    /// decided.</summary>
+    public bool? PlayerWon { get; set; }
 
     /// <summary>The player's own saved Arcade difficulty, to put back.</summary>
     public int? SavedDifficulty { get; set; }

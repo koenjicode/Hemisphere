@@ -8,6 +8,7 @@ using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
 using Hemisphere.Host.IoC;
 using Hemisphere.Host.Plugins;
+using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host;
 
@@ -116,6 +117,7 @@ public static class EntryPoint
 
         _gameFlowHooks = new GameFlowHooks();
         _gameFlowHooks.Install(_framework, _mainMenuHooks, scanner, addresses);
+        _modalHooks.IsInBattle = () => _gameFlowHooks.CurrentScreen == GameScreen.Battle;
 
         // Host-wide objects the per-plugin services are built from; the scanner and addresses are also shared
         // with every plugin as services.

@@ -3,9 +3,9 @@ using Hemisphere.Plugin.Services;
 
 namespace SuperSurvival;
 
-/// <summary>For now: matches in a row against random CPUs on random stages, until the player loses and leaves. The
-/// player's health carries over from match to match. Waves come later.</summary>
-public sealed class SuperSurvivalMode(IUnlocks unlocks, IPluginLog log) : CustomGameMode
+/// <summary>For now: matches in a row against random CPUs on random stages, until the player loses, which ends
+/// the run. The player's health carries over from match to match. Waves come later.</summary>
+public sealed class SuperSurvivalMode(IUnlocks unlocks, IModalGui modal, IPluginLog log) : CustomGameMode
 {
     // Placeholder text.
     private static readonly HelpModal Help = new("Super Survival Mode",
@@ -32,7 +32,11 @@ public sealed class SuperSurvivalMode(IUnlocks unlocks, IPluginLog log) : Custom
                 var stage = 1; var health = 100f; var inBattle = true;
                 while (inBattle)
                 {
-                    var ui = new BattleUi { Menus = BattleMenus.Arcade, StageText = $"Battle {stage}" };
+                    var ui = new BattleUi
+                    {
+                        Menus = BattleMenus.Arcade, 
+                        StageText = $"Fight {stage}"
+                    };
                     switch (await ctx.Battle(NextMatch(pick, health, StartingCpuLevel(ctx.Difficulty)), ui))
                     {
                         case AfterBattleChoice.CharacterSelect: inBattle = false; break;
@@ -42,6 +46,34 @@ public sealed class SuperSurvivalMode(IUnlocks unlocks, IPluginLog log) : Custom
                 }
             }
         }
+    }
+
+    /// <summary>A win shows the original win window and goes on; a loss ends the run with a menu of our own.</summary>
+    public Task OnMatchFinished(FinishedMatch match)
+    {
+        if (match.PlayerWon)
+        {
+            return Task.CompletedTask;
+        }
+
+        match.PostMenu =
+        [
+            new SelectableOption("Character select", match.CharacterSelect),
+            new SelectableOption("Main menu", async () =>
+            {
+                var answer = await modal.ShowChoice(new ModalChoiceOptions
+                {
+                    Text = "Return to the main menu?",
+                    Options = ["Yes", "No"],
+                    DefaultOption = 1,
+                });
+                if (answer == 0)
+                {
+                    match.MainMenu();
+                }
+            }),
+        ];
+        return Task.CompletedTask;
     }
 
     /// <summary>CPU levels go from 0 to 4.</summary>

@@ -1,3 +1,4 @@
+using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Battle;
@@ -10,7 +11,7 @@ using FlowMode = PolarisStructs.Tekken.Flow.GameMode;
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
-/// Custom game modes (<see cref="IGameModes"/>), run on a Versus Player vs CPU sequence.
+/// Custom game modes (<see cref="ICustomGameModes"/>), run on a Versus Player vs CPU sequence.
 /// <para>
 /// Each screen is one of the game's scenes. A scene reports its result in <see cref="SequenceControl.SceneResult"/>,
 /// and the sequence reads it right after <see cref="GameSequence.UpdateScene"/> to change scene. The hook on that
@@ -36,8 +37,8 @@ internal sealed unsafe partial class GameFlowHooks
     private const int AfterBattleStageSelect = 10;
     private const int AfterBattleMainMenu2 = 0x13;
 
-    // Only with Arcade's menus: the win window sets no parameter.
-    private const int AfterBattleWon = 0;
+    // Arcade's win window sets no parameter. A retry doesn't either: the game has then already restarted the match by itself.
+    private const int AfterBattleNoChoice = 0;
 
     private const FlowMode SessionMode = FlowMode.VersusPlayerVsCpu;
 
@@ -47,7 +48,7 @@ internal sealed unsafe partial class GameFlowHooks
 
     /// <summary>Starts a session. Null when one is running, the main menu is not open, or something it needs is missing
     /// on this game version. Game thread only.</summary>
-    public ModeSession? StartSession(string id, IPluginLog log)
+    public ModeSession? StartSession(string id, CustomGameModes owner, IPluginLog log)
     {
         if (_session is not null)
         {
@@ -68,7 +69,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         Logger.Info($"Custom mode '{id}' started.");
-        return _session = new ModeSession(id, log);
+        return _session = new ModeSession(id, owner, log);
     }
 
     /// <summary>Asks for a screen of the session. Game thread only.</summary>
@@ -121,6 +122,7 @@ internal sealed unsafe partial class GameFlowHooks
     private void EndSession(ModeSession session, string reason)
     {
         _session = null;
+        ClosePostMenu();
         RestoreDifficulty(session);
         Logger.Info($"Custom mode '{session.Id}' ended ({reason}).");
         session.End();
@@ -218,6 +220,7 @@ internal sealed unsafe partial class GameFlowHooks
         if (session.Current is ModeStep.Battle fought && sequence->CurrentScene == SceneId.Battle)
         {
             TrackHealth(session, fought.Options);
+            TrackWinner(session, fought.Options);
         }
 
         if (control->SceneResult == 0)
@@ -245,7 +248,7 @@ internal sealed unsafe partial class GameFlowHooks
                 break;
 
             case (SceneId.Battle, ResultDone) when session.Current is ModeStep.Battle step
-                && ToAfterBattleChoice(step, control->SceneResultParam) is { } after:
+                && ToAfterBattleChoice(session, step, control->SceneResultParam) is { } after:
                 Hold(session, control);
                 step.Complete(after);
                 break;
@@ -275,6 +278,16 @@ internal sealed unsafe partial class GameFlowHooks
         if (result != session.LastBattle)
         {
             session.LastBattle = result;
+        }
+    }
+
+    /// <summary>Remembers who won, because the game may reset it before the scene is done.</summary>
+    private static void TrackWinner(ModeSession session, BattleOptions options)
+    {
+        var battle = BattleModule.Instance();
+        if (battle != null && battle->WinnerSide != BattleModule.NoWinner)
+        {
+            session.PlayerWon = battle->WinnerSide == (options.Player1Side == PlayerSide.P2 ? 1 : 0);
         }
     }
 
@@ -355,7 +368,8 @@ internal sealed unsafe partial class GameFlowHooks
 
             case ModeStep.Battle battle:
                 session.LastBattle = null;
-                PrepareBattleUi(session, battle.Ui);
+                session.PlayerWon = null;
+                PrepareBattleUi(session, battle);
                 OpenLoading(sequence);
                 break;
         }
@@ -411,12 +425,15 @@ internal sealed unsafe partial class GameFlowHooks
             user->Side == 1 ? PlayerSide.P2 : PlayerSide.P1);
     }
 
-    private static AfterBattleChoice? ToAfterBattleChoice(ModeStep.Battle step, int param) => param switch
+    /// <summary>Null for a retry: the same match goes on, and must not be replaced while the game restarts it.</summary>
+    private static AfterBattleChoice? ToAfterBattleChoice(ModeSession session, ModeStep.Battle step, int param) => param switch
     {
+        _ when step.Ended is { } ended => ended,
+        AfterBattleNoChoice when step.IsRematching => null,
         AfterBattleMainMenu or AfterBattleMainMenu2 => AfterBattleChoice.MainMenu,
         AfterBattleCharacterSelect => AfterBattleChoice.CharacterSelect,
         AfterBattleStageSelect => AfterBattleChoice.StageSelect,
-        AfterBattleWon when step.Ui.Menus == BattleMenus.Arcade => AfterBattleChoice.Continue,
+        AfterBattleNoChoice when step.Ui.Menus == BattleMenus.Arcade && session.PlayerWon == true => AfterBattleChoice.Continue,
         _ => null,
     };
 
