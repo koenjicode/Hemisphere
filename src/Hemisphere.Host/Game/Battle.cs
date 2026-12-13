@@ -6,7 +6,7 @@ using Hemisphere.Plugin.Services;
 namespace Hemisphere.Host.Framework;
 
 /// <summary>
-/// The battle's fighters and events. The static side is host-wide: the battle frame hook calls <see cref="OnPreBattleFrame"/> and
+/// The battle's state, fighters and events. The static side is host-wide: the battle frame hook calls <see cref="OnPreBattleFrame"/> and
 /// <see cref="OnPostBattleFrame"/>, which raise every plugin's handlers. Each instance is one plugin's
 /// <see cref="IBattle"/>: its events have explicit <c>add</c> / <c>remove</c> accessors that go through
 /// <see cref="ScopedEvent{T}"/>, so handler exceptions stay with the plugin and disposing removes every handler it
@@ -20,12 +20,14 @@ internal sealed class Battle : IBattle, IDisposable
     private readonly ScopedEvent<int> _playerIntroStarted;
     private readonly ScopedEvent<int> _roundStarted;
     private readonly ScopedEvent<int> _ko;
+    private readonly BattleState _state;
     private readonly BattlePlayers _players;
 
     [ServiceConstructor]
     public Battle(IPluginLog log, Framework framework, GameFlowHooks flow, IGameData gameData)
     {
-        _players = new BattlePlayers(framework, flow, gameData);
+        _state = new BattleState(framework, flow);
+        _players = new BattlePlayers(_state, gameData);
         _preBattleFrame = new(h => PreBattleFrameHandlers += h, h => PreBattleFrameHandlers -= h, nameof(PreBattleFrame), log);
         _postBattleFrame = new(h => PostBattleFrameHandlers += h, h => PostBattleFrameHandlers -= h, nameof(PostBattleFrame), log);
         _playerIntroStarted = new(h => PlayerIntroStartedHandlers += h, h => PlayerIntroStartedHandlers -= h, nameof(OnPlayerIntroStarted), log);
@@ -43,6 +45,14 @@ internal sealed class Battle : IBattle, IDisposable
     private static event Action<int>? PlayerIntroStartedHandlers;
     private static event Action<int>? RoundStartedHandlers;
     private static event Action<int>? KoHandlers;
+
+    public GameMode? GameMode => _state.Mode;
+
+    public int CurrentRound => _state.CurrentRound;
+
+    public int RoundCount => _state.RoundCount;
+
+    public TimeSpan? Time => _state.Time;
 
     public BattlePlayer? LocalPlayer => _players.Local;
 

@@ -427,7 +427,7 @@ internal sealed unsafe class MainMenuHooks
     }
 
     /// <summary>The check the main menu itself makes. False when the status could not be found.</summary>
-    private bool IsOnline()
+    public bool IsOnline()
     {
         var status = _onlineStatus == null ? null : *_onlineStatus;
         return status != null && (*status & OnlineStatusBits) == OnlineStatusBits;

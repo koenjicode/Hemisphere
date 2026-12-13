@@ -25,7 +25,8 @@ public enum PlayerSide
     P2,
 }
 
-/// <summary>Game modes whose first screen is the shared character select, as the main menu offers them.</summary>
+/// <summary>The game's modes. <see cref="IBattle.GameMode"/> can be any of them; <see cref="IGameFlow"/> can only start
+/// <see cref="Versus"/>, <see cref="TekkenBall"/> and <see cref="Practice"/>.</summary>
 public enum GameMode
 {
     /// <summary>Versus. Takes every <see cref="VersusType"/>.</summary>
@@ -36,6 +37,16 @@ public enum GameMode
 
     /// <summary>Practice. <see cref="CharacterSelectOptions.Type"/> is ignored.</summary>
     Practice,
+
+    /// <summary>Arcade Battle. Can't be started with <see cref="IGameFlow"/>.</summary>
+    Arcade,
+
+    /// <summary>The main story or a DLC story. Can't be started with <see cref="IGameFlow"/>.</summary>
+    Story,
+
+    /// <summary>Any mode Hemisphere doesn't tell apart yet, such as online matches, replays and Arcade Quest. Can't be started
+    /// with <see cref="IGameFlow"/>; <see cref="IGameFlow.CurrentMode"/> has the game's own ID for it.</summary>
+    Other,
 }
 
 /// <summary>How <see cref="IGameFlow.OpenCharacterSelect"/> leaves the main menu and which mode it starts.</summary>

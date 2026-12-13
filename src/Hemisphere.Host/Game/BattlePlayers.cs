@@ -1,6 +1,5 @@
 using System.Collections;
 using Hemisphere.Data;
-using Hemisphere.Host.Hooking;
 using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Battle;
 using PolarisStructs.Tekken.Match;
@@ -11,15 +10,13 @@ namespace Hemisphere.Host.Framework;
 /// read looks the fighter up in the game again. Game thread only.</summary>
 internal sealed unsafe class BattlePlayers : IReadOnlyList<BattlePlayer?>
 {
-    private readonly Framework _framework;
-    private readonly GameFlowHooks _flow;
+    private readonly BattleState _state;
     private readonly IGameData _gameData;
     private readonly Entry[] _entries;
 
-    public BattlePlayers(Framework framework, GameFlowHooks flow, IGameData gameData)
+    public BattlePlayers(BattleState state, IGameData gameData)
     {
-        _framework = framework;
-        _flow = flow;
+        _state = state;
         _gameData = gameData;
         _entries = [new Entry(this, 0), new Entry(this, 1)];
     }
@@ -41,7 +38,11 @@ internal sealed unsafe class BattlePlayers : IReadOnlyList<BattlePlayer?>
     {
         get
         {
-            ThrowIfNotGameThread();
+            if (!_state.IsBattleScreen)
+            {
+                return null;
+            }
+
             var settings = MatchSettings.Instance();
             if (settings == null || settings->LocalSide >= _entries.Length)
             {
@@ -65,27 +66,13 @@ internal sealed unsafe class BattlePlayers : IReadOnlyList<BattlePlayer?>
 
     private Player* Find(int index)
     {
-        ThrowIfNotGameThread();
-
-        // The screens between battles, in case the game still has the last battle's fighters there. Not the loading screen:
-        // the first intro starts a few frames before the game leaves it.
-        if (_flow.CurrentScreen is GameScreen.Title or GameScreen.MainMenu or GameScreen.SideSelect
-            or GameScreen.CharacterSelect or GameScreen.StageSelect)
+        if (!_state.IsBattleScreen)
         {
             return null;
         }
 
         var players = PlayerManager.Instance();
         return players == null ? null : players->GetPlayer(index);
-    }
-
-    private void ThrowIfNotGameThread()
-    {
-        if (_framework.HasGameThread && !_framework.IsGameThread)
-        {
-            throw new InvalidOperationException(
-                "The fighters of a battle can only be read on the game thread. Use IFramework.RunOnGameThread.");
-        }
     }
 
     private sealed class Entry(BattlePlayers owner, int index) : BattlePlayer
