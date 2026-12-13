@@ -3,8 +3,8 @@ using Hemisphere.Plugin.Services;
 
 namespace SuperSurvival;
 
-/// <summary>For now: one match at a time against a random CPU on a random stage. Waves and health carried between
-/// matches come later.</summary>
+/// <summary>For now: matches in a row against random CPUs on random stages, until the player loses and leaves. The
+/// player's health carries over from match to match. Waves come later.</summary>
 public sealed class SuperSurvivalMode(IUnlocks unlocks, IPluginLog log) : CustomGameMode
 {
     // Placeholder text.
@@ -19,30 +19,26 @@ public sealed class SuperSurvivalMode(IUnlocks unlocks, IPluginLog log) : Custom
 
     public override string Id => "super-survival";
 
-    public override GameMode Base => 
+    public override GameMode Base => GameMode.Versus;
 
     public override async Task RunAsync(ModeContext ctx)
     {
         await ctx.ShowHelpOnce(Help);
-
-        // Backing out of side select leads here again; backing out of the difficulty leaves the mode.
-        while (await ctx.DifficultySelect() is { } difficulty)
+        
+        while (await ctx.DifficultySelect() is not null)
         {
-            var pick = await ctx.CharacterSelect();
-            while (pick is not null)
+            while (await ctx.CharacterSelect() is { } pick)
             {
-                switch (await ctx.Battle(NextMatch(pick, StartingCpuLevel(difficulty))))
+                var stage = 1; var health = 100f; var inBattle = true;
+                while (inBattle)
                 {
-                    case AfterBattleChoice.CharacterSelect:
-                        pick = await ctx.CharacterSelect(showSideSelect: false);
-                        break;
-
-                    case AfterBattleChoice.StageSelect:
-                        // The stage is random here, so this is the next match with the same fighter.
-                        break;
-
-                    default:
-                        return;
+                    var ui = new BattleUi { Menus = BattleMenus.Arcade, StageText = $"Battle {stage}" };
+                    switch (await ctx.Battle(NextMatch(pick, health, StartingCpuLevel(ctx.Difficulty)), ui))
+                    {
+                        case AfterBattleChoice.CharacterSelect: inBattle = false; break;
+                        case AfterBattleChoice.Continue: stage++; health = ctx.LastBattle?.Player1Health ?? health; break;
+                        default: return;
+                    }
                 }
             }
         }
@@ -56,15 +52,15 @@ public sealed class SuperSurvivalMode(IUnlocks unlocks, IPluginLog log) : Custom
         _ => 2,
     };
 
-    private BattleOptions NextMatch(CharacterPick pick, int cpuLevel)
+    private BattleOptions NextMatch(CharacterPick pick, float health, int cpuLevel)
     {
-        var opponent = PickRandom(unlocks.GetFighters(), FighterId.Kazuya);
+        var opponent = PickRandom(unlocks.GetFighters(), FighterId.Paul);
         var stage = PickRandom(unlocks.GetStages(), StageId.Arena);
-        log.Info($"Next match: {pick.FighterId} ({pick.Side}) vs {opponent}, CPU level {cpuLevel}, on {stage}.");
+        log.Info($"Next match: {pick.FighterId} ({pick.Side}, {health:0}% health) vs {opponent}, CPU level {cpuLevel}, on {stage}.");
 
         return new BattleOptions
         {
-            Player1 = pick.ToFighter(),
+            Player1 = pick.ToFighter() with { StartHealth = health },
             Player1Side = pick.Side,
             Player2 = new BattleFighter
             {
@@ -73,6 +69,7 @@ public sealed class SuperSurvivalMode(IUnlocks unlocks, IPluginLog log) : Custom
                 CostumeType = opponent == pick.FighterId && pick.CostumeType == 0 ? 1 : 0,
                 CpuLevel = cpuLevel,
             },
+            RoundCount = 1,
             StageId = stage,
         };
     }

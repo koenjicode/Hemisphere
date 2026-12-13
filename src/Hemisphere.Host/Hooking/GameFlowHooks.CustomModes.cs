@@ -36,6 +36,9 @@ internal sealed unsafe partial class GameFlowHooks
     private const int AfterBattleStageSelect = 10;
     private const int AfterBattleMainMenu2 = 0x13;
 
+    // Only with Arcade's menus: the win window sets no parameter.
+    private const int AfterBattleWon = 0;
+
     private const FlowMode SessionMode = FlowMode.VersusPlayerVsCpu;
 
     private ModeSession? _session;
@@ -118,6 +121,7 @@ internal sealed unsafe partial class GameFlowHooks
     private void EndSession(ModeSession session, string reason)
     {
         _session = null;
+        RestoreDifficulty(session);
         Logger.Info($"Custom mode '{session.Id}' ended ({reason}).");
         session.End();
     }
@@ -133,14 +137,15 @@ internal sealed unsafe partial class GameFlowHooks
         if (session.FillOnUpdate)
         {
             session.FillOnUpdate = false;
-            if (!FillBattle(((ModeStep.Battle)session.Current!).Options, session.Log, sequence->Mode))
+            var first = ((ModeStep.Battle)session.Current!).Options;
+            if (!FillBattle(first, session.Log, sequence->Mode))
             {
                 LeaveToMainMenu(control);
                 EndSession(session, "its battle could not be set up");
                 return true;
             }
 
-            PrepareLoading(sequence);
+            PrepareLoading(sequence, first);
             return false;
         }
 
@@ -168,7 +173,8 @@ internal sealed unsafe partial class GameFlowHooks
         session.Pending = null;
         session.Current = step;
         session.IsHolding = false;
-        if (step is ModeStep.Battle battle && !FillBattle(battle.Options, session.Log, sequence->Mode))
+        var battle = (step as ModeStep.Battle)?.Options;
+        if (battle is not null && !FillBattle(battle, session.Log, sequence->Mode))
         {
             LeaveToMainMenu(control);
             EndSession(session, "its battle could not be set up");
@@ -176,9 +182,9 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         OpenStep(session, step, sequence);
-        if (step is ModeStep.Battle)
+        if (battle is not null)
         {
-            PrepareLoading(sequence);
+            PrepareLoading(sequence, battle);
         }
 
         return true;
@@ -202,6 +208,16 @@ internal sealed unsafe partial class GameFlowHooks
         {
             EndSession(session, "the game went to another mode");
             return;
+        }
+
+        if (session.Current is ModeStep.Battle { Ui.Menus: BattleMenus.Arcade })
+        {
+            FollowDifficulty(session);
+        }
+
+        if (session.Current is ModeStep.Battle fought && sequence->CurrentScene == SceneId.Battle)
+        {
+            TrackHealth(session, fought.Options);
         }
 
         if (control->SceneResult == 0)
@@ -229,11 +245,43 @@ internal sealed unsafe partial class GameFlowHooks
                 break;
 
             case (SceneId.Battle, ResultDone) when session.Current is ModeStep.Battle step
-                && ToAfterBattleChoice(control->SceneResultParam) is { } after:
+                && ToAfterBattleChoice(step, control->SceneResultParam) is { } after:
                 Hold(session, control);
                 step.Complete(after);
                 break;
         }
+    }
+
+    /// <summary>Remembers both players' health while a round is fought. Outside of one the game may already have reset the
+    /// players, so the last fighting frame is the result.</summary>
+    private static void TrackHealth(ModeSession session, BattleOptions options)
+    {
+        var battle = BattleModule.Instance();
+        var players = PlayerManager.Instance();
+        if (battle == null || players == null || battle->BattleMode != BattleModule.ModeFighting)
+        {
+            return;
+        }
+
+        var side1 = options.Player1Side == PlayerSide.P2 ? 1 : 0;
+        var player1 = players->GetPlayer(side1);
+        var player2 = players->GetPlayer(1 - side1);
+        if (player1 == null || player2 == null)
+        {
+            return;
+        }
+
+        var result = new BattleResult(HealthPercent(player1), HealthPercent(player2));
+        if (result != session.LastBattle)
+        {
+            session.LastBattle = result;
+        }
+    }
+
+    private static float HealthPercent(Player* player)
+    {
+        var max = player->MaxHealth.FixedValue;
+        return max <= 0 ? 0 : Math.Clamp(player->Health.FixedValue / max * 100, 0, 100);
     }
 
     private static void Hold(ModeSession session, SequenceControl* control)
@@ -305,7 +353,9 @@ internal sealed unsafe partial class GameFlowHooks
                 OpenSinglePickSelect((nint)sequence);
                 break;
 
-            case ModeStep.Battle:
+            case ModeStep.Battle battle:
+                session.LastBattle = null;
+                PrepareBattleUi(session, battle.Ui);
                 OpenLoading(sequence);
                 break;
         }
@@ -317,33 +367,34 @@ internal sealed unsafe partial class GameFlowHooks
         _characterSelectHook!.Original(sequence, &mode);
     }
 
-    /// <summary>The difficulty select stores its choice as Arcade's; remembers what was there.</summary>
+    /// <summary>The difficulty select saves its choice as Arcade's; remembers what the player had.</summary>
     private static void KeepDifficulty(ModeSession session)
     {
-        var arcade = GameContext.Instance()->Arcade;
         var save = SaveData.Instance();
-        session.ArcadeDifficulty = (arcade->Difficulty, save == null ? 0 : save->ArcadeDifficulty);
+        if (session.SavedDifficulty is null && save != null)
+        {
+            session.SavedDifficulty = save->ArcadeDifficulty;
+        }
     }
 
-    /// <summary>Reads the choice and puts Arcade's own difficulty back. The game may already have saved the choice to
-    /// disk; the next save writes the old value again.</summary>
+    /// <summary>Reads the choice and puts the player's saved Arcade difficulty back.</summary>
     private static ModeDifficulty TakeDifficulty(ModeSession session)
     {
-        var arcade = GameContext.Instance()->Arcade;
-        var choice = (ModeDifficulty)Math.Clamp(arcade->Difficulty, 0, 2);
-        if (session.ArcadeDifficulty is { } kept)
+        RestoreDifficulty(session);
+        session.Difficulty = Math.Clamp(GameContext.Instance()->Arcade->Difficulty, 0, 2);
+        return (ModeDifficulty)session.Difficulty;
+    }
+
+    /// <summary>Arcade reads its difficulty from the save data when it starts, so only that is put back. Also needed when
+    /// the mode ends: Arcade's lose menu can change it too. The game may already have saved the choice to disk; its next
+    /// save writes the old value again.</summary>
+    private static void RestoreDifficulty(ModeSession session)
+    {
+        var save = SaveData.Instance();
+        if (session.SavedDifficulty is { } saved && save != null)
         {
-            arcade->Difficulty = kept.State;
-            var save = SaveData.Instance();
-            if (save != null)
-            {
-                save->ArcadeDifficulty = kept.Saved;
-            }
-
-            session.ArcadeDifficulty = null;
+            save->ArcadeDifficulty = saved;
         }
-
-        return choice;
     }
 
     private static CharacterPick? ReadPick()
@@ -360,11 +411,12 @@ internal sealed unsafe partial class GameFlowHooks
             user->Side == 1 ? PlayerSide.P2 : PlayerSide.P1);
     }
 
-    private static AfterBattleChoice? ToAfterBattleChoice(int param) => param switch
+    private static AfterBattleChoice? ToAfterBattleChoice(ModeStep.Battle step, int param) => param switch
     {
         AfterBattleMainMenu or AfterBattleMainMenu2 => AfterBattleChoice.MainMenu,
         AfterBattleCharacterSelect => AfterBattleChoice.CharacterSelect,
         AfterBattleStageSelect => AfterBattleChoice.StageSelect,
+        AfterBattleWon when step.Ui.Menus == BattleMenus.Arcade => AfterBattleChoice.Continue,
         _ => null,
     };
 

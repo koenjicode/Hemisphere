@@ -1,4 +1,5 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
 using Hemisphere.Plugin.Services;
@@ -108,6 +109,9 @@ internal sealed unsafe partial class GameFlowHooks
     private MainMenuHooks? _mainMenu;
     private SceneId _lastScene;
 
+    // A match made here wrote the health settings.
+    private bool _healthWritten;
+
     public bool IsInstalled { get; private set; }
 
     public int CurrentMode { get; private set; }
@@ -117,7 +121,7 @@ internal sealed unsafe partial class GameFlowHooks
     /// <summary>Raised on the game thread (from the framework queue, outside the game's fibers).</summary>
     public event Action<GameScreen>? ScreenChanged;
 
-    public void Install(Framework.Framework framework, MainMenuHooks mainMenu, SigScanner scanner)
+    public void Install(Framework.Framework framework, MainMenuHooks mainMenu, SigScanner scanner, GameAddresses addresses)
     {
         if (scanner.TryScan(BackPromptCheck, out var check))
         {
@@ -175,6 +179,7 @@ internal sealed unsafe partial class GameFlowHooks
             _practiceSideSelectHook.Enable();
         }
 
+        InstallBattleUi(mainMenu, scanner, addresses);
         Logger.Info("Game flow hook installed.");
     }
 
@@ -311,6 +316,8 @@ internal sealed unsafe partial class GameFlowHooks
             if (sequence != 0)
             {
                 UpdateSessionAfter((GameSequence*)sequence, (SequenceControl*)control);
+                UpdateBattleMenus();
+                UpdateStageText();
                 Track((GameSequence*)sequence);
                 KeepSkipState((GameSequence*)sequence);
                 Apply((GameSequence*)sequence);
@@ -422,7 +429,7 @@ internal sealed unsafe partial class GameFlowHooks
             started = FillBattle(request.Options, request.Log, sequence->Mode);
             if (started)
             {
-                PrepareLoading(sequence);
+                PrepareLoading(sequence, request.Options);
             }
         }
         catch (Exception ex)
@@ -553,7 +560,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         OpenLoading(sequence);
-        PrepareLoading(sequence);
+        PrepareLoading(sequence, request.Options);
         Complete(request.Completion, true);
     }
 
@@ -624,9 +631,10 @@ internal sealed unsafe partial class GameFlowHooks
     }
 
     /// <summary>The rest of the change to the loading screen: the mode's rules, and loading everything again.</summary>
-    private static void PrepareLoading(GameSequence* sequence)
+    private void PrepareLoading(GameSequence* sequence, BattleOptions options)
     {
-        switch (ToSelectMode(sequence->Mode))
+        var mode = ToSelectMode(sequence->Mode);
+        switch (mode)
         {
             case GameMode.Versus:
                 sequence->PrepareVersusMatch();
@@ -649,11 +657,48 @@ internal sealed unsafe partial class GameFlowHooks
                 break;
         }
 
+        // The mode's rules above put the player's own round count there.
+        if (options.RoundCount is { } rounds && mode is GameMode.Versus or GameMode.TekkenBall)
+        {
+            MatchSettings.Instance()->RoundsToWin = Math.Clamp(rounds, 1, MatchSettings.MaxRoundsToWin);
+        }
+
+        // After the mode's rules: Tekken Ball's write the health too.
+        var side1 = options.Player1Side == PlayerSide.P2 ? 1 : 0;
+        SetHealth(side1, options.Player1);
+        SetHealth(1 - side1, options.Player2);
+        _healthWritten = true;
+
         var makuai = (MakuaiScene*)sequence->FindScene(SceneId.Makuai);
         if (makuai != null)
         {
             makuai->ReloadAll = true;
         }
+    }
+
+    /// <summary>Writes a player's health settings. Always, because Versus never does: what the last match had would stay.</summary>
+    private static void SetHealth(int side, BattleFighter? fighter)
+    {
+        var player = (MatchPlayerSetup*)Unsafe.AsPointer(ref MatchSettings.Instance()->Players[side]);
+        var max = Math.Clamp(fighter?.MaxHealth ?? MatchPlayerSetup.DefaultMaxHealth, 1, MaxHealthLimit);
+        player->MaxHealth = max;
+        player->MaxHealth2 = max;
+        var start = fighter?.StartHealth ?? 100;
+        player->StartHealthPercent = float.IsNaN(start) ? 100 : Math.Clamp(start, 1, 100);
+    }
+
+    /// <summary>Back on a menu or selection screen: the next match is the game's own, with normal health.</summary>
+    private void RestoreHealth(SceneId scene)
+    {
+        if (!_healthWritten || ToScreen(scene) is GameScreen.Loading or GameScreen.Battle or GameScreen.Other
+            || MatchSettings.Instance() == null)
+        {
+            return;
+        }
+
+        _healthWritten = false;
+        SetHealth(0, null);
+        SetHealth(1, null);
     }
 
     /// <summary>Writes the request into the player slots and match settings; false when they don't exist.</summary>
@@ -798,17 +843,31 @@ internal sealed unsafe partial class GameFlowHooks
             return;
         }
 
-        if (!VirtualProtect(_backPromptJump, 2, PageExecuteReadWrite, out var old))
+        if (!WriteCode(_backPromptJump, patched ? BackPromptNoJump : BackPromptJump))
         {
             Logger.Warning("Could not unprotect the character select back prompt check.");
             return;
         }
 
-        (patched ? BackPromptNoJump : BackPromptJump).CopyTo(target);
-        VirtualProtect(_backPromptJump, 2, old, out _);
-        FlushInstructionCache(GetCurrentProcess(), _backPromptJump, 2);
         _backPromptPatched = patched;
     }
+
+    private static bool WriteCode(nint address, ReadOnlySpan<byte> code)
+    {
+        var size = (nuint)code.Length;
+        if (!VirtualProtect(address, size, PageExecuteReadWrite, out var old))
+        {
+            return false;
+        }
+
+        code.CopyTo(new Span<byte>((void*)address, code.Length));
+        VirtualProtect(address, size, old, out _);
+        FlushInstructionCache(GetCurrentProcess(), address, size);
+        return true;
+    }
+
+    // Far below what the game's 28-bit fixed-point health can hold, also after its own scaling.
+    private const int MaxHealthLimit = 1000;
 
     private const uint PageExecuteReadWrite = 0x40;
 
@@ -831,6 +890,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         _lastScene = scene;
+        RestoreHealth(scene);
         var screen = ToScreen(scene);
         if (screen == CurrentScreen)
         {

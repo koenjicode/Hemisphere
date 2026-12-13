@@ -83,6 +83,10 @@ internal sealed class GameModes : IGameModes, IDisposable
     {
         public override CancellationToken Ended => session.Ended;
 
+        public override ModeDifficulty Difficulty => (ModeDifficulty)session.Difficulty;
+
+        public override BattleResult? LastBattle => session.LastBattle;
+
         public override async Task ShowHelpOnce(HelpModal help)
         {
             ArgumentNullException.ThrowIfNull(help);
@@ -100,10 +104,10 @@ internal sealed class GameModes : IGameModes, IDisposable
         public override Task<CharacterPick?> CharacterSelect(bool showSideSelect = true) =>
             Request(new ModeStep.CharacterSelect(showSideSelect));
 
-        public override Task<AfterBattleChoice> Battle(BattleOptions options)
+        public override Task<AfterBattleChoice> Battle(BattleOptions options, BattleUi? ui = null)
         {
             ArgumentNullException.ThrowIfNull(options);
-            return Request(new ModeStep.Battle(options));
+            return Request(new ModeStep.Battle(options, ui ?? new BattleUi()));
         }
 
         private Task<T> Request<T>(ModeStep<T> step) =>

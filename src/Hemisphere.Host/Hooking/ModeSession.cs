@@ -14,9 +14,11 @@ internal abstract class ModeStep
         public bool ShowSideSelect { get; } = showSideSelect;
     }
 
-    internal sealed class Battle(BattleOptions options) : ModeStep<AfterBattleChoice>
+    internal sealed class Battle(BattleOptions options, BattleUi ui) : ModeStep<AfterBattleChoice>
     {
         public BattleOptions Options { get; } = options;
+
+        public BattleUi Ui { get; } = ui;
     }
 }
 
@@ -69,8 +71,14 @@ internal sealed class ModeSession(string id, IPluginLog log)
     /// <summary>The first screen is a battle: its match is filled in on the sequence's first update.</summary>
     public bool FillOnUpdate { get; set; }
 
-    /// <summary>Arcade's difficulty before the difficulty select opened, to put back afterwards.</summary>
-    public (int State, int Saved)? ArcadeDifficulty { get; set; }
+    /// <summary>The difficulty as last seen: 0 easy, 1 normal, 2 hard. Plugins may read it from any thread.</summary>
+    public volatile int Difficulty = 1;
+
+    /// <summary>The health in the last match, as of its last fighting frame. Plugins may read it from any thread.</summary>
+    public volatile BattleResult? LastBattle;
+
+    /// <summary>The player's own saved Arcade difficulty, to put back.</summary>
+    public int? SavedDifficulty { get; set; }
 
     /// <summary>Cancels the screen the mode is waiting for, if any, and <see cref="Ended"/>.</summary>
     public void End()

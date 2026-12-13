@@ -71,7 +71,7 @@ public sealed class CharacterSelectOptions
 }
 
 /// <summary>One player's fighter for <see cref="IGameFlow.CreateBattle"/>.</summary>
-public sealed class BattleFighter
+public sealed record BattleFighter
 {
     /// <summary>The fighter.</summary>
     public required FighterId FighterId { get; init; }
@@ -87,6 +87,16 @@ public sealed class BattleFighter
     /// default) keeps the level of the last match, or 2 when there is none. Ignored when the CPU doesn't play this
     /// fighter.</summary>
     public int? CpuLevel { get; init; }
+
+    /// <summary>The fighter's max health, from 1 to 1000; other values are clamped. Null (the default) is the game's
+    /// normal 190. The game still adds the bonus some fighters have.</summary>
+    public int? MaxHealth { get; init; }
+
+    /// <summary>The health the fighter starts with, in percent of the max, from 1 to 100; other values are clamped. Null
+    /// (the default) is full health.</summary>
+    /// <remarks>The game applies it at the start of every round, not only the first. Starting low enough also starts the
+    /// fighter in Rage, as the game turns that on by health.</remarks>
+    public float? StartHealth { get; init; }
 }
 
 /// <summary>The match <see cref="IGameFlow.CreateBattle"/> sets up: both fighters, the sides and the stage.</summary>
@@ -114,6 +124,10 @@ public sealed class BattleOptions
 
     /// <summary>The stage. Tekken Ball ignores it: the mode always uses its own stage.</summary>
     public StageId StageId { get; init; } = StageId.Arena;
+
+    /// <summary>How many rounds a player has to win to take the match, from 1 to 5; other values are clamped. Null (the
+    /// default) uses the round count from the player's own game options. Practice ignores this.</summary>
+    public int? RoundCount { get; init; }
 
     /// <summary>Tekken Ball only: the ball's damage in percent; the game offers 50 and up in steps of 25. Null (the
     /// default) keeps the last setting, or 100 when there is none.</summary>

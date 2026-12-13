@@ -55,6 +55,11 @@ public abstract class ModeContext
     /// </summary>
     public abstract Task ShowHelpOnce(HelpModal help);
 
+    /// <summary>The current difficulty: the last choice on <see cref="DifficultySelect"/>, or what the player changed it to
+    /// on the menu after a lost match (<see cref="BattleMenus.Arcade"/>). Such a change also moves the CPU level of the
+    /// retried match by 2 per step.</summary>
+    public abstract ModeDifficulty Difficulty { get; }
+
     /// <summary>Shows the difficulty select of Arcade Battle: Easy, Normal or Hard, with the game's own texts. Backing
     /// out asks the player to confirm first, as in Arcade.</summary>
     /// <returns>The choice, or null when the player backed out.</returns>
@@ -70,11 +75,44 @@ public abstract class ModeContext
     /// Plays a match: the loading screen, the battle and the after-battle menu. The player is
     /// <see cref="BattleOptions.Player1"/>, the CPU <see cref="BattleOptions.Player2"/>.
     /// </summary>
-    /// <remarks>A rematch from the after-battle menu plays the same match again before this returns.
+    /// <param name="options">The match.</param>
+    /// <param name="ui">The menus and HUD of this match; null for what Versus shows.</param>
+    /// <remarks>A rematch, or Continue after a loss, plays the same match again before this returns.
     /// <see cref="BattleOptions.Mode"/> and <see cref="BattleOptions.Type"/> are ignored: the mode's
     /// <see cref="CustomGameMode.Base"/> decides them.</remarks>
     /// <returns>What the player chose to do after the match.</returns>
-    public abstract Task<AfterBattleChoice> Battle(BattleOptions options);
+    public abstract Task<AfterBattleChoice> Battle(BattleOptions options, BattleUi? ui = null);
+
+    /// <summary>How the last <see cref="Battle"/> ended, or null when no round of it was fought. Feed a health from it to
+    /// <see cref="BattleFighter.StartHealth"/> to carry it over to the next match.</summary>
+    public abstract BattleResult? LastBattle { get; }
+}
+
+/// <summary>The end of a match in a <see cref="CustomGameMode"/>: both fighters' health when the last round ended, or when
+/// the player left, in percent of their max. 0 is knocked out.</summary>
+/// <param name="Player1Health">Health of <see cref="BattleOptions.Player1"/>.</param>
+/// <param name="Player2Health">Health of <see cref="BattleOptions.Player2"/>.</param>
+public sealed record BattleResult(float Player1Health, float Player2Health);
+
+/// <summary>The menus and HUD of one match in a <see cref="CustomGameMode"/>.</summary>
+public sealed record BattleUi
+{
+    /// <summary>Which pause menu and after-battle menu the match has.</summary>
+    public BattleMenus Menus { get; init; }
+
+    /// <summary>Text for the spot where Arcade shows "Stage 1" or "Final Stage"; null shows nothing.</summary>
+    public string? StageText { get; init; }
+}
+
+/// <summary>A set of battle menus the game has.</summary>
+public enum BattleMenus
+{
+    /// <summary>Versus's pause menu, and its menu after every match.</summary>
+    Versus,
+
+    /// <summary>Arcade's shorter pause menu. A won match ends with <see cref="AfterBattleChoice.Continue"/>; a lost one
+    /// shows Continue, Change difficulty, Character select and Main menu.</summary>
+    Arcade,
 }
 
 /// <summary>The three options of the game's difficulty select.</summary>
@@ -85,12 +123,16 @@ public enum ModeDifficulty
     Hard,
 }
 
-/// <summary>Where the player wants to go after a match, from the after-battle menu or the pause menu.</summary>
+/// <summary>What comes after a match: where the player wants to go, from the after-battle menu or the pause menu, or
+/// <see cref="Continue"/>.</summary>
 public enum AfterBattleChoice
 {
     MainMenu,
     CharacterSelect,
     StageSelect,
+
+    /// <summary>The player won and the mode goes on, without a menu. Only with <see cref="BattleMenus.Arcade"/>.</summary>
+    Continue,
 }
 
 /// <summary>What the player picked on <see cref="ModeContext.CharacterSelect"/>.</summary>
