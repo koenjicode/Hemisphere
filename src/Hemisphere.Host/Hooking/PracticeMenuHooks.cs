@@ -20,6 +20,8 @@ namespace Hemisphere.Host.Hooking;
 /// and jumps to the original for every other row.</item>
 /// <item>The next engine tick runs the handlers, outside the fiber. Until they are done the menu's fiber reads an empty menu
 /// pad (<see cref="ModalHooks.Block"/>), and the native function ignores choices, which can also come from the mouse.</item>
+/// <item>Before the game confirms Return to Main Menu it plays the menu's window out, and back in when the player backs out.
+/// Modals that open while handlers run do the same.</item>
 /// <item>Rows only carry text IDs, resolved through <see cref="MainMenuHooks.AddTextSource"/>.</item>
 /// </list>
 /// The builder, open and help hooks run inside the menu's fiber, where managed code must not throw: they only copy memory
@@ -59,6 +61,11 @@ internal sealed unsafe class PracticeMenuHooks
     private const int VtCheckItem = 0x158; // +5F80D30
     private const int VtHelp = 0x160;      // +5F98A30: bottom bar help, after every cursor move
     private const int VtMoveItem = 0x220;  // +5F6FCA0
+    private const int VtShowWindow = 0x2E8; // +5FB3570: void (menu, bool), plays the window's in or out animation
+
+    // The start of +5FB3570, which gets the widget from the weak pointer at +0x238 and does nothing when it is gone.
+    private static ReadOnlySpan<byte> ShowWindowCode =>
+        [0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8D, 0x99, 0x38, 0x02, 0x00, 0x00, 0x0F, 0xB6, 0xFA];
 
     // The other functions that read the arrays: +5F98500, +5F916D0, +5F92BB0 and +5F8FD60.
     private const string DrawRows =
@@ -113,11 +120,16 @@ internal sealed unsafe class PracticeMenuHooks
     }
 
     /// <summary>A menu that takes no input while handlers run.</summary>
-    private sealed class Hold(nint fiber, GameScreen screen)
+    private sealed class Hold(nint menu, nint fiber, GameScreen screen)
     {
+        public nint Menu { get; } = menu;
+
         public nint Fiber { get; } = fiber;
 
         public GameScreen Screen { get; } = screen;
+
+        /// <summary>Its window was played out for a modal.</summary>
+        public bool IsHidden { get; set; }
     }
 
     [Function(CallingConventions.Microsoft)]
@@ -149,7 +161,9 @@ internal sealed unsafe class PracticeMenuHooks
 
     private int _hoveredRow;
     private int _pendingHover;
+    private nint _menu; // the menu that opened last
     private bool _hasOpened;
+    private delegate* unmanaged<nint, byte, void> _showWindow;
     private Hold? _hold;
 
     private Framework.Framework? _framework;
@@ -225,6 +239,18 @@ internal sealed unsafe class PracticeMenuHooks
         text.AddTextSource(TextIdPrefix, id => Find(id)?.Label);
         text.AddTextSource(DescriptionIdPrefix, id => Find(id)?.Description);
         framework.Update += OnTick;
+        var showWindow = slots[VtShowWindow / 8];
+        if (scanner.Contains(showWindow) && Matches(showWindow, ShowWindowCode))
+        {
+            _showWindow = (delegate* unmanaged<nint, byte, void>)showWindow;
+            modals.Opened += OnModalOpened;
+            modals.Closed += OnModalClosed;
+        }
+        else
+        {
+            Logger.Warning("The Practice menu's window function is different: the menu will stay visible behind plugin modals.");
+        }
+
         IsInstalled = true;
         Logger.Info("Practice menu hooks installed.");
     }
@@ -445,7 +471,7 @@ internal sealed unsafe class PracticeMenuHooks
         }
 
         // Handlers can outlast the menu. Its fiber must not stay blocked then: the game may use it for another screen.
-        if (_hold is { } hold && (_hasOpened || _screen!() != hold.Screen))
+        if (_hold is { } hold && IsGone(hold))
         {
             Release(hold);
         }
@@ -470,7 +496,7 @@ internal sealed unsafe class PracticeMenuHooks
     /// <summary>Runs the entry's handlers, with the menu on hold until they are done.</summary>
     private void Trigger(PracticeMenuEntry entry)
     {
-        var hold = new Hold(_dispatch->Fiber, _screen!());
+        var hold = new Hold(_menu, _dispatch->Fiber, _screen!());
         _hold = hold;
         _dispatch->IsHeld = 1;
         _modals!.Block(hold.Fiber);
@@ -491,6 +517,48 @@ internal sealed unsafe class PracticeMenuHooks
         _hold = null;
         _dispatch->IsHeld = 0;
         _modals!.Unblock(hold.Fiber);
+        ShowWindow(hold, true);
+    }
+
+    /// <summary>The menu has closed since: it opened again, or the game went to another screen.</summary>
+    private bool IsGone(Hold hold) => _hasOpened || _screen!() != hold.Screen;
+
+    private void OnModalOpened()
+    {
+        if (_hold is { } hold)
+        {
+            ShowWindow(hold, false);
+        }
+    }
+
+    private void OnModalClosed()
+    {
+        if (_hold is not { IsHidden: true } hold)
+        {
+            return;
+        }
+
+        // A little later, so the menu stays away when the handler opens another modal.
+        _ = _framework!.RunOnTick(() =>
+        {
+            if (_hold == hold && !_modals!.IsBusy)
+            {
+                ShowWindow(hold, true);
+            }
+
+            return true;
+        }, TimeSpan.Zero, UnblockDelayTicks, CancellationToken.None);
+    }
+
+    private void ShowWindow(Hold hold, bool isShown)
+    {
+        if (hold.IsHidden != isShown || IsGone(hold))
+        {
+            return; // already so, or not this menu's window anymore
+        }
+
+        hold.IsHidden = !isShown;
+        _showWindow(hold.Menu, isShown ? (byte)1 : (byte)0);
     }
 
     private void PrepareRows()
@@ -542,6 +610,7 @@ internal sealed unsafe class PracticeMenuHooks
         }
 
         _hoveredRow = 0; // the row the cursor starts on counts as hovered again
+        _menu = menu;
         _hasOpened = true;
         _open!.Original(menu);
     }

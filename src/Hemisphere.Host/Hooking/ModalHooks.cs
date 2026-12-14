@@ -112,6 +112,24 @@ internal sealed unsafe class ModalHooks
     /// <summary>Tells whether a battle is on screen. Asked on the game thread.</summary>
     public Func<bool>? IsInBattle { get; set; }
 
+    /// <summary>Raised on the game thread after a modal opened.</summary>
+    public event Action? Opened;
+
+    /// <summary>Raised on the game thread when a modal has closed. Another one may be waiting (<see cref="IsBusy"/>).</summary>
+    public event Action? Closed;
+
+    /// <summary>Whether a modal is open or waiting to open. Game thread only.</summary>
+    public bool IsBusy
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _openHelp is not null || _openDialog is not null || _open.Count != 0 || !_queue.IsEmpty;
+            }
+        }
+    }
+
     public bool IsHelpInstalled => IsInstalled && _createHelpWidget != null;
 
     public bool IsCustomHelpInstalled => IsHelpInstalled && _reserveHelpPages != null;
@@ -350,6 +368,8 @@ internal sealed unsafe class ModalHooks
             {
                 Open(launcher, request);
             }
+
+            Opened?.Invoke();
         }
         catch (Exception ex)
         {
@@ -615,6 +635,7 @@ internal sealed unsafe class ModalHooks
             Unblock(request.Fiber);
             return true;
         }, TimeSpan.Zero, UnblockDelayTicks, CancellationToken.None);
+        Closed?.Invoke();
     }
 
     /// <summary>A zeroed MSVC <c>std::string</c> (0x20 bytes) filled with the game's own assign, so the game can free

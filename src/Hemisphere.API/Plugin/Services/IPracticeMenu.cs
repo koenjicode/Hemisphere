@@ -54,7 +54,7 @@ public interface IPracticeMenuEntry : IDisposable
 
     /// <summary>Raised on the game thread when the player chooses the entry; awaits continue there.</summary>
     /// <remarks>The menu stays open and takes no input until every handler's task has completed, so a modal shown and awaited
-    /// by a handler has the controls to itself. It takes input again earlier when the game goes to another screen. An
+    /// by a handler has the controls to itself. The menu hides while a modal is open. It takes input again earlier when the game goes to another screen. An
     /// exception thrown by a handler is logged and does not reach the game.</remarks>
     event Func<Task>? OnTriggered;
 

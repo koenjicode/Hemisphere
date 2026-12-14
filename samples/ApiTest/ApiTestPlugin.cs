@@ -165,7 +165,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
             Label = "API Test: Modal",
-            Description = "Shows a choice modal. This menu should not move behind it.",
+            Description = "Shows a choice modal. This menu should hide, and come back after it.",
             OnTriggered = () => Run("Practice menu: modal", TestChoice),
         });
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
