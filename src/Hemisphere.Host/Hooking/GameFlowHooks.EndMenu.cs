@@ -29,9 +29,9 @@ internal sealed unsafe partial class GameFlowHooks
     /// <summary>First ID handed to a plugin's own options. The game's are below 0x100.</summary>
     private const int FirstOwnOptionId = 0x4000;
 
-    /// <summary>Room in <see cref="EndMenuState"/>, whose layout the native code is written for. The menu itself draws fewer, see
-    /// <see cref="EndMenu.SafeAmountCount"/>.</summary>
-    private const int EndMenuCapacity = 32;
+    /// <summary>Room in <see cref="EndMenuState"/>, whose layout the native code is written for, so that has to change with
+    /// this number.</summary>
+    private const int EndMenuCapacity = EndMenu.MaxOptions;
 
     private const int EndMenuTypeVersusCpu = 0xE;
     private const int ReopenEndMenu = -1;
@@ -207,12 +207,12 @@ internal sealed unsafe partial class GameFlowHooks
             return false;
         }
 
-        if (match.EndMenu.Count > EndMenu.SafeAmountCount)
+        if (match.EndMenu.Count > EndMenu.MaxOptions)
         {
-            session.Log.Warning($"The end menu has {match.EndMenu.Count} options; only the first {EndMenu.SafeAmountCount} are shown.");
+            session.Log.Warning($"The end menu has {match.EndMenu.Count} options; only the first {EndMenu.MaxOptions} are shown.");
         }
 
-        EndMenuOption[] options = [.. match.EndMenu.Take(EndMenu.SafeAmountCount)];
+        EndMenuOption[] options = [.. match.EndMenu.Take(EndMenu.MaxOptions)];
         if (_nextEndMenuTextId + options.Length > EndMenuTextIds)
         {
             _nextEndMenuTextId = 0;
@@ -252,6 +252,8 @@ internal sealed unsafe partial class GameFlowHooks
         {
             return;
         }
+
+        UpdateEndMenuLayout(menu);
 
         var picked = Volatile.Read(ref _endMenuState->Picked);
         if (picked <= 0 || picked > menu.Options.Length)
@@ -337,6 +339,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         _endMenu = null;
+        ResetEndMenuLayout();
         _endMenuState->IsActive = 0;
         ReleaseEndMenu((int)EndMenuItem.MainMenu);
     }

@@ -126,7 +126,7 @@ internal sealed unsafe partial class GameFlowHooks
     /// <summary>Raised on the game thread (from the framework queue, outside the game's fibers).</summary>
     public event Action<GameScreen>? ScreenChanged;
 
-    public void Install(Framework.Framework framework, MainMenuHooks mainMenu, GameData gameData, SigScanner scanner, GameAddresses addresses)
+    public void Install(Framework.Framework framework, MainMenuHooks mainMenu, GameData gameData, WidgetStore widgets, SigScanner scanner, GameAddresses addresses)
     {
         if (scanner.TryScan(BackPromptCheck, out var check))
         {
@@ -141,6 +141,7 @@ internal sealed unsafe partial class GameFlowHooks
         _framework = framework;
         _gameData = gameData;
         _mainMenu = mainMenu;
+        _widgets = widgets;
         var updateScene = GameSequence.Addresses.UpdateScene.Value;
         if (updateScene == 0)
         {

@@ -125,8 +125,9 @@ public static class EntryPoint
         _modalHooks = new ModalHooks();
         _modalHooks.Install(addresses, _mainMenuHooks, _framework);
 
+        var widgets = new WidgetStore(_framework);
         _gameFlowHooks = new GameFlowHooks();
-        _gameFlowHooks.Install(_framework, _mainMenuHooks, _gameData, scanner, addresses);
+        _gameFlowHooks.Install(_framework, _mainMenuHooks, _gameData, widgets, scanner, addresses);
         _modalHooks.CurrentScreen = () => _gameFlowHooks.CurrentScreen;
 
         var overlay = new GameOverlay(_framework, _modalHooks, () => _gameFlowHooks.CurrentScreen);
@@ -144,7 +145,7 @@ public static class EntryPoint
 
         // Host-wide objects the per-plugin services are built from; the scanner and addresses are also shared
         // with every plugin as services.
-        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _music, songList, quickSelectLists, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, battleState, battlePlayers);
+        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _music, songList, quickSelectLists, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, battleState, battlePlayers, widgets);
         Logger.Info($"Plugin services: {string.Join(", ", services.ServiceTypes.Select(static t => t.Name))}.");
         _plugins = new PluginManager(Path.Combine(hemisphereDirectory, "plugins"), services);
 

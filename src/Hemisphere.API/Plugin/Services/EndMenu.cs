@@ -127,9 +127,13 @@ public sealed class EndMenuOption
 /// </example>
 public sealed class EndMenu : IReadOnlyList<EndMenuOption>
 {
-    /// <summary>How many options the game's menu can draw properly. When there are more, only the first ones are shown and a
-    /// warning is logged.</summary>
-    public const int SafeAmountCount = 10;
+    /// <summary>How many options fit comfortably where the game puts its menu. With more, the menu moves up by half an option for
+    /// each, so its bottom stays in the same place.</summary>
+    public const int SafeAmountCount = 8;
+
+    /// <summary>How many options Hemisphere has room for, which is more than fit on the screen. When there are more, only the
+    /// first ones are shown and a warning is logged.</summary>
+    public const int MaxOptions = 32;
 
     private readonly List<EndMenuOption> _options = [];
 

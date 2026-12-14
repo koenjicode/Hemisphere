@@ -1,3 +1,4 @@
+using System.Numerics;
 using Hemisphere;
 using Hemisphere.Data;
 using Hemisphere.IoC;
@@ -26,6 +27,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     [PluginService] private IMusic Music { get; set; } = null!;
     [PluginService] private IJukebox Jukebox { get; set; } = null!;
     [PluginService] private IQuickSelect QuickSelect { get; set; } = null!;
+    [PluginService] private IWidgets Widgets { get; set; } = null!;
     [PluginService] private IBattle Battle { get; set; } = null!;
     [PluginService] private ICustomGameModes CustomGameModes { get; set; } = null!;
 
@@ -72,6 +74,12 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         AddQuickSelectTests(_tab);
         AddDataTests(_tab);
         AddBattleTests(_tab);
+        MainMenu.AddEntry(_tab, new MainMenuEntryOptions
+        {
+            Label = "Widgets",
+            Description = "Moves this menu, then one part of it, hides the part, and puts all back. The menu's parts are logged.",
+            OnTriggered = Test("Widgets", () => TestWidgets("WBP_UI_MainMenu")),
+        });
         AddPracticeMenuTests();
     }
 
@@ -225,6 +233,13 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 Music.Release();
                 return Task.CompletedTask;
             }),
+        });
+
+        PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Widgets",
+            Description = "Moves this menu, then one part of it, hides the part, and puts all back. The menu's parts are logged.",
+            OnTriggered = () => Run("Practice menu: widgets", () => TestWidgets("WBP_UI_PracticeMenu")),
         });
 
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
@@ -404,6 +419,52 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     }
 
     // ---- Music and the Jukebox ---------------------------------------------------------------------------------
+
+    /// <summary>Check by eye: the menu goes down and comes back, then one part of it goes right, disappears and comes
+    /// back.</summary>
+    private async Task TestWidgets(string name)
+    {
+        Check("Find returns null for a widget that does not exist", Widgets.Find("WBP_Hemisphere_None") is null);
+        var menu = Widgets.Find(name);
+        Check($"Find returns {name}", menu is not null);
+        if (menu is null)
+        {
+            return;
+        }
+
+        Log.Info($"Widgets: {Widgets.FindAll(name).Count} with this name; using {menu}.");
+        Widgets.LogTree(menu);
+
+        Log.Info("Widgets: the menu should be lower for a second.");
+        menu.Offset = new Vector2(0, 200);
+        Check("Offset returns what was set", menu.Offset == new Vector2(0, 200));
+        await Framework.DelayTicks(60);
+        menu.Reset();
+        Check("Reset puts the offset back to zero", menu.Offset == Vector2.Zero);
+
+        var root = menu.Children.FirstOrDefault();
+        var part = root?.Children.OrderByDescending(static c => c.Size.X * c.Size.Y)
+            .FirstOrDefault(static c => c.Visibility is not (WidgetVisibility.Collapsed or WidgetVisibility.Hidden));
+        Check("The menu has a part to change", part is not null);
+        if (root is null || part is null)
+        {
+            return;
+        }
+
+        Check("Parent of a part is the panel it is in", root.Equals(part.Parent));
+        Check("FindPart finds the part", part.Equals(menu.FindPart(part.Name)));
+
+        await Framework.DelayTicks(60);
+        Log.Info($"Widgets: {part} should be to the right for a second, then hidden for a second.");
+        var visibility = part.Visibility;
+        part.Offset = new Vector2(300, 0);
+        await Framework.DelayTicks(60);
+        part.Visibility = WidgetVisibility.Hidden;
+        Check("Visibility returns what was set", !part.IsValid || part.Visibility == WidgetVisibility.Hidden);
+        await Framework.DelayTicks(60);
+        part.Reset();
+        Check("Reset puts the visibility back", !part.IsValid || part.Visibility == visibility);
+    }
 
     /// <summary>Check by eye and ear: the list has tabs and songs, the chosen song plays at once and gets the playing mark, and it
     /// plays on after the list has closed.</summary>
