@@ -665,8 +665,11 @@ internal sealed unsafe partial class GameFlowHooks
                 break;
         }
 
-        // The mode's rules above put the player's own round count there.
-        if (options.RoundCount is { } rounds && mode is GameMode.Versus or GameMode.TekkenBall)
+        // The mode's rules above put the player's own round count there, or that of "Fixed Rules", which a custom mode's match
+        // keeps.
+        var hasFixedRules = _session is not null
+            && MatchSettings.Instance()->TournamentFlags.HasFlag(MatchTournamentFlags.FixedRules);
+        if (options.RoundCount is { } rounds && !hasFixedRules && mode is GameMode.Versus or GameMode.TekkenBall)
         {
             MatchSettings.Instance()->RoundsToWin = Math.Clamp(rounds, 1, MatchSettings.MaxRoundsToWin);
         }

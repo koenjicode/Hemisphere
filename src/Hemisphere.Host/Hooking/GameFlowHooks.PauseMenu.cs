@@ -514,7 +514,7 @@ internal sealed unsafe partial class GameFlowHooks
             0x75, 0xE9,                                                   // 134 jne wait
             0x8B, 0x05, 0x20, 0xFF, 0xFF, 0xFF,                           // 136 mov eax, dword [Command]
             0x83, 0xF8, 0x01,                                             // 13C cmp eax, 1
-            0x0F, 0x86, 0xDF, 0x00, 0x00, 0x00,                           // 13F jbe return
+            0x0F, 0x86, 0xEE, 0x00, 0x00, 0x00,                           // 13F jbe return
             0xFF, 0x15, 0xCD, 0xFE, 0xFF, 0xFF,                           // 145 call [GetReplay]
             0x48, 0x85, 0xC0,                                             // 14B test rax, rax
             0x74, 0x09,                                                   // 14E je fade
@@ -533,42 +533,45 @@ internal sealed unsafe partial class GameFlowHooks
             0xB9, 0x06, 0x00, 0x00, 0x00,                                 // 185 mov ecx, 6
             0xFF, 0x15, 0x78, 0xFE, 0xFF, 0xFF,                           // 18A call [SetChoice]
             0xB8, 0x01, 0x00, 0x00, 0x00,                                 // 190 mov eax, 1
-            0xE9, 0x8A, 0x00, 0x00, 0x00,                                 // 195 jmp return
-            0x80, 0xBB, 0xAB, 0x00, 0x00, 0x00, 0x00,                     // 19A restart: cmp byte [rbx + ABh], 0
-            0x74, 0x44,                                                   // 1A1 je rules
-            0xC6, 0x83, 0xAB, 0x00, 0x00, 0x00, 0x00,                     // 1A3 mov byte [rbx + ABh], 0
-            0x48, 0x8B, 0xCB,                                             // 1AA mov rcx, rbx
-            0x48, 0x8B, 0xD6,                                             // 1AD mov rdx, rsi
-            0x48, 0x8B, 0x01,                                             // 1B0 mov rax, [rcx]
-            0xFF, 0x90, 0xC0, 0x00, 0x00, 0x00,                           // 1B3 call [rax + C0h]
-            0x48, 0x8B, 0x05, 0x68, 0xFE, 0xFF, 0xFF,                     // 1B9 mov rax, [Sound]
-            0x48, 0x8B, 0x08,                                             // 1C0 mov rcx, [rax]
-            0x48, 0x85, 0xC9,                                             // 1C3 test rcx, rcx
-            0x74, 0x1F,                                                   // 1C6 je rules
-            0xFF, 0x15, 0x62, 0xFE, 0xFF, 0xFF,                           // 1C8 call [GetSound]
-            0x48, 0x85, 0xC0,                                             // 1CE test rax, rax
-            0x74, 0x14,                                                   // 1D1 je rules
-            0x48, 0x8B, 0xC8,                                             // 1D3 mov rcx, rax
-            0xBA, 0x86, 0x01, 0x00, 0x00,                                 // 1D6 mov edx, 186h
-            0x41, 0xB8, 0xFF, 0xFF, 0xFF, 0xFF,                           // 1DB mov r8d, -1
-            0x48, 0x8B, 0x01,                                             // 1E1 mov rax, [rcx]
-            0xFF, 0x50, 0x28,                                             // 1E4 call [rax + 28h]
-            0x48, 0x8B, 0x0D, 0x62, 0xFE, 0xFF, 0xFF,                     // 1E7 rules: mov rcx, [Rules]
-            0x33, 0xD2,                                                   // 1EE xor edx, edx
-            0xFF, 0x15, 0x42, 0xFE, 0xFF, 0xFF,                           // 1F0 call [Prepare]
-            0x48, 0x8B, 0x0D, 0x53, 0xFE, 0xFF, 0xFF,                     // 1F6 mov rcx, [Rules]
-            0x48, 0x8B, 0xD6,                                             // 1FD mov rdx, rsi
-            0xFF, 0x15, 0x3A, 0xFE, 0xFF, 0xFF,                           // 200 call [Reset]
-            0x48, 0x8B, 0x0D, 0x43, 0xFE, 0xFF, 0xFF,                     // 206 mov rcx, [Rules]
-            0x48, 0x8B, 0xD6,                                             // 20D mov rdx, rsi
-            0x41, 0xB8, 0x01, 0x00, 0x00, 0x00,                           // 210 mov r8d, 1
-            0x41, 0xB9, 0x01, 0x00, 0x00, 0x00,                           // 216 mov r9d, 1
-            0xFF, 0x15, 0x26, 0xFE, 0xFF, 0xFF,                           // 21C call [Restart]
-            0x33, 0xC0,                                                   // 222 xor eax, eax
-            0x48, 0x83, 0xC4, 0x28,                                       // 224 return: add rsp, 28h
-            0x5E,                                                         // 228 pop rsi
-            0x5B,                                                         // 229 pop rbx
-            0xC3,                                                         // 22A ret
+            0xE9, 0x99, 0x00, 0x00, 0x00,                                 // 195 jmp return
+            0x48, 0x8B, 0xCB,                                             // 19A restart: mov rcx, rbx
+            0x48, 0x8B, 0x01,                                             // 19D mov rax, [rcx]
+            0xFF, 0x90, 0xA0, 0x00, 0x00, 0x00,                           // 1A0 call [rax + A0h]
+            0x80, 0xBB, 0xAB, 0x00, 0x00, 0x00, 0x00,                     // 1A6 cmp byte [rbx + ABh], 0
+            0x74, 0x44,                                                   // 1AD je rules
+            0xC6, 0x83, 0xAB, 0x00, 0x00, 0x00, 0x00,                     // 1AF mov byte [rbx + ABh], 0
+            0x48, 0x8B, 0xCB,                                             // 1B6 mov rcx, rbx
+            0x48, 0x8B, 0xD6,                                             // 1B9 mov rdx, rsi
+            0x48, 0x8B, 0x01,                                             // 1BC mov rax, [rcx]
+            0xFF, 0x90, 0xC0, 0x00, 0x00, 0x00,                           // 1BF call [rax + C0h]
+            0x48, 0x8B, 0x05, 0x5C, 0xFE, 0xFF, 0xFF,                     // 1C5 mov rax, [Sound]
+            0x48, 0x8B, 0x08,                                             // 1CC mov rcx, [rax]
+            0x48, 0x85, 0xC9,                                             // 1CF test rcx, rcx
+            0x74, 0x1F,                                                   // 1D2 je rules
+            0xFF, 0x15, 0x56, 0xFE, 0xFF, 0xFF,                           // 1D4 call [GetSound]
+            0x48, 0x85, 0xC0,                                             // 1DA test rax, rax
+            0x74, 0x14,                                                   // 1DD je rules
+            0x48, 0x8B, 0xC8,                                             // 1DF mov rcx, rax
+            0xBA, 0x86, 0x01, 0x00, 0x00,                                 // 1E2 mov edx, 186h
+            0x41, 0xB8, 0xFF, 0xFF, 0xFF, 0xFF,                           // 1E7 mov r8d, -1
+            0x48, 0x8B, 0x01,                                             // 1ED mov rax, [rcx]
+            0xFF, 0x50, 0x28,                                             // 1F0 call [rax + 28h]
+            0x48, 0x8B, 0x0D, 0x56, 0xFE, 0xFF, 0xFF,                     // 1F3 rules: mov rcx, [Rules]
+            0x33, 0xD2,                                                   // 1FA xor edx, edx
+            0xFF, 0x15, 0x36, 0xFE, 0xFF, 0xFF,                           // 1FC call [Prepare]
+            0x48, 0x8B, 0x0D, 0x47, 0xFE, 0xFF, 0xFF,                     // 202 mov rcx, [Rules]
+            0x48, 0x8B, 0xD6,                                             // 209 mov rdx, rsi
+            0xFF, 0x15, 0x2E, 0xFE, 0xFF, 0xFF,                           // 20C call [Reset]
+            0x48, 0x8B, 0x0D, 0x37, 0xFE, 0xFF, 0xFF,                     // 212 mov rcx, [Rules]
+            0x48, 0x8B, 0xD6,                                             // 219 mov rdx, rsi
+            0x41, 0xB8, 0x01, 0x00, 0x00, 0x00,                           // 21C mov r8d, 1
+            0x41, 0xB9, 0x01, 0x00, 0x00, 0x00,                           // 222 mov r9d, 1
+            0xFF, 0x15, 0x1A, 0xFE, 0xFF, 0xFF,                           // 228 call [Restart]
+            0xB8, 0x01, 0x00, 0x00, 0x00,                                 // 22E mov eax, 1
+            0x48, 0x83, 0xC4, 0x28,                                       // 233 return: add rsp, 28h
+            0x5E,                                                         // 237 pop rsi
+            0x5B,                                                         // 238 pop rbx
+            0xC3,                                                         // 239 ret
         ];
 
         // The game cancels a fiber by throwing a C++ exception out of the wait, which has to pass through the action.

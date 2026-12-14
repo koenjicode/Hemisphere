@@ -130,6 +130,23 @@ public sealed record BattleSetup
     /// <see cref="PausedMatch"/> for what a bind can do with the match.</remarks>
     public PauseMenu? PauseMenu { get; init; }
 
+    /// <summary>How the player can open the pause menu.</summary>
+    public PauseMenuType PauseMenuType { get; init; }
+
+    /// <summary>Hides the win streak of both players.</summary>
+    public bool HideWinStreak { get; init; }
+
+    /// <summary>The player cannot skip the intros and outros.</summary>
+    public bool DisableIntroAndOutroSkipping { get; init; }
+
+    /// <summary>Follow the player's own Tournament Settings. By default they have no effect on the match.</summary>
+    /// <remarks>Each option the player turned on replaces what this setup has: <see cref="PauseMenuType"/>,
+    /// <see cref="HideWinStreak"/>, <see cref="DisableIntroAndOutroSkipping"/>, and with "Fixed Rules" also
+    /// <see cref="BattleOptions.RoundCount"/>, for 3 rounds of 60 seconds. Options that are off change nothing. The rematch
+    /// options only count for the game's own after-battle menu. To read the player's choices, use
+    /// <see cref="IPlayerSettings.Tournament"/>.</remarks>
+    public bool TournamentModeEnabled { get; init; }
+
     /// <summary>Text for the spot where Arcade shows "Stage 1" or "Final Stage"; null shows nothing.</summary>
     public string? StageText { get; init; }
 

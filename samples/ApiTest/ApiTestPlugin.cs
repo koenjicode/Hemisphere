@@ -23,6 +23,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     [PluginService] private IModalGui Modal { get; set; } = null!;
     [PluginService] private IGameData GameData { get; set; } = null!;
     [PluginService] private IUnlocks Unlocks { get; set; } = null!;
+    [PluginService] private IPlayerSettings PlayerSettings { get; set; } = null!;
     [PluginService] private IGameFlow GameFlow { get; set; } = null!;
     [PluginService] private IMusic Music { get; set; } = null!;
     [PluginService] private IJukebox Jukebox { get; set; } = null!;
@@ -620,6 +621,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             new() { Label = "Game Data", Description = "Looks up fighters and stages.", OnTriggered = Test("Game data", TestGameData) },
             new() { Label = "Game Info", Description = "The game's version, language and connection.", OnTriggered = Test("Game info", TestGame) },
             new() { Label = "Unlocks", Description = "Lists the fighters and stages you can pick.", OnTriggered = Test("Unlocks", TestUnlocks) },
+            new() { Label = "Player Settings", Description = "Your Tournament Settings, to compare with the game's options.", OnTriggered = Test("Player settings", () => Log.Info($"{PlayerSettings.Tournament}")) },
         ],
     });
 

@@ -7,9 +7,12 @@ namespace ApiTest;
 /// <summary>A small custom game mode: one-round matches against Kazuya, each on another stage, with a post menu that has an
 /// option for each way to end a match, and for a few versions of the game's own end menu. The pause menu has an option for each
 /// thing a bind can do with the match. Every second match has Arcade's menus, with the pause menu edited instead of
-/// replaced.</summary>
+/// replaced. Both menus can change how the next match handles pausing, the win streak and skipping intros.</summary>
 public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui modal, IPluginLog log) : CustomGameMode
 {
+    // What "Rules of the next match" chose. PauseMenu, StageText and the rest are added for each match.
+    private BattleSetup _rules = new();
+
     public override string Id => "api-test";
 
     public override async Task RunAsync(ModeContext ctx)
@@ -45,7 +48,7 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
                         Stage = stage,
                         RoundCount = 1,
                     },
-                    new BattleSetup
+                    _rules with
                     {
                         Menus = number % 2 == 0 ? BattleMenus.Arcade : BattleMenus.Versus,
                         StageText = $"API Test {number}",
@@ -58,6 +61,7 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
                                 new SelectableOption("Rematch", match.Rematch),
                                 new SelectableOption("Next stage", match.End),
                                 new SelectableOption("Show a modal", ShowModal),
+                                new SelectableOption("Rules of the next match", ChooseRules),
                                 new SelectableOption("End menu: original", () => match.PostMenu = null),
                                 new SelectableOption("End menu: edited", () =>
                                 {
@@ -109,6 +113,7 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
         pauseMenu.Add(PauseMenuItem.ControllerSetup);
         pauseMenu.Add(PauseMenuItem.PhotoMode);
         pauseMenu.Add(new SelectableOption("Show a modal", ShowModal));
+        pauseMenu.Add(new SelectableOption("Rules of the next match", ChooseRules));
         pauseMenu.Add(new PauseMenuOption("Modal, then resume", async match =>
         {
             await ShowModal();
@@ -201,6 +206,31 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
             Options = ["OK", "Also OK"],
         });
         log.Info($"Mode: the modal returned {answer}.");
+    }
+
+    // Also on the post menu, because a match that cannot be paused has no other way back. A rematch keeps the old rules.
+    private async Task ChooseRules()
+    {
+        (string Name, BattleSetup Rules)[] choices =
+        [
+            ("Normal", new BattleSetup()),
+            ("Hold to pause", new BattleSetup { PauseMenuType = PauseMenuType.Hold }),
+            ("No pausing", new BattleSetup { PauseMenuType = PauseMenuType.Disabled }),
+            ("No win streak, no skipping", new BattleSetup { HideWinStreak = true, DisableIntroAndOutroSkipping = true }),
+            ("My Tournament Settings", new BattleSetup { TournamentModeEnabled = true }),
+        ];
+        var answer = await modal.ShowChoice(new ModalChoiceOptions
+        {
+            Text = "Rules of the next match",
+            Options = [.. choices.Select(choice => choice.Name)],
+        });
+        if (answer < 0 || answer >= choices.Length)
+        {
+            return;
+        }
+
+        _rules = choices[answer].Rules;
+        log.Info($"Mode: the next match has the rules '{choices[answer].Name}'.");
     }
 
     private Stage NextStage(int match)

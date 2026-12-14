@@ -147,6 +147,7 @@ internal sealed unsafe partial class GameFlowHooks
                 return true;
             }
 
+            ApplyTournamentFlags(((ModeStep.Battle)session.Current!).Setup);
             PrepareLoading(sequence, first);
             return false;
         }
@@ -186,10 +187,57 @@ internal sealed unsafe partial class GameFlowHooks
         OpenStep(session, step, sequence);
         if (battle is not null)
         {
+            ApplyTournamentFlags(((ModeStep.Battle)step).Setup);
             PrepareLoading(sequence, battle);
         }
 
         return true;
+    }
+
+    /// <summary>Replaces the Tournament Settings of the match, which Versus took from the player's when it started. Call it
+    /// before <see cref="PrepareLoading"/>, where the game reads "Fixed Rules". The game clears them when the mode ends.</summary>
+    private static void ApplyTournamentFlags(BattleSetup setup)
+    {
+        var pauseMenu = setup.PauseMenuType;
+        var flags = MatchTournamentFlags.None;
+        if (setup.HideWinStreak)
+        {
+            flags |= MatchTournamentFlags.HideWinStreak;
+        }
+
+        if (setup.DisableIntroAndOutroSkipping)
+        {
+            flags |= MatchTournamentFlags.DisableIntroSkip;
+        }
+
+        if (setup.TournamentModeEnabled)
+        {
+            if (!PlayerSettings.TryReadTournament(out var player))
+            {
+                Logger.Warning("The player's Tournament Settings are not available on this game version.");
+            }
+
+            flags |= (player.IsEnabled ? MatchTournamentFlags.Enabled : 0)
+                | (player.FixedRules ? MatchTournamentFlags.FixedRules : 0)
+                | (player.ConfirmRematch ? MatchTournamentFlags.ConfirmRematch : 0)
+                | (player.HideWinStreak ? MatchTournamentFlags.HideWinStreak : 0)
+                | (player.DisableIntroAndOutroSkipping ? MatchTournamentFlags.DisableIntroSkip : 0)
+                | (player.RandomStageRematch ? MatchTournamentFlags.RandomStageRematch : 0);
+            if (player.PauseMenu != PauseMenuType.Enabled)
+            {
+                pauseMenu = player.PauseMenu;
+            }
+        }
+
+        flags |= pauseMenu switch
+        {
+            PauseMenuType.Hold => MatchTournamentFlags.PauseHold,
+            PauseMenuType.Disabled => MatchTournamentFlags.PauseDisabled,
+            _ => 0,
+        };
+
+        // Without this flag the game ignores the others.
+        MatchSettings.Instance()->TournamentFlags = flags == 0 ? flags : flags | MatchTournamentFlags.Enabled;
     }
 
     /// <summary>After the scene update, before the sequence reads its result.</summary>
