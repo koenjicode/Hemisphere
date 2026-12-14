@@ -77,6 +77,35 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
         return true;
     }
 
+    /// <summary>Runs what the plugin bound to a picked end menu option, if anything. False when that failed. Never throws. Game
+    /// thread only.</summary>
+    public async Task<bool> RunEndMenuBind(EndMenuOption option)
+    {
+        if (option.OnSelected is not { } bind)
+        {
+            return true;
+        }
+
+        try
+        {
+            return await _framework.Run(async () =>
+            {
+                await bind();
+                return true;
+            }, _disposed.Token).WaitAsync(_disposed.Token);
+        }
+        catch (OperationCanceledException) when (_disposed.IsCancellationRequested)
+        {
+            // The plugin was unloaded.
+            return false;
+        }
+        catch (Exception ex)
+        {
+            _log.Error($"The bind of end menu option '{option}' threw.", ex);
+            return false;
+        }
+    }
+
     private async Task RunCompleted(BattleSetup setup, FinishedMatch match)
     {
         try
@@ -176,18 +205,41 @@ internal enum MatchEnding
 }
 
 /// <inheritdoc/>
-internal sealed class DecidedMatch(int? winnerIndex, bool playerWon, float player1Health, float player2Health) : FinishedMatch
+internal sealed class DecidedMatch : FinishedMatch
 {
+    private readonly int? _winnerIndex;
+    private readonly bool _playerWon;
+    private readonly float _player1Health;
+    private readonly float _player2Health;
+
     // A MatchEnding, or -1. The plugin may set it from any thread.
     private int _ending = -1;
 
-    public override int? WinnerIndex => winnerIndex;
+    /// <param name="winnerIndex">See <see cref="WinnerIndex"/>.</param>
+    /// <param name="playerWon">See <see cref="PlayerWon"/>.</param>
+    /// <param name="player1Health">See <see cref="Player1Health"/>.</param>
+    /// <param name="player2Health">See <see cref="Player2Health"/>.</param>
+    /// <param name="endMenu">The menu the game would show.</param>
+    public DecidedMatch(int? winnerIndex, bool playerWon, float player1Health, float player2Health, EndMenu endMenu)
+    {
+        _winnerIndex = winnerIndex;
+        _playerWon = playerWon;
+        _player1Health = player1Health;
+        _player2Health = player2Health;
+        OriginalEndMenu = endMenu;
+        EndMenu = [.. endMenu];
+    }
 
-    public override bool PlayerWon => playerWon;
+    public override int? WinnerIndex => _winnerIndex;
 
-    public override float Player1Health => player1Health;
+    public override bool PlayerWon => _playerWon;
 
-    public override float Player2Health => player2Health;
+    public override float Player1Health => _player1Health;
+
+    public override float Player2Health => _player2Health;
+
+    /// <summary><see cref="FinishedMatch.EndMenu"/> as the plugin got it.</summary>
+    public EndMenu OriginalEndMenu { get; }
 
     /// <summary>How the plugin ended the match; null when it did not.</summary>
     public MatchEnding? Ending => Volatile.Read(ref _ending) is >= 0 and var ending ? (MatchEnding)ending : null;

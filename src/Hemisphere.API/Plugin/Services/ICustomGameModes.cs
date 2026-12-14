@@ -130,8 +130,8 @@ public sealed record BattleSetup
 
     /// <summary>
     /// Runs when the match is decided, before its post menu. The handler can end the match itself, such as with
-    /// <see cref="FinishedMatch.End"/>, or set its own menu with <see cref="FinishedMatch.PostMenu"/>. When it does neither, the
-    /// game shows the original menu. For a handler that awaits something, use <see cref="OnCompletedAsync"/>.
+    /// <see cref="FinishedMatch.End"/>, change the game's menu with <see cref="FinishedMatch.EndMenu"/>, or show its own before
+    /// that with <see cref="FinishedMatch.PostMenu"/>. When it does nothing, the game shows the original menu. For a handler that awaits something, use <see cref="OnCompletedAsync"/>.
     /// </summary>
     /// <remarks>
     /// Runs on the game thread, again after each rematch, and not at all when the player leaves from the pause menu. Its errors
@@ -183,6 +183,8 @@ public sealed record SelectableOption(string Text, Func<Task> OnSelected)
 /// </summary>
 public abstract class FinishedMatch
 {
+    private EndMenu _endMenu = [];
+
     /// <summary>The player index of the winner, 0 for the left side and 1 for the right side, or null when nobody
     /// won.</summary>
     public abstract int? WinnerIndex { get; }
@@ -197,15 +199,38 @@ public abstract class FinishedMatch
     /// <summary>Health of <see cref="BattleOptions.Player2"/>, as <see cref="Player1Health"/>.</summary>
     public abstract float Player2Health { get; }
 
-    /// <summary>The options of the menu that opens once the match's handler is done; null or empty for the original menu of
-    /// <see cref="BattleSetup.Menus"/>.</summary>
+    /// <summary>The options of a menu of the plugin's own, which opens once the match's handler is done; null or empty for none.
+    /// The original menu (<see cref="EndMenu"/>) does not open then, unless an option's bind sets this to null.</summary>
     /// <remarks>On the original menu a retry is a <see cref="Rematch"/>, and Arcade's win window, which it shows after a won
     /// match, is an <see cref="End"/>. Every other exit goes to the main menu, Character select included: a mode that wants that
-    /// option sets its own menu.
+    /// option gives it a bind with <see cref="Services.EndMenu.Bind(EndMenuItem, Action)"/>, or sets its own menu.
     /// <para>The menu closes when the player picks an option, and then the option's bind runs. When the bind returns
     /// without ending the match, such as when the player said no to a modal, the menu opens again with the options this has
     /// by then. When a bind fails, the error is logged and the original menu opens.</para></remarks>
     public IReadOnlyList<SelectableOption>? PostMenu { get; set; }
+
+    /// <summary>The options of the game's own menu after the match. It starts with the ones the game would show, from top to
+    /// bottom; change them before the menu opens, or set a whole new list.</summary>
+    /// <remarks>
+    /// Left as it is, or empty, the game shows the original menu of <see cref="BattleSetup.Menus"/>. A changed one always looks
+    /// like Versus's, also in place of Arcade's win window and Arcade's menu after a loss. That last one has Change difficulty,
+    /// which cannot be in a changed menu.
+    /// <para>The game's options do what they do in the game unless they have a bind: the rematches play the match again and the
+    /// handler then runs again, and the others end the mode. <see cref="EndMenuItem.NextOpponent"/> ends the match.</para>
+    /// <para>The menu stays on screen while a bind runs. When the bind returns without ending the match, the player can pick
+    /// again; changes to the options do not show then. When it fails, the error is logged and the player can pick again too, or
+    /// the mode ends if every option has a bind.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">The value is null.</exception>
+    public EndMenu EndMenu
+    {
+        get => _endMenu;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _endMenu = value;
+        }
+    }
 
     /// <summary>Plays the same match again, without a loading screen. <see cref="ModeContext.Battle"/> does not return
     /// yet.</summary>

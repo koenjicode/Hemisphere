@@ -154,6 +154,7 @@ internal sealed unsafe partial class GameFlowHooks
             _arcadeOpponentHook.Enable();
             BuildMatchEnd(scanner);
             InstallPostMenu(text);
+            BuildEndMenu(text, scanner, addresses);
         }
 
         var createHud = BattleHud.Addresses.CreateWidget.Value;
@@ -207,7 +208,7 @@ internal sealed unsafe partial class GameFlowHooks
         var wanted = WantsArcadeMenus ? _arcadeMenuOffset : _versusMenuOffset;
         if (_matchEnd != null)
         {
-            _matchEnd->Menu = _versusMenuCall + 5 + wanted;
+            _matchEnd->Menu = _versusMenuCall + 5 + (_endMenu is null ? wanted : _versusMenuOffset);
             UpdateMatchEnd(sequence);
             if (_session?.Current is ModeStep.Battle { HasHandler: true })
             {
@@ -243,13 +244,17 @@ internal sealed unsafe partial class GameFlowHooks
             _deciding = null;
             _decidedMatch = null;
             ClosePostMenu();
+            CloseEndMenu();
             return;
         }
 
         if (_matchEnd->IsWaiting == 0 || _matchEnd->Command != MatchEndCommand.None)
         {
+            UpdateEndMenu();
             return;
         }
+
+        CloseEndMenu(); // of the match before a rematch
 
         if (_session is not { Current: ModeStep.Battle step } session)
         {
@@ -282,8 +287,8 @@ internal sealed unsafe partial class GameFlowHooks
 
             step.IsRematching = false;
             _decidedMatch = ReadFinishedMatch(step);
-            var match = _decidedMatch;
-            _deciding = session.Owner.FinishMatch(step.Setup, match, (options, cursor) => ShowPostMenu(match, options, cursor));
+            var decided = _decidedMatch;
+            _deciding = session.Owner.FinishMatch(step.Setup, decided, (options, cursor) => ShowPostMenu(decided, options, cursor));
         }
 
         UpdatePostMenu();
@@ -292,11 +297,14 @@ internal sealed unsafe partial class GameFlowHooks
             return;
         }
 
-        var ending = _decidedMatch!.Ending;
+        var match = _decidedMatch!;
+        var ending = match.Ending;
         _deciding = null;
         _decidedMatch = null;
         ClosePostMenu();
-        Logger.Info($"Custom mode '{session.Id}': the match ends with {ending?.ToString() ?? "the original menu"}.");
+        var isEdited = ending is null && OpenEditedEndMenu(session, step, match);
+        Logger.Info($"Custom mode '{session.Id}': the match ends with "
+                    + $"{ending?.ToString() ?? (isEdited ? "the edited menu" : "the original menu")}.");
         switch (ending)
         {
             case MatchEnding.Rematch:
@@ -314,17 +322,25 @@ internal sealed unsafe partial class GameFlowHooks
                 break;
 
             default:
+                if (isEdited)
+                {
+                    // Also in place of Arcade's menus: this one knows every option.
+                    _matchEnd->Menu = _versusMenuCall + 5 + _versusMenuOffset;
+                }
+
                 _matchEnd->Command = MatchEndCommand.Menu;
                 break;
         }
     }
 
-    private static DecidedMatch ReadFinishedMatch(ModeStep.Battle step)
+    private DecidedMatch ReadFinishedMatch(ModeStep.Battle step)
     {
         var battle = BattleModule.Instance();
         int? winner = battle != null && battle->WinnerSide <= 1 ? battle->WinnerSide : null;
         var player1 = step.Options.Player1Side == PlayerSide.P2 ? 1 : 0;
-        return new DecidedMatch(winner, winner == player1, BattleWatcher.GetHealth(player1), BattleWatcher.GetHealth(1 - player1));
+        var playerWon = winner == player1;
+        return new DecidedMatch(winner, playerWon, BattleWatcher.GetHealth(player1), BattleWatcher.GetHealth(1 - player1),
+            CreateEndMenu(step, playerWon));
     }
 
     private void EndMatch(ModeStep.Battle step, MatchEnding ending, int choice)

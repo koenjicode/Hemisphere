@@ -27,7 +27,7 @@ internal abstract class ModeStep
         /// <summary>What the plugin ended the match with; not set for a rematch.</summary>
         public MatchEnding? Ended { get; set; }
 
-        /// <summary>The plugin asked for a rematch, which the game is setting up.</summary>
+        /// <summary>When the game reports no choice, it is setting up a rematch.</summary>
         public bool IsRematching { get; set; }
     }
 }

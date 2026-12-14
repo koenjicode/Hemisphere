@@ -5,7 +5,8 @@ using Hemisphere.Plugin.Services;
 namespace ApiTest;
 
 /// <summary>A small custom game mode: one-round matches against Kazuya, each on another stage, with a post menu that has an
-/// option for each way to end a match.</summary>
+/// option for each way to end a match, and for a few versions of the game's own end menu. Every second match has Arcade's
+/// menus.</summary>
 public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui modal, IPluginLog log) : CustomGameMode
 {
     public override string Id => "api-test";
@@ -45,6 +46,7 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
                     },
                     new BattleSetup
                     {
+                        Menus = number % 2 == 0 ? BattleMenus.Arcade : BattleMenus.Versus,
                         StageText = $"API Test {number}",
                         OnCompleted = match =>
                         {
@@ -54,7 +56,32 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
                                 new SelectableOption("Rematch", match.Rematch),
                                 new SelectableOption("Next stage", match.End),
                                 new SelectableOption("Show a modal", ShowModal),
-                                new SelectableOption("Original menu", () => match.PostMenu = null),
+                                new SelectableOption("End menu: original", () => match.PostMenu = null),
+                                new SelectableOption("End menu: edited", () =>
+                                {
+                                    match.PostMenu = null;
+                                    EditEndMenu(match, () => { pickAgain = true; match.End(); });
+                                }),
+                                new SelectableOption("End menu: replaced", () =>
+                                {
+                                    match.PostMenu = null;
+                                    match.EndMenu =
+                                    [
+                                        new SelectableOption("Next stage", match.End),
+                                        EndMenuItem.RematchRandomStage,
+                                        new EndMenuOption(EndMenuItem.Rematch, match.Rematch),
+                                        EndMenuItem.MainMenu,
+                                    ];
+                                }),
+                                new SelectableOption("End menu: 12 options", () =>
+                                {
+                                    match.PostMenu = null;
+                                    match.EndMenu.Clear();
+                                    for (var i = 1; i <= 12; i++)
+                                    {
+                                        match.EndMenu.Add(new SelectableOption($"Next stage ({i})", match.End));
+                                    }
+                                }),
                                 new SelectableOption("Character select", () => { pickAgain = true; match.End(); }),
                                 new SelectableOption("Main menu", match.MainMenu),
                             ];
@@ -68,19 +95,33 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
         log.Info("Mode: backed out of side select.");
     }
 
+    private void EditEndMenu(FinishedMatch match, Action selectCharacter)
+    {
+        var menu = match.EndMenu;
+        log.Info($"Mode: the game's end menu is {string.Join(", ", menu)}.");
+
+        menu.Remove(EndMenuItem.StageSelect);
+        menu.InsertAfter(EndMenuItem.Rematch, new SelectableOption("Next stage", match.End));
+        menu.Bind(EndMenuItem.CharacterSelect, selectCharacter);
+        menu.MoveToTop(EndMenuItem.CharacterSelect);
+        menu.Add(new SelectableOption("Show a modal", ShowModal));
+
+        log.Info($"Mode: the edited end menu is {string.Join(", ", menu)}.");
+    }
+
     private void LogResult(FinishedMatch match) =>
         log.Info($"Mode: match finished. Player won: {match.PlayerWon}, winner index: {match.WinnerIndex?.ToString() ?? "none"}, " +
                  $"health {match.Player1Health:0}% to {match.Player2Health:0}%.");
 
-    // Doesn't end the match, so the post menu should open again afterwards.
+    // Doesn't end the match, so the menu it was picked on should take input again afterwards.
     private async Task ShowModal()
     {
         var answer = await modal.ShowChoice(new ModalChoiceOptions
         {
-            Text = "The post menu should open again after this.",
+            Text = "The menu should take input again after this.",
             Options = ["OK", "Also OK"],
         });
-        log.Info($"Mode: the post menu's modal returned {answer}.");
+        log.Info($"Mode: the modal returned {answer}.");
     }
 
     private Stage NextStage(int match)
