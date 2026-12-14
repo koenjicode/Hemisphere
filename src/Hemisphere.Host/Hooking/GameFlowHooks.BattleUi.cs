@@ -67,7 +67,7 @@ internal sealed unsafe partial class GameFlowHooks
     // The wait function of the game's fibers (+1767CF0: fiber, frames); the function the after-battle menus report a choice
     // with (+6037090: choice); the one they restart the match with (+5C7A750: scene, fiber, whether settings changed); the
     // rules object of the running battle (+5A1FF00: game context) and the choice made in it so far (+58E5930: rules).
-    private const string FiberWait = "40 53 48 83 EC 20 48 8B D9 48 8B 49 20 89 51 18";
+    internal const string FiberWait = "40 53 48 83 EC 20 48 8B D9 48 8B 49 20 89 51 18";
     private const string SetAfterBattleChoice = "40 53 48 83 EC 20 8B D9 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 74 0A";
     private const string Rematch = "40 53 55 41 54 41 56 41 57 48 83 EC 40 48 8B 1D ?? ?? ?? ??";
     private const string GetBattleRules = "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 85 C0 74 12 48 8B CB E8 ?? ?? ?? ?? 48 8B 40 30";

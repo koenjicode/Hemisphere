@@ -14,27 +14,32 @@ namespace Hemisphere.Host.Hooking;
 /// the builder, fills both again and again while the menu is open. They have next to no room left, so the menu's code is
 /// pointed at larger copies (<see cref="FindSites"/>). The builder keeps filling the game's own; after each run they are
 /// copied to ours, with the plugin rows before Return to Main Menu.</item>
-/// <item>A plugin row has an empty item list, which makes it an action: choosing it calls the menu's dispatcher. That one
-/// waits for dialogs in the menu's fiber, and the game cancels such a wait with a C++ exception, so managed code must not be
-/// on the stack. A native function takes its place in the vtable: it notes a plugin row and reports that nothing changed,
-/// and jumps to the original for every other row.</item>
-/// <item>The next engine tick runs the handlers, outside the fiber. Until they are done the menu's fiber reads an empty menu
-/// pad (<see cref="ModalHooks.Block"/>), and the native function ignores choices, which can also come from the mouse.</item>
+/// <item>Choosing a row without items, or an item, calls the menu's dispatcher. That one waits for dialogs in the menu's
+/// fiber, and the game cancels such a wait with a C++ exception, so managed code must not be on the stack. A native function
+/// takes its place in the vtable (<see cref="WriteDispatcher"/>). It jumps to the original for the game's rows. For a plugin
+/// row it opens the game's list of options when the item is a selection, notes the choice, and waits in the fiber until the
+/// handlers are done.</item>
+/// <item>The next engine tick runs the handlers, outside the fiber. When they are done, the lists they changed take the place
+/// of the old ones (<see cref="PracticeMenuLists"/>), and the native function has the menu read them again, as the game does
+/// when the player changes Training Mode.</item>
+/// <item>The game sets the value text of its own items by their IDs. <see cref="OnBuildItems"/> does it for plugin items.</item>
 /// <item>Before the game confirms Return to Main Menu it plays the menu's window out, and back in when the player backs out.
 /// Modals that open while handlers run do the same.</item>
-/// <item>Rows only carry text IDs, resolved through <see cref="MainMenuHooks.AddTextSource"/>.</item>
+/// <item>Rows, items and options only carry text IDs, resolved through <see cref="MainMenuHooks.AddTextSource"/>.</item>
 /// </list>
-/// The builder, open and help hooks run inside the menu's fiber, where managed code must not throw: they only copy memory
-/// and write fields. They and the engine tick all run on the game thread.
+/// The managed hooks run inside the menu's fiber, where managed code must not throw: they only copy memory, write fields and
+/// call menu functions that do not wait. They and the engine tick all run on the game thread.
 /// Layouts are from static analysis of the game build with PE timestamp 1794591136.
 /// </summary>
 internal sealed unsafe class PracticeMenuHooks
 {
-    /// <summary>First row ID handed to plugin entries. The game's are below 0x100, and the field is a signed short.</summary>
-    private const int FirstRowId = 0x4000;
+    /// <summary>First ID handed to plugin entries and sub entries. The game's are below 0x100, and the field is a signed short.</summary>
+    private const int FirstItemId = 0x4000;
 
     private const string TextIdPrefix = "HEMI_PRACTICE_";
     private const string DescriptionIdPrefix = "HEMI_PRACTICE_DESC_";
+    private const string OptionTextIdPrefix = "HEMI_PRACTICE_OPTION_";
+    private const string OptionDescriptionIdPrefix = "HEMI_PRACTICE_OPTION_DESC_";
 
     private const int GameRowCapacity = 21; // with the end row; the game has an item list for each of the others
     private const int MaxEntries = 44;
@@ -46,8 +51,12 @@ internal sealed unsafe class PracticeMenuHooks
     // left alone. Otherwise the game always adds this row.
     private const short FullMenuId = 9;
 
-    private const int LayerOffset = 0x50;     // int: 0 = the cursor is in the left column
-    private const int RowCursorOffset = 0x54; // int
+    private const int LayerOffset = 0x50;      // int: 0 = the cursor is in the left column, 1 = among the items
+    private const int RowCursorOffset = 0x54;  // int
+    private const int ItemCursorOffset = 0x58; // int
+    private const int DrawnItemsOffset = 0xA0; // std::vector of items for the widget
+    private const int DrawnItemSize = 0x90;
+    private const int DrawnItemIsDefaultOffset = 0x88; // bool: the value is blue
 
     // Vtable of the menu, through its constructor at +5F9F880, and the slots used here.
     private const string MenuVtable =
@@ -61,11 +70,28 @@ internal sealed unsafe class PracticeMenuHooks
     private const int VtCheckItem = 0x158; // +5F80D30
     private const int VtHelp = 0x160;      // +5F98A30: bottom bar help, after every cursor move
     private const int VtMoveItem = 0x220;  // +5F6FCA0
+    private const int VtSetLayer = 0x2C8;   // +5FB0780: void (menu, int), moves the widget's focus
+    private const int VtSetItemText = 0x310; // +5F91B40: see SetItemTextCode
+    private const int VtPlayDecide = 0x368;  // +5FAEF00: void (menu, int index)
+    private const int VtWaitDecide = 0x370;  // +5FB42A0: void (menu, fiber), waits in the fiber
     private const int VtShowWindow = 0x2E8; // +5FB3570: void (menu, bool), plays the window's in or out animation
 
     // The start of +5FB3570, which gets the widget from the weak pointer at +0x238 and does nothing when it is gone.
     private static ReadOnlySpan<byte> ShowWindowCode =>
         [0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8D, 0x99, 0x38, 0x02, 0x00, 0x00, 0x0F, 0xB6, 0xFA];
+
+    // The start of +5F91B40: void (menu, int item, int kind, not used, const std::string* textId, ..). It keeps the text ID in the
+    // drawn item; kind 2 is the value.
+    private static ReadOnlySpan<byte> SetItemTextCode => [0x4C, 0x63, 0xCA, 0x85, 0xD2, 0x0F, 0x88];
+    private const int ValueText = 2;
+
+    // The dispatcher's first call (+5F89242) of +5F6ADC0: bool (menu, fiber, options, int item, int count, int* selected, int,
+    // bool, bool). It shows the options next to the item, waits in the fiber, and returns whether the player picked one. Not to
+    // be confused with the menu's slot 2B8h, which stores the choice in a setting of the game.
+    private const int DispatchShowOptions = 0x409;
+    private static ReadOnlySpan<byte> ShowOptionsCall => [0x4D, 0x8B, 0xC7, 0x48, 0x8B, 0xD6, 0x48, 0x8B, 0xCF, 0xE8];
+    private static ReadOnlySpan<byte> ShowOptionsCode =>
+        [0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x68, 0xFF, 0xFF, 0xFF];
 
     // The other functions that read the arrays: +5F98500, +5F916D0, +5F92BB0 and +5F8FD60.
     private const string DrawRows =
@@ -85,27 +111,38 @@ internal sealed unsafe class PracticeMenuHooks
 
     private const int UnblockDelayTicks = 2; // so the press that closed a modal doesn't reach the menu
 
-    [StructLayout(LayoutKind.Explicit, Size = 0x18)]
-    private struct Row
-    {
-        [FieldOffset(0x00)] public nint LabelId;       // const char*
-        [FieldOffset(0x08)] public nint DescriptionId; // const char*
-        [FieldOffset(0x10)] public short Id;           // 0 ends the list
-        [FieldOffset(0x12)] public byte Disabled;
-    }
-
-    /// <summary>What the native dispatcher reads and writes; its code follows at <see cref="DispatchCodeOffset"/>.</summary>
-    [StructLayout(LayoutKind.Explicit, Size = DispatchCodeOffset)]
+    /// <summary>What the native dispatcher reads and writes; its unwind data and code follow.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = DispatchFunctionTable)]
     private struct DispatchState
     {
         [FieldOffset(0x00)] public nint Rows;
-        [FieldOffset(0x08)] public nint Original;
-        [FieldOffset(0x10)] public int ChosenRow; // a plugin row, until the next engine tick
-        [FieldOffset(0x14)] public int IsHeld;    // nonzero while handlers run
-        [FieldOffset(0x18)] public nint Fiber;    // the fiber ChosenRow was chosen in
+        [FieldOffset(0x08)] public nint ItemLists;
+        [FieldOffset(0x10)] public nint Original;
+        [FieldOffset(0x18)] public nint ShowOptions;
+        [FieldOffset(0x20)] public nint Wait;
+        [FieldOffset(0x28)] public PracticeMenuSelectionRow* Selections;
+        [FieldOffset(0x30)] public nint Fiber;       // the fiber ChosenId was chosen in
+        [FieldOffset(0x38)] public int ChosenId;     // a plugin row or item, until the next engine tick
+        [FieldOffset(0x3C)] public int ChosenOption; // the picked option's ID; 0 when it is not a selection
+        [FieldOffset(0x40)] public int IsHeld;       // nonzero while handlers run
+        [FieldOffset(0x44)] public int IsRebuild;    // 1 to have the menu read its lists again
     }
 
-    private const int DispatchCodeOffset = 0x30;
+    private const int DispatchFunctionTable = 0x48; // RUNTIME_FUNCTION
+    private const int DispatchUnwindInfo = 0x54;
+    private const int DispatchCode = 0x60;
+    private const int DispatchFrameCode = 0x81;     // what the unwind data is for; the code before it leaves the stack alone
+    private const int DispatchSize = 0x200;
+
+    /// <summary>MSVC's <c>std::string</c>, with the text outside of it.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StdString
+    {
+        public nint Text;
+        public nint Unused;
+        public nint Length;
+        public nint Capacity;
+    }
 
     /// <summary>An instruction that contains the address of one of the arrays.</summary>
     /// <param name="Address">Address of the instruction.</param>
@@ -135,35 +172,47 @@ internal sealed unsafe class PracticeMenuHooks
     [Function(CallingConventions.Microsoft)]
     public delegate void MenuFn(nint menu);
 
+    [Function(CallingConventions.Microsoft)]
+    public delegate void MenuRowFn(nint menu, int row);
+
     private readonly Lock _gate = new();
-    private readonly SortedDictionary<int, PracticeMenuEntry> _entries = [];
-    private int _nextRowId = FirstRowId;
+    private readonly SortedDictionary<int, PracticeMenuItem> _items = []; // entries and sub entries
+    private readonly Dictionary<int, PracticeMenuSelection.Option> _options = [];
+    private int _nextItemId = FirstItemId;
+    private int _nextOptionId = 1;
     private volatile bool _isChanged;
     private bool _isFull;
 
     // Text IDs given to the game. It keeps the pointers in rows that can outlive the entry, so they are never freed.
     private readonly Dictionary<int, (nint Label, nint Description)> _textIds = [];
+    private readonly Dictionary<int, (nint Label, nint Description)> _optionTextIds = [];
+    private readonly nint _noText = Marshal.StringToHGlobalAnsi("");
 
-    private Row* _gameRows;
-    private Row** _gameItemLists;
-    private Row* _rows;         // what the menu reads
-    private Row** _itemLists;
-    private Row* _emptyList;    // a single end row
-    private Row* _preparedRows; // the plugin rows as they are now
-    private int _preparedCount;
-    private Row* _openRows;     // the plugin rows as they were when the menu opened
-    private int _openCount;
+    private PracticeMenuRow* _gameRows;
+    private PracticeMenuRow** _gameItemLists;
+    private PracticeMenuRow* _rows; // what the menu reads
+    private PracticeMenuRow** _itemLists;
+    private PracticeMenuRow* _emptyList; // a single end row
     private DispatchState* _dispatch;
+
+    private PracticeMenuLists _prepared = PracticeMenuLists.Empty;   // the plugin rows as they are now
+    private PracticeMenuLists _shownRows = PracticeMenuLists.Empty;  // has the rows in the menu, from when it opened
+    private PracticeMenuLists _shownItems = PracticeMenuLists.Empty; // has the items in the menu, from when handlers last changed them
+    private PracticeMenuLists? _retired; // not shown anymore; the menu can have pointers into them until it is built again
+    private bool _hasBuilt;              // since the last one was retired
 
     private Hook<MenuFn>? _open;
     private Hook<MenuFn>? _build;
+    private Hook<MenuRowFn>? _buildItems;
     private Hook<MenuFn>? _help;
 
-    private int _hoveredRow;
+    private int _hoveredItem;
     private int _pendingHover;
     private nint _menu; // the menu that opened last
     private bool _hasOpened;
     private delegate* unmanaged<nint, byte, void> _showWindow;
+    private delegate* unmanaged<nint, int, void> _setLayer;
+    private delegate* unmanaged<nint, int, int, nint, StdString*, byte, byte, int, void> _setItemText;
     private Hold? _hold;
 
     private Framework.Framework? _framework;
@@ -178,7 +227,7 @@ internal sealed unsafe class PracticeMenuHooks
         _modals = modals;
         _screen = screen;
 
-        if (FindSites(scanner, out var vtable, out var sites) is { } problem)
+        if (FindSites(scanner, out var vtable, out var buildItems, out var showOptions, out var wait, out var sites) is { } problem)
         {
             Logger.Warning($"No Practice menu on this game version ({problem}): IPracticeMenu entries will not appear.");
             return;
@@ -188,36 +237,47 @@ internal sealed unsafe class PracticeMenuHooks
         // arrays, as the game's are before the builder has run.
         const int itemListsOffset = RowCapacity * 0x18;
         const int emptyListOffset = itemListsOffset + RowCapacity * 8;
-        const int preparedOffset = emptyListOffset + 0x18;
-        const int openOffset = preparedOffset + MaxEntries * 0x18;
-        const int dispatchOffset = (openOffset + MaxEntries * 0x18 + 0xF) & ~0xF;
-        var memory = GameFlowHooks.AllocateNear(scanner.ModuleBase, dispatchOffset + 0x100);
+        const int dispatchOffset = (emptyListOffset + 0x18 + 0xF) & ~0xF;
+        var memory = GameFlowHooks.AllocateNear(scanner.ModuleBase, dispatchOffset + DispatchSize);
         if (memory == 0)
         {
             Logger.Warning("Could not allocate the Practice menu's rows: IPracticeMenu entries will not appear.");
             return;
         }
 
-        _rows = (Row*)memory;
-        _itemLists = (Row**)(memory + itemListsOffset);
-        _emptyList = (Row*)(memory + emptyListOffset);
-        _preparedRows = (Row*)(memory + preparedOffset);
-        _openRows = (Row*)(memory + openOffset);
-        var noText = Marshal.StringToHGlobalAnsi("");
-        *_emptyList = new Row { LabelId = noText, DescriptionId = noText };
+        _rows = (PracticeMenuRow*)memory;
+        _itemLists = (PracticeMenuRow**)(memory + itemListsOffset);
+        _emptyList = (PracticeMenuRow*)(memory + emptyListOffset);
+        *_emptyList = new PracticeMenuRow { LabelId = _noText, DescriptionId = _noText };
 
         var slots = (nint*)vtable;
-        var dispatcher = memory + dispatchOffset + DispatchCodeOffset;
+        _setLayer = (delegate* unmanaged<nint, int, void>)slots[VtSetLayer / 8];
+        _setItemText = (delegate* unmanaged<nint, int, int, nint, StdString*, byte, byte, int, void>)slots[VtSetItemText / 8];
         _dispatch = (DispatchState*)(memory + dispatchOffset);
-        *_dispatch = new DispatchState { Rows = (nint)_rows, Original = slots[VtDispatch / 8] };
-        WriteDispatcher(dispatcher);
+        *_dispatch = new DispatchState
+        {
+            Rows = (nint)_rows,
+            ItemLists = (nint)_itemLists,
+            Original = slots[VtDispatch / 8],
+            ShowOptions = showOptions,
+            Wait = wait,
+            Selections = _shownItems.Selections,
+        };
+        var dispatcher = WriteDispatcher(memory + dispatchOffset);
+        if (dispatcher == 0)
+        {
+            Logger.Warning("Could not register the Practice menu's dispatcher: IPracticeMenu entries will not appear.");
+            return;
+        }
 
         // Before the sites change: from then on the menu shows what the builder hook copies.
         _open = new Hook<MenuFn>(slots[VtOpen / 8], OnOpen);
         _build = new Hook<MenuFn>(slots[VtBuild / 8], OnBuild);
+        _buildItems = new Hook<MenuRowFn>(buildItems, OnBuildItems);
         _help = new Hook<MenuFn>(slots[VtHelp / 8], OnHelp);
         _open.Enable();
         _build.Enable();
+        _buildItems.Enable();
         _help.Enable();
 
         if (!MoveArrays(sites, scanner.ModuleBase))
@@ -225,6 +285,7 @@ internal sealed unsafe class PracticeMenuHooks
             Logger.Warning("Could not point the Practice menu at its new rows: IPracticeMenu entries will not appear.");
             _open.Dispose();
             _build.Dispose();
+            _buildItems.Dispose();
             _help.Dispose();
             return;
         }
@@ -238,6 +299,8 @@ internal sealed unsafe class PracticeMenuHooks
 
         text.AddTextSource(TextIdPrefix, id => Find(id)?.Label);
         text.AddTextSource(DescriptionIdPrefix, id => Find(id)?.Description);
+        text.AddTextSource(OptionTextIdPrefix, id => FindOption(id)?.Label);
+        text.AddTextSource(OptionDescriptionIdPrefix, id => FindOption(id)?.Description);
         framework.Update += OnTick;
         var showWindow = slots[VtShowWindow / 8];
         if (scanner.Contains(showWindow) && Matches(showWindow, ShowWindowCode))
@@ -256,29 +319,31 @@ internal sealed unsafe class PracticeMenuHooks
     }
 
     /// <summary>
-    /// Finds the menu and every read of its arrays outside the builder, and checks that each is the expected instruction with
+    /// Finds the menu, its functions and every read of its arrays outside the builder, and checks that each is the expected instruction with
     /// the expected address. Changes nothing. Returns what is wrong, or null.
     /// </summary>
     /// <remarks>Left alone: two reads that only test whether the first row is the end row (+5F723DE and +5F9857F), which is the
     /// same in both arrays; and +5F84AD6 and +5F8C6E0, which have the address of the item lists as the end of the table
     /// before them.</remarks>
-    private string? FindSites(SigScanner scanner, out nint vtable, out Site[] sites)
+    private string? FindSites(
+        SigScanner scanner, out nint vtable, out nint buildItems, out nint showOptions, out nint wait, out Site[] sites)
     {
         sites = [];
-        vtable = 0;
+        vtable = buildItems = showOptions = wait = 0;
         if (!scanner.TryScan(MenuVtable, out var constructor))
         {
             return "menu class not found";
         }
 
         vtable = scanner.ResolveRelative(constructor + 5, 3, 7);
-        if (!scanner.Contains(vtable) || !scanner.Contains(vtable + VtMoveItem))
+        if (!scanner.Contains(vtable) || !scanner.Contains(vtable + VtWaitDecide))
         {
             return "menu class is outside the game";
         }
 
         var slots = (nint*)vtable;
-        foreach (var slot in (ReadOnlySpan<int>)[VtRun, VtOpen, VtItemCount, VtBuild, VtDispatch, VtCheckItem, VtHelp, VtMoveItem])
+        foreach (var slot in (ReadOnlySpan<int>)[VtRun, VtOpen, VtItemCount, VtBuild, VtDispatch, VtCheckItem, VtHelp, VtMoveItem,
+                     VtSetLayer, VtSetItemText, VtPlayDecide, VtWaitDecide])
         {
             if (!scanner.Contains(slots[slot / 8]))
             {
@@ -287,7 +352,7 @@ internal sealed unsafe class PracticeMenuHooks
         }
 
         if (!scanner.TryScan(DrawRows, out var drawRows) || !scanner.TryScan(SelectItem, out var selectItem)
-            || !scanner.TryScan(BuildItems, out var buildItems) || !scanner.TryScan(ShowDescription, out var showDescription))
+            || !scanner.TryScan(BuildItems, out buildItems) || !scanner.TryScan(ShowDescription, out var showDescription))
         {
             return "menu functions not found";
         }
@@ -298,8 +363,25 @@ internal sealed unsafe class PracticeMenuHooks
             return "the builder is different";
         }
 
-        _gameRows = (Row*)scanner.ResolveRelative(build + BuilderRows, 3, 7);
-        _gameItemLists = (Row**)scanner.ResolveRelative(build + BuilderItemLists, 3, 7);
+        if (!scanner.TryScan(GameFlowHooks.FiberWait, out wait) || !Matches(slots[VtSetItemText / 8], SetItemTextCode))
+        {
+            return "item functions not found";
+        }
+
+        var showOptionsCall = slots[VtDispatch / 8] + DispatchShowOptions;
+        if (!Matches(showOptionsCall, ShowOptionsCall))
+        {
+            return "the dispatcher is different";
+        }
+
+        showOptions = scanner.ResolveRelative(showOptionsCall + ShowOptionsCall.Length - 1, 1, 5);
+        if (!scanner.Contains(showOptions) || !Matches(showOptions, ShowOptionsCode))
+        {
+            return "the list of options is different";
+        }
+
+        _gameRows = (PracticeMenuRow*)scanner.ResolveRelative(build + BuilderRows, 3, 7);
+        _gameItemLists = (PracticeMenuRow**)scanner.ResolveRelative(build + BuilderItemLists, 3, 7);
 
         var run = slots[VtRun / 8];
         var dispatch = slots[VtDispatch / 8];
@@ -391,89 +473,201 @@ internal sealed unsafe class PracticeMenuHooks
 
     /// <summary>
     /// Writes the function that takes the dispatcher's place: <c>bool (menu, fiber, int row, int item, bool* rebuild,
-    /// bool* valuesChanged)</c>, true to close the menu. It uses no stack and is gone from it when the original runs, so it
-    /// needs no unwind data.
+    /// bool* valuesChanged)</c>, true to close the menu. Returns its address, or 0 when it can't be used. The part for the game's
+    /// rows uses no stack and is gone from it when the original runs. The part for plugin rows waits in the fiber, so a C++
+    /// exception can pass through it, for which it has unwind data.
     /// </summary>
-    private static void WriteDispatcher(nint address)
+    private static nint WriteDispatcher(nint address)
     {
         // Offsets are from the start of DispatchState.
         ReadOnlySpan<byte> code =
         [
-            0x83, 0x3D, 0xDD, 0xFF, 0xFF, 0xFF, 0x00,             // 30 cmp dword [IsHeld], 0
-            0x75, 0x31,                                           // 37 jne ignore
-            0x49, 0x63, 0xC0,                                     // 39 movsxd rax, r8d
-            0x48, 0x8D, 0x04, 0x40,                               // 3C lea rax, [rax+rax*2]
-            0x4C, 0x8B, 0x15, 0xB9, 0xFF, 0xFF, 0xFF,             // 40 mov r10, [Rows]
-            0x41, 0x0F, 0xBF, 0x44, 0xC2, 0x10,                   // 47 movsx eax, word [r10+rax*8+10h]
-            0x3D, 0x00, 0x40, 0x00, 0x00,                         // 4D cmp eax, FirstRowId
-            0x7C, 0x29,                                           // 52 jl original
-            0x89, 0x05, 0xB6, 0xFF, 0xFF, 0xFF,                   // 54 mov [ChosenRow], eax
-            0x65, 0x48, 0x8B, 0x04, 0x25, 0x20, 0x00, 0x00, 0x00, // 5A mov rax, gs:[20h] (the current fiber)
-            0x48, 0x89, 0x05, 0xAE, 0xFF, 0xFF, 0xFF,             // 63 mov [Fiber], rax
-            0x48, 0x8B, 0x44, 0x24, 0x28,                         // 6A ignore: mov rax, [rsp+28h]
-            0xC6, 0x00, 0x00,                                     // 6F mov byte [rax], 0
-            0x48, 0x8B, 0x44, 0x24, 0x30,                         // 72 mov rax, [rsp+30h]
-            0xC6, 0x00, 0x00,                                     // 77 mov byte [rax], 0
-            0x33, 0xC0,                                           // 7A xor eax, eax
-            0xC3,                                                 // 7C ret
-            0xFF, 0x25, 0x85, 0xFF, 0xFF, 0xFF,                   // 7D original: jmp [Original]
+            0x49, 0x63, 0xC0,                                             // 60 movsxd rax, r8d
+            0x48, 0x8D, 0x04, 0x40,                                       // 63 lea rax, [rax + rax*2]
+            0x4C, 0x8B, 0x15, 0x92, 0xFF, 0xFF, 0xFF,                     // 67 mov r10, [Rows]
+            0x41, 0x0F, 0xBF, 0x44, 0xC2, 0x10,                           // 6E movsx eax, word [r10 + rax*8 + 10h]
+            0x3D, 0x00, 0x40, 0x00, 0x00,                                 // 74 cmp eax, 4000h
+            0x7D, 0x06,                                                   // 79 jge ours
+            0xFF, 0x25, 0x8F, 0xFF, 0xFF, 0xFF,                           // 7B jmp [Original]
+            0x53,                                                         // 81 ours: push rbx
+            0x56,                                                         // 82 push rsi
+            0x57,                                                         // 83 push rdi
+            0x48, 0x83, 0xEC, 0x60,                                       // 84 sub rsp, 60h
+            0x48, 0x8B, 0xD9,                                             // 88 mov rbx, rcx
+            0x48, 0x8B, 0xF2,                                             // 8B mov rsi, rdx
+            0x8B, 0xF8,                                                   // 8E mov edi, eax
+            0x48, 0x8B, 0x8C, 0x24, 0xA0, 0x00, 0x00, 0x00,               // 90 mov rcx, [rsp + A0h]
+            0xC6, 0x01, 0x00,                                             // 98 mov byte [rcx], 0
+            0x48, 0x8B, 0x8C, 0x24, 0xA8, 0x00, 0x00, 0x00,               // 9B mov rcx, [rsp + A8h]
+            0xC6, 0x01, 0x00,                                             // A3 mov byte [rcx], 0
+            0xC7, 0x05, 0x94, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,   // A6 mov dword [IsRebuild], 0
+            0x83, 0x3D, 0x89, 0xFF, 0xFF, 0xFF, 0x00,                     // B0 cmp dword [IsHeld], 0
+            0x0F, 0x85, 0x0C, 0x01, 0x00, 0x00,                           // B7 jne return
+            0x4D, 0x63, 0xC0,                                             // BD movsxd r8, r8d
+            0x4C, 0x8B, 0x15, 0x41, 0xFF, 0xFF, 0xFF,                     // C0 mov r10, [ItemLists]
+            0x4F, 0x8B, 0x14, 0xC2,                                       // C7 mov r10, [r10 + r8*8]
+            0x33, 0xC0,                                                   // CB xor eax, eax
+            0x66, 0x41, 0x83, 0x7A, 0x10, 0x00,                           // CD cmp word [r10 + 10h], 0
+            0x0F, 0x84, 0xA4, 0x00, 0x00, 0x00,                           // D3 je choose
+            0x49, 0x63, 0xC1,                                             // D9 movsxd rax, r9d
+            0x48, 0x8D, 0x04, 0x40,                                       // DC lea rax, [rax + rax*2]
+            0x4D, 0x8D, 0x14, 0xC2,                                       // E0 lea r10, [r10 + rax*8]
+            0x41, 0x80, 0x7A, 0x12, 0x00,                                 // E4 cmp byte [r10 + 12h], 0
+            0x0F, 0x85, 0xDA, 0x00, 0x00, 0x00,                           // E9 jne return
+            0x41, 0x0F, 0xBF, 0x7A, 0x10,                                 // EF movsx edi, word [r10 + 10h]
+            0x49, 0x63, 0x42, 0x14,                                       // F4 movsxd rax, dword [r10 + 14h]
+            0x85, 0xC0,                                                   // F8 test eax, eax
+            0x0F, 0x88, 0xC9, 0x00, 0x00, 0x00,                           // FA js return
+            0x74, 0x5B,                                                   // 100 je action
+            0x48, 0xC1, 0xE0, 0x04,                                       // 102 shl rax, 4
+            0x48, 0x03, 0x05, 0x1B, 0xFF, 0xFF, 0xFF,                     // 106 add rax, [Selections]
+            0x4C, 0x8B, 0x00,                                             // 10D mov r8, [rax]
+            0x4C, 0x89, 0x44, 0x24, 0x50,                                 // 110 mov [rsp + 50h], r8
+            0x8B, 0x48, 0x08,                                             // 115 mov ecx, dword [rax + 8]
+            0x89, 0x4C, 0x24, 0x20,                                       // 118 mov dword [rsp + 20h], ecx
+            0x8B, 0x48, 0x0C,                                             // 11C mov ecx, dword [rax + Ch]
+            0x89, 0x4C, 0x24, 0x48,                                       // 11F mov dword [rsp + 48h], ecx
+            0x48, 0x8D, 0x4C, 0x24, 0x48,                                 // 123 lea rcx, [rsp + 48h]
+            0x48, 0x89, 0x4C, 0x24, 0x28,                                 // 128 mov [rsp + 28h], rcx
+            0x89, 0x7C, 0x24, 0x30,                                       // 12D mov dword [rsp + 30h], edi
+            0xC6, 0x44, 0x24, 0x38, 0x00,                                 // 131 mov byte [rsp + 38h], 0
+            0xC6, 0x44, 0x24, 0x40, 0x00,                                 // 136 mov byte [rsp + 40h], 0
+            0x48, 0x8B, 0xD6,                                             // 13B mov rdx, rsi
+            0x48, 0x8B, 0xCB,                                             // 13E mov rcx, rbx
+            0xFF, 0x15, 0xD1, 0xFE, 0xFF, 0xFF,                           // 141 call [ShowOptions]
+            0x84, 0xC0,                                                   // 147 test al, al
+            0x74, 0x7E,                                                   // 149 je return
+            0x48, 0x63, 0x44, 0x24, 0x48,                                 // 14B movsxd rax, dword [rsp + 48h]
+            0x48, 0xC1, 0xE0, 0x05,                                       // 150 shl rax, 5
+            0x48, 0x03, 0x44, 0x24, 0x50,                                 // 154 add rax, [rsp + 50h]
+            0x8B, 0x00,                                                   // 159 mov eax, dword [rax]
+            0xEB, 0x20,                                                   // 15B jmp choose
+            0x48, 0x8B, 0x03,                                             // 15D action: mov rax, [rbx]
+            0x41, 0x8B, 0xD1,                                             // 160 mov edx, r9d
+            0x48, 0x8B, 0xCB,                                             // 163 mov rcx, rbx
+            0xFF, 0x90, 0x68, 0x03, 0x00, 0x00,                           // 166 call [rax + 368h]
+            0x48, 0x8B, 0x03,                                             // 16C mov rax, [rbx]
+            0x48, 0x8B, 0xD6,                                             // 16F mov rdx, rsi
+            0x48, 0x8B, 0xCB,                                             // 172 mov rcx, rbx
+            0xFF, 0x90, 0x70, 0x03, 0x00, 0x00,                           // 175 call [rax + 370h]
+            0x33, 0xC0,                                                   // 17B xor eax, eax
+            0x89, 0x05, 0xB9, 0xFE, 0xFF, 0xFF,                           // 17D choose: mov dword [ChosenOption], eax
+            0x65, 0x48, 0x8B, 0x04, 0x25, 0x20, 0x00, 0x00, 0x00,         // 183 mov rax, qword gs:[20h]
+            0x48, 0x89, 0x05, 0x9D, 0xFE, 0xFF, 0xFF,                     // 18C mov [Fiber], rax
+            0x89, 0x3D, 0x9F, 0xFE, 0xFF, 0xFF,                           // 193 mov dword [ChosenId], edi
+            0x48, 0x8B, 0xCE,                                             // 199 wait: mov rcx, rsi
+            0xBA, 0x01, 0x00, 0x00, 0x00,                                 // 19C mov edx, 1
+            0xFF, 0x15, 0x79, 0xFE, 0xFF, 0xFF,                           // 1A1 call [Wait]
+            0x83, 0x3D, 0x8A, 0xFE, 0xFF, 0xFF, 0x00,                     // 1A7 cmp dword [ChosenId], 0
+            0x75, 0xE9,                                                   // 1AE jne wait
+            0x83, 0x3D, 0x89, 0xFE, 0xFF, 0xFF, 0x00,                     // 1B0 cmp dword [IsHeld], 0
+            0x75, 0xE0,                                                   // 1B7 jne wait
+            0x8B, 0x05, 0x85, 0xFE, 0xFF, 0xFF,                           // 1B9 mov eax, dword [IsRebuild]
+            0x48, 0x8B, 0x8C, 0x24, 0xA0, 0x00, 0x00, 0x00,               // 1BF mov rcx, [rsp + A0h]
+            0x88, 0x01,                                                   // 1C7 mov byte [rcx], al
+            0x33, 0xC0,                                                   // 1C9 return: xor eax, eax
+            0x48, 0x83, 0xC4, 0x60,                                       // 1CB add rsp, 60h
+            0x5F,                                                         // 1CF pop rdi
+            0x5E,                                                         // 1D0 pop rsi
+            0x5B,                                                         // 1D1 pop rbx
+            0xC3,                                                         // 1D2 ret
         ];
-        code.CopyTo(new Span<byte>((void*)address, code.Length));
+        ReadOnlySpan<byte> unwind =
+        [
+            0x01, 0x07, 0x04, 0x00, // version 1, 7 bytes of prolog, 4 codes
+            0x07, 0xB2,             // sub rsp, 60h
+            0x03, 0x70,             // push rdi
+            0x02, 0x60,             // push rsi
+            0x01, 0x30,             // push rbx
+        ];
+
+        code.CopyTo(new Span<byte>((void*)(address + DispatchCode), code.Length));
+        unwind.CopyTo(new Span<byte>((void*)(address + DispatchUnwindInfo), unwind.Length));
+        var function = (uint*)(address + DispatchFunctionTable);
+        function[0] = DispatchFrameCode;
+        function[1] = (uint)(DispatchCode + code.Length);
+        function[2] = DispatchUnwindInfo;
+        return GameFlowHooks.RtlAddFunctionTable((nint)function, 1, (ulong)address) ? address + DispatchCode : 0;
     }
 
-    /// <summary>Gives the entry a row ID and adds it after the others.</summary>
-    public void Add(PracticeMenuEntry entry)
+    /// <summary>Gives the entry or sub entry its ID. Entries are shown in the order they were added.</summary>
+    public void Add(PracticeMenuItem item)
     {
         lock (_gate)
         {
-            if (_nextRowId > short.MaxValue)
+            if (_nextItemId > short.MaxValue)
             {
                 throw new InvalidOperationException("Too many Practice menu entries were added since the game started.");
             }
 
-            entry.RowId = _nextRowId++;
-            _entries[entry.RowId] = entry;
-            _textIds[entry.RowId] = (
-                Marshal.StringToHGlobalAnsi($"{TextIdPrefix}{entry.RowId}"),
-                Marshal.StringToHGlobalAnsi($"{DescriptionIdPrefix}{entry.RowId}"));
+            item.ItemId = _nextItemId++;
+            _items[item.ItemId] = item;
+            _textIds[item.ItemId] = (
+                Marshal.StringToHGlobalAnsi($"{TextIdPrefix}{item.ItemId}"),
+                Marshal.StringToHGlobalAnsi($"{DescriptionIdPrefix}{item.ItemId}"));
+            foreach (var option in (item as PracticeMenuSelection)?.Options ?? [])
+            {
+                option.Id = _nextOptionId++;
+                _options[option.Id] = option;
+                _optionTextIds[option.Id] = (
+                    Marshal.StringToHGlobalAnsi($"{OptionTextIdPrefix}{option.Id}"),
+                    Marshal.StringToHGlobalAnsi($"{OptionDescriptionIdPrefix}{option.Id}"));
+            }
         }
 
         _isChanged = true;
     }
 
-    public void Remove(PracticeMenuEntry entry)
+    public void Remove(PracticeMenuItem item)
     {
         lock (_gate)
         {
-            _entries.Remove(entry.RowId);
+            _items.Remove(item.ItemId);
+            foreach (var option in (item as PracticeMenuSelection)?.Options ?? [])
+            {
+                _options.Remove(option.Id);
+            }
         }
 
         _isChanged = true;
     }
 
-    /// <summary>An entry was enabled, disabled, shown or hidden.</summary>
+    /// <summary>An entry, sub entry or option has changed.</summary>
     public void MarkChanged() => _isChanged = true;
 
-    private PracticeMenuEntry? Find(int rowId)
+    private PracticeMenuSelection.Option? FindOption(int id)
     {
         lock (_gate)
         {
-            return _entries.GetValueOrDefault(rowId);
+            return _options.GetValueOrDefault(id);
+        }
+    }
+
+    private PracticeMenuItem? Find(int itemId)
+    {
+        lock (_gate)
+        {
+            return _items.GetValueOrDefault(itemId);
         }
     }
 
     private void OnTick(FrameworkUpdate update)
     {
-        if (_isChanged)
-        {
-            _isChanged = false;
-            PrepareRows();
-        }
+        PrepareLists();
 
         // Handlers can outlast the menu. Its fiber must not stay blocked then: the game may use it for another screen.
         if (_hold is { } hold && IsGone(hold))
         {
             Release(hold);
+        }
+
+        if (_hold is null && _hasBuilt)
+        {
+            while (_retired is { } lists)
+            {
+                _retired = lists.Next;
+                lists.Free();
+            }
         }
 
         _hasOpened = false;
@@ -485,22 +679,30 @@ internal sealed unsafe class PracticeMenuHooks
             Find(hovered)?.RaiseHovered();
         }
 
-        var chosen = _dispatch->ChosenRow;
-        _dispatch->ChosenRow = 0;
-        if (chosen != 0 && Find(chosen) is { } entry)
+        if (_dispatch->ChosenId != 0)
         {
-            Trigger(entry);
+            Trigger(Find(_dispatch->ChosenId));
         }
     }
 
-    /// <summary>Runs the entry's handlers, with the menu on hold until they are done.</summary>
-    private void Trigger(PracticeMenuEntry entry)
+    /// <summary>Runs the handlers of what the player chose, with the menu on hold until they are done.</summary>
+    /// <param name="item">What was chosen; null when it was removed since.</param>
+    private void Trigger(PracticeMenuItem? item)
     {
+        var option = _dispatch->ChosenOption;
         var hold = new Hold(_menu, _dispatch->Fiber, _screen!());
         _hold = hold;
         _dispatch->IsHeld = 1;
+        _dispatch->ChosenId = 0;
         _modals!.Block(hold.Fiber);
-        entry.RaiseTriggered().ContinueWith(_ => _framework!.RunOnTick(() =>
+        var handlers = item switch
+        {
+            PracticeMenuEntry entry => entry.RaiseTriggered(),
+            PracticeMenuAction action => action.RaiseTriggered(),
+            PracticeMenuSelection selection => selection.Pick(option),
+            _ => Task.CompletedTask,
+        };
+        handlers.ContinueWith(_ => _framework!.RunOnTick(() =>
         {
             Release(hold);
             return true;
@@ -514,10 +716,59 @@ internal sealed unsafe class PracticeMenuHooks
             return; // released before, because the menu was gone
         }
 
+        if (!IsGone(hold))
+        {
+            PrepareLists();
+            if (_prepared != _shownItems)
+            {
+                ShowPrepared();
+                LeaveEmptyList(hold.Menu);
+                _dispatch->IsRebuild = 1;
+            }
+        }
+
         _hold = null;
         _dispatch->IsHeld = 0;
         _modals!.Unblock(hold.Fiber);
         ShowWindow(hold, true);
+    }
+
+    /// <summary>Has the menu show the items as they are now, from the next time it is built.</summary>
+    private void ShowPrepared()
+    {
+        if (_shownItems != _shownRows)
+        {
+            Retire(_shownItems);
+        }
+
+        _shownItems = _prepared;
+        _dispatch->Selections = _shownItems.Selections;
+    }
+
+    /// <summary>Can run inside the menu's fiber.</summary>
+    private void Retire(PracticeMenuLists lists)
+    {
+        if (lists == PracticeMenuLists.Empty)
+        {
+            return;
+        }
+
+        lists.Next = _retired;
+        _retired = lists;
+        _hasBuilt = false;
+    }
+
+    /// <summary>Puts the cursor back in the left column when the handlers left nothing in the list it was in.</summary>
+    private void LeaveEmptyList(nint menu)
+    {
+        var layer = (int*)(menu + LayerOffset);
+        var row = *(int*)(menu + RowCursorOffset);
+        if (*layer == 1 && row >= 0 && row < RowCapacity && _rows[row].Id >= FirstItemId
+            && _shownItems.ItemsOf(_rows[row].Id) == null)
+        {
+            *layer = 0;
+            _setLayer(menu, 0);
+        }
     }
 
     /// <summary>The menu has closed since: it opened again, or the game went to another screen.</summary>
@@ -561,55 +812,53 @@ internal sealed unsafe class PracticeMenuHooks
         _showWindow(hold.Menu, isShown ? (byte)1 : (byte)0);
     }
 
-    private void PrepareRows()
+    private void PrepareLists()
     {
-        var count = 0;
-        var left = 0;
-        lock (_gate)
+        if (!_isChanged)
         {
-            foreach (var entry in _entries.Values)
-            {
-                if (!entry.Visible)
-                {
-                    continue;
-                }
-
-                if (count == MaxEntries)
-                {
-                    left++;
-                    continue;
-                }
-
-                var (label, description) = _textIds[entry.RowId];
-                _preparedRows[count++] = new Row
-                {
-                    LabelId = label,
-                    DescriptionId = description,
-                    Id = (short)entry.RowId,
-                    Disabled = entry.Enabled ? (byte)0 : (byte)1,
-                };
-            }
+            return;
         }
 
-        _preparedCount = count;
-        if (left != 0 && !_isFull)
+        _isChanged = false; // before reading, so a change made meanwhile is seen next time
+        PracticeMenuEntry[] entries;
+        PracticeMenuLists lists;
+        lock (_gate)
+        {
+            entries = [.. _items.Values.OfType<PracticeMenuEntry>().Where(static e => e.Visible)];
+            lists = PracticeMenuLists.Create(
+                entries.Length > MaxEntries ? entries[..MaxEntries] : entries, id => _textIds[id], id => _optionTextIds[id], _noText);
+        }
+
+        if (_prepared != _shownItems && _prepared != _shownRows)
+        {
+            _prepared.Free(); // the menu never had it
+        }
+
+        _prepared = lists;
+        var left = entries.Length - MaxEntries;
+        if (left > 0 && !_isFull)
         {
             Logger.Warning($"The Practice menu has room for {MaxEntries} plugin entries: {left} will not appear.");
         }
 
-        _isFull = left != 0;
+        _isFull = left > 0;
     }
 
     /// <summary>Runs inside the menu's fiber. Takes the plugin rows the menu shows until it closes.</summary>
     private void OnOpen(nint menu)
     {
-        _openCount = _preparedCount;
-        for (var i = 0; i < _openCount; i++)
+        if (_prepared != _shownItems)
         {
-            _openRows[i] = _preparedRows[i];
+            ShowPrepared();
         }
 
-        _hoveredRow = 0; // the row the cursor starts on counts as hovered again
+        if (_shownRows != _shownItems)
+        {
+            Retire(_shownRows);
+            _shownRows = _shownItems;
+        }
+
+        _hoveredItem = 0; // the row the cursor starts on counts as hovered again
         _menu = menu;
         _hasOpened = true;
         _open!.Original(menu);
@@ -633,7 +882,7 @@ internal sealed unsafe class PracticeMenuHooks
             }
         }
 
-        var added = IsInstalled && isFullMenu && insertAt >= 0 ? _openCount : 0;
+        var added = IsInstalled && isFullMenu && insertAt >= 0 ? _shownRows.Rows.Length : 0;
         var count = gameCount + added;
         for (var i = 0; i < RowCapacity; i++)
         {
@@ -644,8 +893,9 @@ internal sealed unsafe class PracticeMenuHooks
             }
             else if (added != 0 && i >= insertAt && i < insertAt + added)
             {
-                _rows[i] = _openRows[i - insertAt];
-                _itemLists[i] = _emptyList;
+                _rows[i] = _shownRows.Rows[i - insertAt];
+                var items = _shownItems.ItemsOf(_rows[i].Id);
+                _itemLists[i] = items == null ? _emptyList : items;
             }
             else
             {
@@ -661,6 +911,69 @@ internal sealed unsafe class PracticeMenuHooks
         {
             *cursor = 0;
         }
+
+        // The same for the items, which can also change while it is open.
+        var itemCursor = (int*)(menu + ItemCursorOffset);
+        if (PluginItemsAt(*cursor, out var itemCount) != null && *itemCursor >= itemCount)
+        {
+            *itemCursor = 0;
+        }
+
+        _hasBuilt = true;
+    }
+
+    /// <summary>The items of a row, or null when it has none or is not a plugin row.</summary>
+    private PracticeMenuRow* PluginItemsAt(int row, out int count)
+    {
+        count = 0;
+        if (row < 0 || row >= RowCapacity || _rows[row].Id < FirstItemId)
+        {
+            return null;
+        }
+
+        var items = _itemLists[row];
+        while (items[count].Id != 0)
+        {
+            count++;
+        }
+
+        return count == 0 ? null : items;
+    }
+
+    /// <summary>Runs inside the menu's fiber when the items of a row are about to be drawn. The game sets their labels.</summary>
+    private void OnBuildItems(nint menu, int row)
+    {
+        _buildItems!.Original(menu, row);
+
+        var items = PluginItemsAt(row, out var count);
+        if (items == null)
+        {
+            return;
+        }
+
+        var drawn = *(nint*)(menu + DrawnItemsOffset);
+        var drawnCount = (*(nint*)(menu + DrawnItemsOffset + sizeof(nint)) - drawn) / DrawnItemSize;
+        for (var i = 0; i < count && i < drawnCount; i++)
+        {
+            if (items[i].Selection <= 0)
+            {
+                continue;
+            }
+
+            var selection = _shownItems.Selections[items[i].Selection];
+            if (selection.Count == 0)
+            {
+                continue;
+            }
+
+            var option = selection.Options[selection.Selected];
+            var length = MemoryMarshal.CreateReadOnlySpanFromNullTerminated((byte*)option.LabelId).Length;
+
+            // A capacity of 16 or more says that the text is outside the string.
+            var text = new StdString { Text = option.LabelId, Length = length, Capacity = Math.Max(length, 0x10) };
+            _setItemText(menu, i, ValueText, 0, &text, 0, 0, 0x400);
+            *(byte*)(drawn + i * DrawnItemSize + DrawnItemIsDefaultOffset) = option.IsDefault;
+        }
     }
 
     /// <summary>Runs inside the menu's fiber after every cursor move and every choice.</summary>
@@ -669,16 +982,29 @@ internal sealed unsafe class PracticeMenuHooks
         _help!.Original(menu);
 
         var row = *(int*)(menu + RowCursorOffset);
-        if (*(int*)(menu + LayerOffset) != 0 || row < 0 || row >= RowCapacity)
+        if (row < 0 || row >= RowCapacity)
         {
             return;
         }
 
-        var id = _rows[row].Id;
-        if (id != _hoveredRow)
+        int id = _rows[row].Id;
+        var layer = *(int*)(menu + LayerOffset);
+        if (layer != 0)
         {
-            _hoveredRow = id;
-            _pendingHover = id >= FirstRowId ? id : 0;
+            var items = PluginItemsAt(row, out var count);
+            var item = *(int*)(menu + ItemCursorOffset);
+            if (layer != 1 || item < 0 || item >= count)
+            {
+                return;
+            }
+
+            id = items[item].Id;
+        }
+
+        if (id != _hoveredItem)
+        {
+            _hoveredItem = id;
+            _pendingHover = id >= FirstItemId ? id : 0;
         }
     }
 }

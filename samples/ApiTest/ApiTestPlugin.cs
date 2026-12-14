@@ -205,6 +205,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             OnTriggered = () => Run("Practice menu: hidden entry", () => Task.CompletedTask),
         });
 
+        AddPracticeSubEntryTests();
+
         // Enough of them to scroll through: the game's own list has room for one.
         for (var i = 1; i <= 6; i++)
         {
@@ -215,6 +217,154 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 Description = $"Entry {i} of 6 to scroll through.",
                 OnTriggered = () => Run($"Practice menu: {name}", () => Task.CompletedTask),
             });
+        }
+    }
+
+    /// <summary>An entry built like the game's Training Mode: its first sub entry decides which of the others are shown.</summary>
+    private void AddPracticeSubEntryTests()
+    {
+        var entry = PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Sub Entries",
+            Description = "Choosing this should move the cursor to its sub entries.",
+            OnTriggered = () =>
+            {
+                Log.Error("FAIL: Practice menu: 'Sub Entries' was triggered, but it has sub entries.");
+                return Task.CompletedTask;
+            },
+        });
+
+        var offense = new List<IPracticeMenuSubEntry>();
+        var defense = new List<IPracticeMenuSubEntry>();
+        var cpu = new List<IPracticeMenuSubEntry>();
+        List<IPracticeMenuSubEntry>[] modes = [offense, defense, cpu];
+        entry.SubEntries.Add(new PracticeMenuSelectionOptions
+        {
+            Label = "Mode",
+            Description = "Offense (the default) should be blue. The other sub entries follow this one.",
+            Options =
+            [
+                new PracticeMenuOption("Offense", "Shows Attack and an action."),
+                new PracticeMenuOption("Defense", "Shows Guard, an action and a disabled entry."),
+                new PracticeMenuOption("CPU", "Shows 24 entries to scroll through."),
+            ],
+            OnHovered = () => Log.Info("Practice menu: 'Mode' hovered."),
+            OnChanged = mode => Run("Practice menu: mode", () =>
+            {
+                for (var i = 0; i < modes.Length; i++)
+                {
+                    foreach (var subEntry in modes[i])
+                    {
+                        subEntry.Visible = i == mode;
+                    }
+                }
+
+                Log.Info($"Mode {mode} was picked. Its sub entries should show now, without opening the menu again.");
+                return Task.CompletedTask;
+            }),
+        });
+
+        // Offense: a selection that starts on another option than the default, and an option that can be hidden.
+        var attack = entry.SubEntries.Add(new PracticeMenuSelectionOptions
+        {
+            Label = "Attack",
+            Description = "Should start on Mid, in white. The default is High.",
+            Options =
+            [
+                new PracticeMenuOption("High", "The default option."),
+                new PracticeMenuOption("Mid"),
+                new PracticeMenuOption("Low", "Can be hidden with \"Show or Hide Low\"."),
+            ],
+            SelectedOption = 1,
+            OnChanged = option => Run("Practice menu: attack", () =>
+            {
+                Log.Info($"Attack option {option} was picked.");
+                return Task.CompletedTask;
+            }),
+        });
+        Check("a Practice menu selection starts on its SelectedOption", attack.SelectedOption == 1);
+        offense.Add(attack);
+        offense.Add(entry.SubEntries.Add(new PracticeMenuActionOptions
+        {
+            Label = "Show or Hide Low",
+            Description = "Hides or shows the option Low of Attack. Attack should go to High when Low was selected.",
+            OnTriggered = () => Run("Practice menu: show or hide an option", () =>
+            {
+                var low = attack.Options[2];
+                var wasSelected = attack.SelectedOption == 2;
+                low.Visible = !low.Visible;
+                if (wasSelected)
+                {
+                    Check("hiding the selected option selects the default", attack.SelectedOption == attack.DefaultOption);
+                }
+
+                Log.Info($"Low is {(low.Visible ? "shown" : "hidden")}. Attack option {attack.SelectedOption} is selected.");
+                return Task.CompletedTask;
+            }),
+        }));
+
+        // Defense: a selection that an action changes, and a sub entry that can't be chosen.
+        var guard = entry.SubEntries.Add(new PracticeMenuSelectionOptions
+        {
+            Label = "Guard",
+            Description = "\"Reset Guard\" puts this back on No Guard.",
+            Options = [new PracticeMenuOption("No Guard"), new PracticeMenuOption("Guard All"), new PracticeMenuOption("Random")],
+            Visible = false,
+            OnChanged = option => Run("Practice menu: guard", () =>
+            {
+                Log.Info($"Guard option {option} was picked.");
+                return Task.CompletedTask;
+            }),
+        });
+        defense.Add(guard);
+        defense.Add(entry.SubEntries.Add(new PracticeMenuActionOptions
+        {
+            Label = "Reset Guard",
+            Description = "Asks first. This menu should hide, and come back after it.",
+            Visible = false,
+            OnTriggered = () => Run("Practice menu: reset guard", async () =>
+            {
+                var answer = await Modal.ShowChoice(new ModalChoiceOptions { Text = "Reset Guard?", Options = ["Yes", "No"], DefaultOption = 1 });
+                if (answer == 0)
+                {
+                    guard.SelectedOption = guard.DefaultOption;
+                }
+
+                Log.Info($"The answer was {answer}. Guard option {guard.SelectedOption} is selected.");
+            }),
+        }));
+        defense.Add(entry.SubEntries.Add(new PracticeMenuActionOptions
+        {
+            Label = "Disabled",
+            Description = "Greyed out, and the cursor skips it.",
+            Enabled = false,
+            Visible = false,
+            OnTriggered = () =>
+            {
+                Log.Error("FAIL: Practice menu: the disabled sub entry was triggered.");
+                return Task.CompletedTask;
+            },
+        }));
+
+        // CPU: enough options and sub entries to scroll through.
+        cpu.Add(entry.SubEntries.Add(new PracticeMenuSelectionOptions
+        {
+            Label = "Level",
+            Description = "Has 30 options to scroll through.",
+            Options = [.. Enumerable.Range(1, 30).Select(static i => new PracticeMenuOption($"Level {i}", $"Option {i} of 30."))],
+            DefaultOption = 4,
+            Visible = false,
+        }));
+        for (var i = 1; i <= 23; i++)
+        {
+            var name = $"Scroll {i}";
+            cpu.Add(entry.SubEntries.Add(new PracticeMenuActionOptions
+            {
+                Label = name,
+                Description = $"Sub entry {i} of 23 to scroll through.",
+                Visible = false,
+                OnTriggered = () => Run($"Practice menu: sub entry {name}", () => Task.CompletedTask),
+            }));
         }
     }
 
@@ -438,6 +588,11 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
             Log.Info($"Battle: {Side(i)} is {player.Fighter?.Name ?? "unknown"}, health {player.Health:0} of {player.MaxHealth:0}.");
             Check($"Players[{i}] has its own index, a fighter and an address", player.Index == i && player.Fighter is not null && player.Address != 0);
+            unsafe
+            {
+                Check($"Players[{i}]'s Struct is the same fighter", player.Struct != null && player.Struct->FighterId == player.Fighter?.Id);
+            }
+
             Check($"Players[{i}] has health", player.Health > 0 && player.Health <= player.MaxHealth);
             Check($"Players[{i}]'s opponent is the other player", player.Opponent is not null && player.Opponent == Battle.Players[1 - i]);
         }
