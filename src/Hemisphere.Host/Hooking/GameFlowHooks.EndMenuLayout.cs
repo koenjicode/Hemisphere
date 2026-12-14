@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
@@ -21,7 +22,9 @@ internal sealed unsafe partial class GameFlowHooks
     private const string EndMenuWidget = "WBP_UI_Result_New_Menu";
     private const string EndMenuList = "VerticalBox_133";
     private const int AnimatedButtons = 11;
-    private const int ButtonInterval = 3; // updates between two buttons
+
+    /// <summary>The time between two buttons in the game's animation.</summary>
+    private static readonly TimeSpan ButtonInterval = TimeSpan.FromSeconds(0.1);
 
     private WidgetStore _widgets = null!;
     private EndMenuLayout? _endMenuLayout;
@@ -89,13 +92,33 @@ internal sealed unsafe partial class GameFlowHooks
             }
         }
 
-        if (!_widgets.CallBool(widget, "HasInAnimationFinished"))
+        OpenLaterButtons(layout, count);
+    }
+
+    /// <summary>Opens the buttons that the game's animation has no steps for, each one once, as if it went on.</summary>
+    private void OpenLaterButtons(EndMenuLayout layout, int count)
+    {
+        if (layout.NextButton >= count)
         {
-            layout.NextButton = AnimatedButtons;
+            return;
         }
-        else if (layout.NextButton < count && --layout.Delay <= 0)
+
+        if (layout.LastButtonTime == 0)
         {
-            layout.Delay = ButtonInterval;
+            // HasInAnimationFinished is also false while any button opens, so it only counts before the first one here. It is for
+            // when the start of the game's last button was missed.
+            if ((_widgets.GetChild(layout.List, AnimatedButtons - 1) is { } last && _widgets.CallBool(last.Object, "IsAnyAnimationPlaying"))
+                || _widgets.CallBool(layout.Widget.Object, "HasInAnimationFinished"))
+            {
+                layout.LastButtonTime = Stopwatch.GetTimestamp();
+            }
+
+            return;
+        }
+
+        if (Stopwatch.GetElapsedTime(layout.LastButtonTime) >= ButtonInterval)
+        {
+            layout.LastButtonTime = Stopwatch.GetTimestamp();
             var index = layout.NextButton++;
             _widgets.Call(layout.Menu.Object, "PlayButtonAnimIn", &index);
         }
@@ -136,10 +159,11 @@ internal sealed unsafe partial class GameFlowHooks
 
         public bool IsPlaced { get; set; }
 
-        /// <summary>The next button to show.</summary>
+        /// <summary>The next button to open. Only goes up, so that none opens twice.</summary>
         public int NextButton { get; set; } = AnimatedButtons;
 
-        /// <summary>Updates until <see cref="NextButton"/> is due.</summary>
-        public int Delay { get; set; }
+        /// <summary>When the button before <see cref="NextButton"/> started to open, or 0 when the game's own are not that far
+        /// yet.</summary>
+        public long LastButtonTime { get; set; }
     }
 }
