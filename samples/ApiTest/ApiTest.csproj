@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Tries out the Hemisphere API in the game and logs the results.</Description>
+    <!-- Makes the build output loadable as a plugin (deps.json, dependencies copied). -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Private=false + ExcludeAssets=runtime: compile against the API but use the host's copy at run time. -->
+    <ProjectReference Include="..\..\src\Hemisphere.API\Hemisphere.API.csproj">
+      <Private>false</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </ProjectReference>
+  </ItemGroup>
+
+</Project>

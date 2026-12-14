@@ -1,0 +1,495 @@
+using Hemisphere;
+using Hemisphere.Data;
+using Hemisphere.IoC;
+using Hemisphere.Plugin;
+using Hemisphere.Plugin.Services;
+
+namespace ApiTest;
+
+/// <summary>Adds an "API Test" tab to the main menu, with an entry for each part of the API to try in the game. Results
+/// go to <c>Hemisphere.log</c>: what can be checked by code is logged as PASS or FAIL, the rest says what happened.</summary>
+public sealed class ApiTestPlugin : IHemispherePlugin
+{
+    private const string LaunchCountKey = "launch-count";
+    private const string NewIconSeenKey = "new-icon-seen";
+
+    [PluginService] private IHemispherePluginInterface Plugin { get; set; } = null!;
+    [PluginService] private IPluginLog Log { get; set; } = null!;
+    [PluginService] private IFramework Framework { get; set; } = null!;
+    [PluginService] private IGame Game { get; set; } = null!;
+    [PluginService] private IMainMenu MainMenu { get; set; } = null!;
+    [PluginService] private IModalGui Modal { get; set; } = null!;
+    [PluginService] private IGameData GameData { get; set; } = null!;
+    [PluginService] private IUnlocks Unlocks { get; set; } = null!;
+    [PluginService] private IGameFlow GameFlow { get; set; } = null!;
+    [PluginService] private IBattle Battle { get; set; } = null!;
+    [PluginService] private ICustomGameModes CustomGameModes { get; set; } = null!;
+
+    private ApiTestMode? _mode;
+    private IMainMenuTab? _tab;
+    private int _battleFrame;
+    private IMainMenuEntry? _menuEntry;
+    private IMainMenuItem? _hiddenEntry;
+    private BattlePlayer? _lastPlayer;
+
+    public string Name => "API Test";
+
+    public void Initialize(IHemispherePluginInterface pluginInterface)
+    {
+        // Goes up by one each time the game starts, if keys are really kept.
+        var launches = Plugin.GetKey(LaunchCountKey, 0) + 1;
+        Plugin.SetKey(LaunchCountKey, launches);
+        Log.Info($"Launch number {launches}, counted with a saved key.");
+
+        Battle.OnPlayerIntroStarted += LogIntro;
+        Battle.OnRoundStarted += LogRound;
+        Battle.OnKo += LogKo;
+        Battle.PreBattleFrame += CountFrame;
+        Battle.OnHit += LogHit;
+        Battle.OnGuard += LogGuard;
+        Battle.OnWallHit += LogWallHit;
+        Battle.OnWallBreak += LogWallBreak;
+        Battle.OnTimeUp += LogTimeUp;
+        Battle.OnRageChanged += LogRageChanged;
+        Battle.OnRageArtStarted += LogRageArtStarted;
+        Battle.OnRageArtEnded += LogRageArtEnded;
+        Battle.OnHeatStarted += LogHeatStarted;
+        Battle.OnHeatEnded += LogHeatEnded;
+        GameFlow.ScreenChanged += LogScreen;
+
+        _mode = new ApiTestMode(GameData, Unlocks, Modal, Log);
+        CustomGameModes.OnMatchFinished += _mode.OnMatchFinished;
+
+        _tab = MainMenu.AddTab("API Test");
+        AddMenuTests(_tab);
+        AddModalTests(_tab);
+        AddDataTests(_tab);
+        AddBattleTests(_tab);
+    }
+
+    // ---- Menu entries ------------------------------------------------------------------------------------------
+
+    private void AddMenuTests(IMainMenuTab tab)
+    {
+        _menuEntry = MainMenu.AddEntry(tab, new MainMenuEntryOptions
+        {
+            Label = "Menu Entries",
+            Description = "Sub entries, hovering, and entries that are disabled, hidden or added later.",
+            ShowNewIcon = !Plugin.GetKey(NewIconSeenKey, false),
+            OnHovered = MarkAsSeen,
+            SubEntries =
+            [
+                new()
+                {
+                    Label = "Hover and Trigger",
+                    Description = "Logs when the cursor arrives and when it is chosen.",
+                    OnHovered = () => Log.Info("Menu: 'Hover and Trigger' hovered."),
+                    OnTriggered = () => Log.Info("Menu: 'Hover and Trigger' triggered."),
+                },
+                new()
+                {
+                    Label = "Disabled",
+                    Description = "Can be hovered, but choosing it shows the game's \"not available\" message.",
+                    Enabled = false,
+                    OnHovered = () => Log.Info("Menu: 'Disabled' hovered (expected)."),
+                    OnTriggered = () => Log.Error("FAIL: Menu: 'Disabled' was triggered."),
+                },
+                new()
+                {
+                    Label = "Requires Internet",
+                    Description = "Greyed out while the game is not connected.",
+                    RequiresInternetAccess = true,
+                    OnTriggered = () => Log.Info("Menu: 'Requires Internet' triggered (expected only with a connection)."),
+                },
+                new()
+                {
+                    Label = "Show or Hide an Entry",
+                    Description = "Shows or hides \"Hidden Entry\" from the next time the main menu opens.",
+                    OnTriggered = ToggleHiddenEntry,
+                },
+            ],
+        });
+
+        // Added later, to test changing the sub entries of an existing entry.
+        _hiddenEntry = _menuEntry.SubEntries.Add(new MainMenuSubEntryOptions
+        {
+            Label = "Hidden Entry",
+            Description = "Hidden until \"Show or Hide an Entry\" is chosen.",
+            Visible = false,
+            OnTriggered = () => Log.Info("Menu: 'Hidden Entry' triggered."),
+        });
+
+        // The game changes every entry in its Online tab when it opens offline and when it connects. This one should stay
+        // disabled through both.
+        MainMenu.AddEntry(MainMenuTabId.Online, new MainMenuEntryOptions
+        {
+            Label = "API Test: Disabled",
+            Description = "Should always be greyed out, with and without a connection.",
+            Enabled = false,
+            OnTriggered = () => Log.Error("FAIL: Menu: 'API Test: Disabled' in the Online tab was triggered."),
+        });
+    }
+
+    private void MarkAsSeen()
+    {
+        Log.Info("Menu: 'Menu Entries' hovered; its new icon is gone the next time the main menu opens.");
+        if (!Plugin.GetKey(NewIconSeenKey, false))
+        {
+            Plugin.SetKey(NewIconSeenKey, true);
+        }
+
+        _menuEntry!.ShowNewIcon = false;
+    }
+
+    private void ToggleHiddenEntry()
+    {
+        _hiddenEntry!.Visible = !_hiddenEntry.Visible;
+        Log.Info($"Menu: 'Hidden Entry' is {(_hiddenEntry.Visible ? "shown" : "hidden")} the next time the main menu opens.");
+    }
+
+    // ---- Modals ------------------------------------------------------------------------------------------------
+
+    private void AddModalTests(IMainMenuTab tab) => MainMenu.AddEntry(tab, new MainMenuEntryOptions
+    {
+        Label = "Modals",
+        Description = "The game's choice and help modals.",
+        SubEntries =
+        [
+            new() { Label = "Choice", Description = "Three options, starting on the second.", OnTriggered = Test("Choice modal", TestChoice) },
+            new() { Label = "Choice without Cancel", Description = "The cancel button should do nothing.", OnTriggered = Test("Choice without cancel", TestChoiceWithoutCancel) },
+            new() { Label = "Custom Help", Description = "A help modal with pages made by this plugin.", OnTriggered = Test("Custom help modal", TestCustomHelp) },
+            new() { Label = "Game Help", Description = "One of training mode's own help modals.", OnTriggered = Test("Game help modal", () => Modal.ShowHelp("practice_help_01")) },
+        ],
+    });
+
+    private async Task TestChoice()
+    {
+        string[] options = ["First", "Second", "Third"];
+        var choice = await Modal.ShowChoice(new ModalChoiceOptions
+        {
+            Text = "Pick an option, or cancel.\nThe cursor should start on Second.",
+            Options = options,
+            DefaultOption = 1,
+        });
+        Log.Info($"Choice modal: {(choice < 0 ? "cancelled" : $"picked {options[choice]}")} (result {choice}).");
+    }
+
+    private async Task TestChoiceWithoutCancel()
+    {
+        var choice = await Modal.ShowChoice(new ModalChoiceOptions
+        {
+            Text = "Try to cancel this, then pick OK.",
+            Options = ["OK"],
+            CanCancel = false,
+        });
+        Check("Choice modal without cancel returns the option", choice == 0);
+    }
+
+    private Task TestCustomHelp() => Modal.ShowHelp(new HelpModal
+    {
+        Header = "API Test Help",
+        Pages =
+        [
+            new() { Description = "This page uses the modal's header. Move left or right to change pages." },
+            new() { Header = "A Header of Its Own", Description = "This page has its own header." },
+            new()
+            {
+                Header = "Page with an Image",
+                Description = "This page shows one of the game's textures above its text.",
+                Image = "/Game/UI/Rep_Texture/BP_BG/T_UI_BP_BG_0000",
+            },
+        ],
+    });
+
+    // ---- Saved keys, game data and unlocks ---------------------------------------------------------------------
+
+    private void AddDataTests(IMainMenuTab tab) => MainMenu.AddEntry(tab, new MainMenuEntryOptions
+    {
+        Label = "Keys and Game Data",
+        Description = "Saved keys, fighters, stages and unlocks. The results are in the log.",
+        SubEntries =
+        [
+            new() { Label = "Saved Keys", Description = "Saves, reads and clears a few keys.", OnTriggered = Test("Saved keys", TestKeys) },
+            new() { Label = "Clear All Keys", Description = "Also resets the launch count and the new icon.", OnTriggered = Test("Clear all keys", TestClearKeys) },
+            new() { Label = "Game Data", Description = "Looks up fighters and stages.", OnTriggered = Test("Game data", TestGameData) },
+            new() { Label = "Game Info", Description = "The game's version, language and connection.", OnTriggered = Test("Game info", TestGame) },
+            new() { Label = "Unlocks", Description = "Lists the fighters and stages you can pick.", OnTriggered = Test("Unlocks", TestUnlocks) },
+        ],
+    });
+
+    /// <summary>A type of the plugin's own, saved as a key.</summary>
+    public sealed record SavedRecord(string Name, int[] Numbers);
+
+    private void TestKeys()
+    {
+        Plugin.SetKey("test-number", 1);
+        Plugin.SetKey("test-number", 8);
+        Check("SetKey replaces a number", Plugin.GetKey("test-number", 0) == 8);
+
+        Plugin.SetKey("test-text", "Tekken");
+        Check("GetKey reads text", Plugin.GetKey("test-text", "") == "Tekken");
+        Check("GetKey falls back on the wrong type", Plugin.GetKey("test-text", -1) == -1);
+
+        Plugin.SetKey("test-record", new SavedRecord("Jin", [1, 2, 3]));
+        Check("TryGetKey reads a record", Plugin.TryGetKey<SavedRecord>("test-record", out var saved)
+                                          && saved.Name == "Jin" && saved.Numbers.SequenceEqual([1, 2, 3]));
+
+        Check("ClearKey removes a key", Plugin.ClearKey("test-number") && !Plugin.HasKey("test-number"));
+        Check("ClearKey returns false for a missing key", !Plugin.ClearKey("test-number"));
+        Check("GetKey falls back on a missing key", Plugin.GetKey("test-number", 5) == 5);
+        Check("Other keys are kept", Plugin.HasKey(LaunchCountKey));
+
+        Plugin.ClearKey("test-text");
+        Plugin.ClearKey("test-record");
+    }
+
+    private async Task TestClearKeys()
+    {
+        var answer = await Modal.ShowChoice(new ModalChoiceOptions
+        {
+            Text = "Clear all of API Test's saved keys?",
+            Options = ["Yes", "No"],
+            DefaultOption = 1,
+        });
+        if (answer != 0)
+        {
+            Log.Info("The keys were kept.");
+            return;
+        }
+
+        Plugin.ClearKeys();
+        Check("ClearKeys removes every key", !Plugin.HasKey(LaunchCountKey) && !Plugin.HasKey(NewIconSeenKey));
+    }
+
+    private void TestGameData()
+    {
+        Log.Info($"{GameData.Fighters.Count} fighters and {GameData.Stages.Count} stages.");
+
+        var jin = GameData.Fighters["ANT"];
+        Log.Info($"Fighters[\"ANT\"]: {jin.Name}, ID {jin.Id}, data code {jin.DataCode}.");
+        Check("ANT is ID 6 (Jin)", jin.Id == 6);
+        Check("Codes ignore upper and lower case", GameData.Fighters["ant"] == jin);
+        Check("TryGetById finds the same fighter", GameData.Fighters.TryGetById(jin.Id, out var byId) && byId == jin);
+        Check("TryGet returns false for an unknown code", !GameData.Fighters.TryGet("NOPE", out _));
+
+        var arena = GameData.Stages["Arena"];
+        Log.Info($"Stages[\"Arena\"]: {arena.Name}, ID {arena.Id}, data code {arena.DataCode}.");
+    }
+
+    private void TestGame()
+    {
+        // Check by eye: the version, the Steam language of the game, and the connection.
+        Log.Info($"Version {Game.Version}, texts in {Game.TextLanguage} ({Game.LanguageCode}), {(Game.IsOnline ? "online" : "offline")}.");
+        Check("The version is known", Game.Version.Length > 0);
+        Check("The language is known", Game.TextLanguage != GameLanguage.Unknown && Game.LanguageCode.Length > 0);
+    }
+
+    private void TestUnlocks()
+    {
+        var fighters = Unlocks.GetFighters();
+        var stages = Unlocks.GetStages();
+        Log.Info($"{fighters.Count} fighters unlocked: {string.Join(", ", fighters.Select(f => f.Name))}.");
+        Log.Info($"{stages.Count} stages unlocked: {string.Join(", ", stages.Select(s => s.Name))}.");
+        Check("Some fighters and stages are unlocked", fighters.Count > 0 && stages.Count > 0);
+        Check("Unlocked fighters are in IGameData", fighters.All(GameData.Fighters.Contains));
+        Check("Unlocked stages are in IGameData", stages.All(GameData.Stages.Contains));
+    }
+
+    // ---- Battles and the custom game mode ----------------------------------------------------------------------
+
+    private void AddBattleTests(IMainMenuTab tab) => MainMenu.AddEntry(tab, new MainMenuEntryOptions
+    {
+        Label = "Battles",
+        Description = "Start a match or a custom game mode. Battle events are logged in every match.",
+        SubEntries =
+        [
+            new() { Label = "Jin vs Kazuya", Description = "A match against an easy CPU with low health.", OnTriggered = Test("Create battle", TestCreateBattle) },
+            new() { Label = "Character Select on 2P", Description = "Versus CPU without side select.", OnTriggered = Test("Character select", TestCharacterSelect) },
+            new() { Label = "Custom Game Mode", Description = "One-round matches with a post menu of its own.", OnTriggered = Test("Custom game mode", TestCustomMode) },
+            new() { Label = "Players Outside Battle", Description = "There should be none. Play a match first to test a kept one too.", OnTriggered = Test("Players outside battle", TestNoPlayers) },
+        ],
+    });
+
+    private async Task TestCreateBattle()
+    {
+        var started = await GameFlow.CreateBattle(new BattleOptions
+        {
+            Mode = GameMode.Versus,
+            Type = VersusType.PlayerVsCpu,
+            Player1 = new BattleFighter { Fighter = GameData.Fighters["ANT"] },
+            Player2 = new BattleFighter { Fighter = GameData.Fighters["GRL"], CpuLevel = 0, MaxHealth = 60 },
+            Stage = GameData.Stages["Arena"],
+            RoundCount = 2,
+        });
+        Check("CreateBattle opened the loading screen", started);
+    }
+
+    private async Task TestCharacterSelect()
+    {
+        var opened = await GameFlow.OpenCharacterSelect(new CharacterSelectOptions
+        {
+            Type = VersusType.PlayerVsCpu,
+            DisableSideSelect = true,
+            PreferredSide = PlayerSide.P2,
+        });
+        Check("OpenCharacterSelect was accepted", opened);
+    }
+
+    private async Task TestCustomMode()
+    {
+        // Completes once the mode has ended.
+        var ran = await CustomGameModes.Start(_mode!);
+        Check("The custom game mode ran", ran);
+    }
+
+    private void LogIntro(BattlePlayer player)
+    {
+        Log.Info($"Battle: {player} started their intro.");
+        Check("The player in the intro has a fighter", player.Fighter is not null);
+    }
+
+    private void LogRound(int round)
+    {
+        Log.Info($"Battle: round {round} started.");
+
+        // Check by eye: the mode, the rounds to win and the time, which should be the round's full time here.
+        Log.Info($"Battle: {Battle.GameMode} (mode 0x{GameFlow.CurrentMode:X}), first to {Battle.RoundCount}, {Time()} left.");
+        Check("CurrentRound is the round that started", Battle.CurrentRound == round);
+        Check("GameMode is known in battle", Battle.GameMode is not null);
+        for (var i = 0; i < Battle.Players.Count; i++)
+        {
+            var player = Battle.Players[i];
+            Check($"Players[{i}] is there", player is not null);
+            if (player is null)
+            {
+                continue;
+            }
+
+            Log.Info($"Battle: {Side(i)} is {player.Fighter?.Name ?? "unknown"}, health {player.Health:0} of {player.MaxHealth:0}.");
+            Check($"Players[{i}] has its own index, a fighter and an address", player.Index == i && player.Fighter is not null && player.Address != 0);
+            Check($"Players[{i}] has health", player.Health > 0 && player.Health <= player.MaxHealth);
+            Check($"Players[{i}]'s opponent is the other player", player.Opponent is not null && player.Opponent == Battle.Players[1 - i]);
+        }
+
+        // Check by eye: this should be your fighter and side, and nobody in CPU vs CPU.
+        var local = Battle.LocalPlayer;
+        Log.Info(local is null ? "Battle: you control nobody." : $"Battle: you control {local.Fighter?.Name ?? "unknown"} on {Side(local.Index)}.");
+        _lastPlayer = Battle.Players[0];
+    }
+
+    private void LogKo(BattlePlayer player)
+    {
+        Log.Info($"Battle: {player} was knocked out{(player == Battle.LocalPlayer ? " (you)" : "")}, with {Time()} left.");
+        Check("The knocked out player has no health", player.Health == 0);
+        Check("The knocked out player is the one in Players", player == Battle.Players[player.Index]);
+    }
+
+    // The game's own battle events, with the battle frame so that an event raised twice by online rollback shows.
+    private void LogHit(HitEvent args) => LogEvent(nameof(IBattle.OnHit), args);
+
+    private void LogGuard(GuardEvent args) => LogEvent(nameof(IBattle.OnGuard), args);
+
+    private void LogWallHit(WallHitEvent args) => LogEvent(nameof(IBattle.OnWallHit), args);
+
+    private void LogWallBreak(WallBreakEvent args) => LogEvent(nameof(IBattle.OnWallBreak), args);
+
+    private void LogTimeUp(BattlePlayer? winner) => LogEvent(nameof(IBattle.OnTimeUp), winner is null ? "draw" : $"{winner} won");
+
+    private void LogRageChanged(RageChangedEvent args) => LogEvent(nameof(IBattle.OnRageChanged), args);
+
+    private void LogRageArtStarted(BattlePlayer player) => LogEvent(nameof(IBattle.OnRageArtStarted), player);
+
+    private void LogRageArtEnded(BattlePlayer player) => LogEvent(nameof(IBattle.OnRageArtEnded), player);
+
+    private void LogHeatStarted(HeatStartedEvent args) => LogEvent(nameof(IBattle.OnHeatStarted), args);
+
+    private void LogHeatEnded(HeatEndedEvent args) => LogEvent(nameof(IBattle.OnHeatEnded), args);
+
+    private void LogEvent(string name, object args) =>
+        Log.Info($"Battle: {name} in frame {_battleFrame}, {Time()} left: {args}");
+
+    private void CountFrame(BattleFrameUpdate update) => _battleFrame++;
+
+    private void TestNoPlayers()
+    {
+        Check("There are no players outside battle", Battle.Players.All(p => p is null));
+        Check("There is no local player outside battle", Battle.LocalPlayer is null);
+        Check("There is no round, time or mode outside battle",
+            Battle is { CurrentRound: 0, RoundCount: 0, Time: null, GameMode: null });
+        if (_lastPlayer is null)
+        {
+            Log.Info("Play a match first to also test a player kept from it.");
+            return;
+        }
+
+        Check("A player kept from the last match is no longer valid", _lastPlayer is { IsValid: false, Health: 0, Fighter: null });
+    }
+
+    private void LogScreen(GameScreen screen) => Log.Info($"Screen: {screen} (mode {GameFlow.CurrentMode}).");
+
+    private string Time() => Battle.Time is { } time ? $"{time.TotalSeconds:0.0} s" : "unlimited time";
+
+    private static string Side(int playerIndex) => playerIndex == 0 ? "1P (left)" : "2P (right)";
+
+    // ---- Helpers -----------------------------------------------------------------------------------------------
+
+    private Action Test(string name, Action test) => Test(name, () =>
+    {
+        test();
+        return Task.CompletedTask;
+    });
+
+    /// <summary>A menu handler that runs a test on the game thread and logs its start, its end and any error.</summary>
+    private Action Test(string name, Func<Task> test) => () => _ = Framework.Run(async () =>
+    {
+        Log.Info($"--- {name}: started ---");
+        try
+        {
+            await test();
+            Log.Info($"--- {name}: finished ---");
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"FAIL: {name} threw.", ex);
+        }
+    });
+
+    private void Check(string what, bool passed)
+    {
+        if (passed)
+        {
+            Log.Info($"PASS: {what}.");
+        }
+        else
+        {
+            Log.Error($"FAIL: {what}.");
+        }
+    }
+
+    public void Dispose()
+    {
+        Battle.OnPlayerIntroStarted -= LogIntro;
+        Battle.OnRoundStarted -= LogRound;
+        Battle.OnKo -= LogKo;
+        Battle.PreBattleFrame -= CountFrame;
+        Battle.OnHit -= LogHit;
+        Battle.OnGuard -= LogGuard;
+        Battle.OnWallHit -= LogWallHit;
+        Battle.OnWallBreak -= LogWallBreak;
+        Battle.OnTimeUp -= LogTimeUp;
+        Battle.OnRageChanged -= LogRageChanged;
+        Battle.OnRageArtStarted -= LogRageArtStarted;
+        Battle.OnRageArtEnded -= LogRageArtEnded;
+        Battle.OnHeatStarted -= LogHeatStarted;
+        Battle.OnHeatEnded -= LogHeatEnded;
+        GameFlow.ScreenChanged -= LogScreen;
+        if (_mode is not null)
+        {
+            CustomGameModes.OnMatchFinished -= _mode.OnMatchFinished;
+        }
+
+        // The other entries are removed by Hemisphere when the plugin unloads.
+        _menuEntry?.Dispose();
+        _tab?.Dispose();
+    }
+}
