@@ -19,6 +19,7 @@ public static class EntryPoint
     private static EngineHooks? _engineHooks;
     private static BattleEventHooks? _battleEventHooks;
     private static GameData? _gameData;
+    private static MusicPlayer? _music;
     private static MainMenuHooks? _mainMenuHooks;
     private static NavBarHooks? _navBarHooks;
     private static PadReader? _padReader;
@@ -109,6 +110,9 @@ public static class EntryPoint
         _gameData = new GameData(_framework);
         _gameData.Install();
 
+        _music = new MusicPlayer(_framework);
+        _music.Install();
+
         _mainMenuHooks = new MainMenuHooks();
         _mainMenuHooks.Install(addresses, _framework);
 
@@ -125,8 +129,11 @@ public static class EntryPoint
         _gameFlowHooks.Install(_framework, _mainMenuHooks, _gameData, scanner, addresses);
         _modalHooks.IsInBattle = () => _gameFlowHooks.CurrentScreen == GameScreen.Battle;
 
+        var overlay = new GameOverlay(_framework, _modalHooks, () => _gameFlowHooks.CurrentScreen);
+        var songList = new SongListWindow(overlay, _music, _padReader, _navBarHooks);
+        var quickSelectLists = new QuickSelectLists(overlay, _gameData, _navBarHooks);
         _practiceMenuHooks = new PracticeMenuHooks();
-        _practiceMenuHooks.Install(scanner, _mainMenuHooks, _modalHooks, _framework, () => _gameFlowHooks.CurrentScreen);
+        _practiceMenuHooks.Install(scanner, _mainMenuHooks, _modalHooks, overlay, _framework, () => _gameFlowHooks.CurrentScreen);
 
         var battleState = new BattleState(_framework, _gameFlowHooks);
         var battlePlayers = new BattlePlayers(battleState, _gameData);
@@ -137,7 +144,7 @@ public static class EntryPoint
 
         // Host-wide objects the per-plugin services are built from; the scanner and addresses are also shared
         // with every plugin as services.
-        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, battleState, battlePlayers);
+        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _music, songList, quickSelectLists, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, battleState, battlePlayers);
         Logger.Info($"Plugin services: {string.Join(", ", services.ServiceTypes.Select(static t => t.Name))}.");
         _plugins = new PluginManager(Path.Combine(hemisphereDirectory, "plugins"), services);
 

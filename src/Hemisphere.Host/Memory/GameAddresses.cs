@@ -120,6 +120,11 @@ internal sealed class GameAddresses : IGameAddresses
             "40 53 55 56 57 41 54 41 56 41 57 48 83 EC 50 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 48 49 8B F8",
             static (_, match) => match),
 
+        // The button help manager's pointer variable at +9BE12D8, read in +2E861E0.
+        new(GameAddress.ButtonHelpManager,
+            "48 8B 0D ?? ?? ?? ?? 48 85 C9 74 07 48 8B 01 48 FF 60 40 32 C0",
+            static (s, match) => s.ResolveRelative(match, 3, 7)),
+
         // ButtonHelp_PushState at +5E19A90 (vtable +0x80).
         new(GameAddress.ButtonHelpPushState,
             "40 53 48 83 EC 20 48 8B D9 48 81 C1 78 03 00 00",

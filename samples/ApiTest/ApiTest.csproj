@@ -4,6 +4,8 @@
     <Description>Tries out the Hemisphere API in the game and logs the results.</Description>
     <!-- Makes the build output loadable as a plugin (deps.json, dependencies copied). -->
     <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- For BattlePlayer.Struct. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

@@ -241,6 +241,25 @@ internal sealed unsafe class ModalHooks
         }
     }
 
+    /// <summary>When called from a screen's fiber (a menu action), holds that screen still until <see cref="Unblock"/>.</summary>
+    /// <returns>The fiber to unblock, or 0 when there is none.</returns>
+    public nint BlockCallingScreen()
+    {
+        if (_framework?.IsGameThread != true || _currentFiber == null)
+        {
+            return 0;
+        }
+
+        var current = CurrentFiber;
+        if (current == _mainFiber)
+        {
+            return 0;
+        }
+
+        Block(current);
+        return current;
+    }
+
     public void Unblock(nint fiber)
     {
         if (fiber != 0 && _blocked.TryGetValue(fiber, out var count))
@@ -267,18 +286,7 @@ internal sealed unsafe class ModalHooks
     {
         var completion = new TaskCompletionSource<int>();
 
-        // Called from a screen's fiber (a menu action): hold that screen still until the modal is gone.
-        nint blockFiber = 0;
-        if (_framework?.IsGameThread == true && _currentFiber != null)
-        {
-            var current = CurrentFiber;
-            if (current != _mainFiber)
-            {
-                blockFiber = current;
-                Block(blockFiber);
-            }
-        }
-
+        var blockFiber = BlockCallingScreen();
         _queue.Enqueue(new Request(options, helpId, help, completion, log, blockFiber));
         return completion.Task;
     }

@@ -1,0 +1,12 @@
+<Project>
+
+  <!-- Hemisphere.API brings PolarisStructs along. Plugins always get the host's copies (see PluginLoadContext), so don't ship
+       them with the samples. -->
+  <Target Name="RemoveHostAssemblies" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
+                               Condition="'%(Filename)' == 'PolarisStructs' Or '%(Filename)' == 'InteropGenerator.Runtime'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

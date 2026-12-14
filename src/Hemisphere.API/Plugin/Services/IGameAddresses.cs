@@ -85,6 +85,9 @@ public static class GameAddress
     /// <summary><c>void ButtonHelp_AddEntry(manager, int icon, const char* textId)</c>.</summary>
     public const string ButtonHelpAddEntry = "ButtonHelp.AddEntry";
 
+    /// <summary><c>ButtonHelpManager* g_buttonHelp</c>: what fills the navigation bar (address of the pointer variable).</summary>
+    public const string ButtonHelpManager = "ButtonHelp.Manager";
+
     /// <summary><c>void ButtonHelp_PushState(manager)</c>: saves the navigation bar's state.</summary>
     public const string ButtonHelpPushState = "ButtonHelp.PushState";
 

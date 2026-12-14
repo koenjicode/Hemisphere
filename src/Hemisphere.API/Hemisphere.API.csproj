@@ -11,4 +11,13 @@
     <InternalsVisibleTo Include="Hemisphere.Host" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- For the game structs the API hands out, such as BattlePlayer.Struct. Plugins get the types through this reference and
+         the host's copy at run time, so nothing is copied into them. -->
+    <ProjectReference Include="$(PolarisStructsProject)">
+      <Private>false</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </ProjectReference>
+  </ItemGroup>
+
 </Project>

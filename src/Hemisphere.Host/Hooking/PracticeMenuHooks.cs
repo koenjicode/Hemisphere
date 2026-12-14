@@ -217,14 +217,17 @@ internal sealed unsafe class PracticeMenuHooks
 
     private Framework.Framework? _framework;
     private ModalHooks? _modals;
+    private GameOverlay? _overlay;
     private Func<GameScreen>? _screen;
 
     public bool IsInstalled { get; private set; }
 
-    public void Install(SigScanner scanner, MainMenuHooks text, ModalHooks modals, Framework.Framework framework, Func<GameScreen> screen)
+    public void Install(SigScanner scanner, MainMenuHooks text, ModalHooks modals, GameOverlay overlay,
+        Framework.Framework framework, Func<GameScreen> screen)
     {
         _framework = framework;
         _modals = modals;
+        _overlay = overlay;
         _screen = screen;
 
         if (FindSites(scanner, out var vtable, out var buildItems, out var showOptions, out var wait, out var sites) is { } problem)
@@ -308,6 +311,8 @@ internal sealed unsafe class PracticeMenuHooks
             _showWindow = (delegate* unmanaged<nint, byte, void>)showWindow;
             modals.Opened += OnModalOpened;
             modals.Closed += OnModalClosed;
+            overlay.Opened += OnModalOpened;
+            overlay.Closed += OnModalClosed;
         }
         else
         {
@@ -792,7 +797,7 @@ internal sealed unsafe class PracticeMenuHooks
         // A little later, so the menu stays away when the handler opens another modal.
         _ = _framework!.RunOnTick(() =>
         {
-            if (_hold == hold && !_modals!.IsBusy)
+            if (_hold == hold && !_modals!.IsBusy && !_overlay!.IsOpen)
             {
                 ShowWindow(hold, true);
             }

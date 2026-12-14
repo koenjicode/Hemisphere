@@ -113,6 +113,7 @@ internal sealed unsafe class NavBarHooks
     private Hook<ScreenFn>? _mainMenuUpdate;
     private delegate* unmanaged<nint, FString*, FString*, void> _onAddHelp;
     private delegate* unmanaged<nint, nint> _weakGet;
+    private nint _manager; // address of the manager pointer variable (optional)
 
     // The manager and entries of the last redraw.
     private nint _lastManager;
@@ -172,6 +173,11 @@ internal sealed unsafe class NavBarHooks
             _popState = Enable(new Hook<ManagerFn>(popState, OnPopState));
         }
 
+        if (addresses.TryGet(GameAddress.ButtonHelpManager, out var manager))
+        {
+            _manager = manager;
+        }
+
         if (addresses.TryGet(GameAddress.MainMenuUpdateButtonHelp, out var mainMenuUpdate))
         {
             _mainMenuUpdate = Enable(new Hook<ScreenFn>(mainMenuUpdate, OnMainMenuUpdate));
@@ -216,6 +222,66 @@ internal sealed unsafe class NavBarHooks
         lock (_gate)
         {
             _entries.Remove(entry.Id);
+        }
+    }
+
+    /// <summary>Shows one of the game's presets until <see cref="PopPreset"/>. Game thread only.</summary>
+    /// <returns>False when the bar can't be changed on this game version.</returns>
+    public bool PushPreset(string name)
+    {
+        if (_setByName is null || !Push())
+        {
+            return false;
+        }
+
+        var manager = *(nint*)_manager;
+        var text = Marshal.StringToHGlobalAnsi(name);
+        try
+        {
+            OnSetByName(manager, text);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(text);
+        }
+
+        return true;
+    }
+
+    /// <summary>The same with a preset whose name is not known.</summary>
+    public bool PushPreset(uint id)
+    {
+        if (_setById is null || !Push())
+        {
+            return false;
+        }
+
+        OnSetById(*(nint*)_manager, id);
+        return true;
+    }
+
+    /// <summary>Remembers what the bar shows and whether it is visible, for game code that changes it, until
+    /// <see cref="PopPreset"/>. Game thread only.</summary>
+    /// <returns>False when the bar can't be changed on this game version.</returns>
+    public bool Push()
+    {
+        var manager = _manager == 0 ? 0 : *(nint*)_manager;
+        if (manager == 0 || _pushState is null || _popState is null)
+        {
+            return false;
+        }
+
+        OnPushState(manager);
+        return true;
+    }
+
+    /// <summary>Goes back to what the bar showed before <see cref="PushPreset(string)"/> or <see cref="Push"/>. Game thread only.</summary>
+    public void PopPreset()
+    {
+        var manager = *(nint*)_manager;
+        if (manager != 0)
+        {
+            OnPopState(manager);
         }
     }
 

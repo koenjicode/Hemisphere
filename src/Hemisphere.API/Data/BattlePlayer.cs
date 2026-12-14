@@ -1,4 +1,5 @@
 using Hemisphere.Plugin.Services;
+using PolarisStructs.Tekken.Battle;
 
 namespace Hemisphere.Data;
 
@@ -7,7 +8,7 @@ namespace Hemisphere.Data;
 /// <remarks>Every property reads the game's memory when you use it, so the values are always current. The object stands for
 /// a side of the battle and is safe to keep: once the battle is over, <see cref="IsValid"/> is false, the numbers are 0 and
 /// the rest is null, until the next battle puts a fighter on that side. Use it on the game thread.</remarks>
-public abstract class BattlePlayer
+public abstract unsafe class BattlePlayer
 {
     internal BattlePlayer()
     {
@@ -36,8 +37,11 @@ public abstract class BattlePlayer
     /// <summary>The fighter on the other side, or null when there is none.</summary>
     public abstract BattlePlayer? Opponent { get; }
 
-    /// <summary>Where the fighter is in memory, for what this class doesn't have: cast it to PolarisStructs'
-    /// <c>PolarisStructs.Tekken.Battle.Player*</c>. 0 when the battle is over. Don't keep it: read it again each time.</summary>
+    /// <summary>The game's own struct for the fighter, for what this class doesn't have. Null when the battle is over. Don't keep
+    /// it: read it again each time. Using it needs <c>AllowUnsafeBlocks</c> in the plugin's project.</summary>
+    public Player* Struct => (Player*)Address;
+
+    /// <summary><see cref="Struct"/> as a plain address. 0 when the battle is over.</summary>
     public abstract nint Address { get; }
 
     /// <summary>The side and the fighter's name, such as <c>P1 Jin</c>, for logging.</summary>

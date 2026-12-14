@@ -23,6 +23,9 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     [PluginService] private IGameData GameData { get; set; } = null!;
     [PluginService] private IUnlocks Unlocks { get; set; } = null!;
     [PluginService] private IGameFlow GameFlow { get; set; } = null!;
+    [PluginService] private IMusic Music { get; set; } = null!;
+    [PluginService] private IJukebox Jukebox { get; set; } = null!;
+    [PluginService] private IQuickSelect QuickSelect { get; set; } = null!;
     [PluginService] private IBattle Battle { get; set; } = null!;
     [PluginService] private ICustomGameModes CustomGameModes { get; set; } = null!;
 
@@ -58,6 +61,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Battle.OnHeatStarted += LogHeatStarted;
         Battle.OnHeatEnded += LogHeatEnded;
         GameFlow.ScreenChanged += LogScreen;
+        GameFlow.ScreenChanged += ReleaseMusic;
+        Music.OnSongStarted += LogSong;
 
         _mode = new ApiTestMode(GameData, Unlocks, Modal, Log);
         CustomGameModes.OnMatchFinished += _mode.OnMatchFinished;
@@ -65,6 +70,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         _tab = MainMenu.AddTab("API Test");
         AddMenuTests(_tab);
         AddModalTests(_tab);
+        AddQuickSelectTests(_tab);
         AddDataTests(_tab);
         AddBattleTests(_tab);
         AddPracticeMenuTests();
@@ -203,6 +209,36 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             Description = "Hidden until \"Show or Hide an Entry\" is chosen.",
             Visible = false,
             OnTriggered = () => Run("Practice menu: hidden entry", () => Task.CompletedTask),
+        });
+
+        PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Jukebox",
+            Description = "Opens the Jukebox's song list. This menu should hide, and come back when you go back.",
+            OnTriggered = () => Run("Practice menu: jukebox", TestJukebox),
+        });
+        PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Release Music",
+            Description = "Goes back to the music the game chose.",
+            OnTriggered = () => Run("Practice menu: release music", () =>
+            {
+                Music.Release();
+                return Task.CompletedTask;
+            }),
+        });
+
+        PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Character List",
+            Description = "The 1P cursor starts on Jin. This menu should hide, and come back after it.",
+            OnTriggered = () => Run("Practice menu: character list", () => TestCharacterList(CharacterListCursor.Player1, "ANT")),
+        });
+        PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Stage List",
+            Description = "Starts on Arena. This menu should hide, and come back after it. The stage should not change.",
+            OnTriggered = () => Run("Practice menu: stage list", () => TestStageList("Arena")),
         });
 
         AddPracticeSubEntryTests();
@@ -366,6 +402,76 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 OnTriggered = () => Run($"Practice menu: sub entry {name}", () => Task.CompletedTask),
             }));
         }
+    }
+
+    // ---- Music and the Jukebox ---------------------------------------------------------------------------------
+
+    /// <summary>Check by eye and ear: the list has tabs and songs, the chosen song plays at once and gets the playing mark, and it
+    /// plays on after the list has closed.</summary>
+    private async Task TestJukebox()
+    {
+        Log.Info($"{Music.Songs.Count} songs. Playing now: {Describe(Music.Current)}.");
+        await Jukebox.ShowSongList(new SongListOptions
+        {
+            Selected = Music.Current,
+            OnSelected = song =>
+            {
+                Log.Info($"Jukebox: chose {Describe(song)}.");
+                Music.Play(song);
+            },
+        });
+        Log.Info($"The song list has closed. Playing now: {Describe(Music.Current)}.");
+    }
+
+    private void LogSong(Song song)
+    {
+        Log.Info($"Music: {nameof(IMusic.OnSongStarted)}: {Describe(song)}.");
+        Check("The song that started is the current one", Music.Current == song);
+    }
+
+    private void ReleaseMusic(GameScreen screen)
+    {
+        // Loading is also between two matches.
+        if (screen is not (GameScreen.Battle or GameScreen.Loading))
+        {
+            Music.Release();
+        }
+    }
+
+    private static string Describe(Song? song) =>
+        song is null ? "nothing" : $"{song.Name} ({song.Code}, {song.Series?.Name ?? "not in the Jukebox"})";
+
+    // ---- Quick Select lists ------------------------------------------------------------------------------------
+
+    private void AddQuickSelectTests(IMainMenuTab tab) => MainMenu.AddEntry(tab, new MainMenuEntryOptions
+    {
+        Label = "Quick Select Lists",
+        Description = "The game's character and stage lists. The log says what was chosen.",
+        SubEntries =
+        [
+            new() { Label = "Characters", Description = "The 1P cursor should start on the first character.", OnTriggered = Test("Character list", () => TestCharacterList(CharacterListCursor.Player1, null)) },
+            new() { Label = "Characters, 2P on Kazuya", Description = "The 2P cursor should start on Kazuya.", OnTriggered = Test("Character list with 2P", () => TestCharacterList(CharacterListCursor.Player2, "GRL")) },
+            new() { Label = "Characters, Centered", Description = "The same list in the centre of the screen, starting on Jin.", OnTriggered = Test("Centered character list", () => TestCharacterList(CharacterListCursor.Player1, "ANT", true)) },
+            new() { Label = "Stages", Description = "The cursor should start on the first stage.", OnTriggered = Test("Stage list", () => TestStageList(null)) },
+            new() { Label = "Stages, on Yakushima", Description = "The cursor should start on Yakushima.", OnTriggered = Test("Stage list with a start", () => TestStageList("Island")) },
+        ],
+    });
+
+    private async Task TestCharacterList(CharacterListCursor cursor, string? start, bool isCentered = false)
+    {
+        var fighter = await QuickSelect.ShowCharacterList(new CharacterListOptions
+        {
+            Selected = start is null ? null : GameData.Fighters[start],
+            Cursor = cursor,
+            IsCentered = isCentered,
+        });
+        Log.Info(fighter is null ? "Character list: went back." : $"Character list: chose {fighter.Name} ({fighter.Code}, ID {fighter.Id}).");
+    }
+
+    private async Task TestStageList(string? start)
+    {
+        var stage = await QuickSelect.ShowStageList(new StageListOptions { Selected = start is null ? null : GameData.Stages[start] });
+        Log.Info(stage is null ? "Stage list: went back." : $"Stage list: chose {stage.Name} ({stage.Code}, ID {stage.Id}).");
     }
 
     // ---- Modals ------------------------------------------------------------------------------------------------
@@ -711,6 +817,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Battle.OnHeatStarted -= LogHeatStarted;
         Battle.OnHeatEnded -= LogHeatEnded;
         GameFlow.ScreenChanged -= LogScreen;
+        GameFlow.ScreenChanged -= ReleaseMusic;
+        Music.OnSongStarted -= LogSong;
         if (_mode is not null)
         {
             CustomGameModes.OnMatchFinished -= _mode.OnMatchFinished;
