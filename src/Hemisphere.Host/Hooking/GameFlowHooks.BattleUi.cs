@@ -434,7 +434,7 @@ internal sealed unsafe partial class GameFlowHooks
     }
 
     /// <summary>Executable memory that a 32-bit call at the address can reach; 0 when there is none.</summary>
-    private static nint AllocateNear(nint address, int size)
+    internal static nint AllocateNear(nint address, int size)
     {
         const long granularity = 0x10000;
         const long reach = 0x7FF00000;
@@ -461,7 +461,7 @@ internal sealed unsafe partial class GameFlowHooks
 
     [DllImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.U1)]
-    private static extern bool RtlAddFunctionTable(nint functionTable, uint count, ulong baseAddress);
+    internal static extern bool RtlAddFunctionTable(nint functionTable, uint count, ulong baseAddress);
 
     private void OnSetPauseMenuType(nint menu, int menuType)
     {

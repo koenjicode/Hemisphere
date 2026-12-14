@@ -99,7 +99,7 @@ internal sealed unsafe class ModalHooks
     private delegate* unmanaged<nint, byte*, nuint, void> _assign; // std::string::assign(const char*, size)
     private Framework.Framework? _framework;
 
-    // Fibers whose menu pad reads are blanked, with how many modals hold each (game thread only).
+    // Fibers whose menu pad reads are blanked, with how many modals and menu handlers hold each (game thread only).
     private readonly Dictionary<nint, int> _blocked = [];
     private readonly List<Hook<PadSlotReadFn>> _padSlotHooks = [];
     private readonly List<Hook<PadReadFn>> _padHooks = [];
@@ -213,7 +213,8 @@ internal sealed unsafe class ModalHooks
         return output;
     }
 
-    private void Block(nint fiber)
+    /// <summary>Makes a fiber read an empty menu pad until <see cref="Unblock"/>. Game thread only.</summary>
+    public void Block(nint fiber)
     {
         if (fiber != 0)
         {
@@ -221,7 +222,7 @@ internal sealed unsafe class ModalHooks
         }
     }
 
-    private void Unblock(nint fiber)
+    public void Unblock(nint fiber)
     {
         if (fiber != 0 && _blocked.TryGetValue(fiber, out var count))
         {

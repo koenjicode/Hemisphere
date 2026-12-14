@@ -31,6 +31,11 @@ public static class GameAddress
     /// when the player chooses it.</summary>
     public const string MainMenuRunItemAction = "MainMenu.RunItemAction";
 
+    /// <summary><c>bool MainMenu_RunOnlineAction(context, item)</c>: the action of the main menu's online items. Without a
+    /// connection it shows the "Online Mode" message and offers to log in. It waits inside the menu's fiber, so do not call
+    /// it from managed code.</summary>
+    public const string MainMenuRunOnlineAction = "MainMenu.RunOnlineAction";
+
     /// <summary><c>void MainMenu_UpdateDescription(controller)</c>: shows the description of what the main menu's
     /// cursor is on. Runs after every cursor move and when the menu is redrawn.</summary>
     public const string MainMenuUpdateDescription = "MainMenu.UpdateDescription";

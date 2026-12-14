@@ -859,7 +859,7 @@ internal sealed unsafe partial class GameFlowHooks
         _backPromptPatched = patched;
     }
 
-    private static bool WriteCode(nint address, ReadOnlySpan<byte> code)
+    internal static bool WriteCode(nint address, ReadOnlySpan<byte> code)
     {
         var size = (nuint)code.Length;
         if (!VirtualProtect(address, size, PageExecuteReadWrite, out var old))

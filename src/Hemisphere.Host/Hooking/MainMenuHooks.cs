@@ -13,8 +13,10 @@ namespace Hemisphere.Host.Hooking;
 /// <item>After the game builds the main menu tree (every time the main menu opens), every registered entry is added
 /// as a real item: a node in the controller's item map plus its id in the target menu's item list. The game then
 /// draws it, moves the cursor over it and decides it like any of its own items.</item>
-/// <item>When an item is decided, the game runs its action. For Hemisphere's items that raises the entry's
-/// <see cref="IMainMenuItem.OnTriggered"/> and reports success without a mode change, so the menu stays put.</item>
+/// <item>When an item is decided, the game runs its action, a <c>std::function</c>. Hemisphere's items have one of its
+/// own: it raises the entry's <see cref="IMainMenuItem.OnTriggered"/> and reports success without a mode change, so the
+/// menu stays put. When the entry needs a connection that is not there, it goes on to the action of the game's own
+/// online items instead, which shows the "Online Mode" message and offers to log in.</item>
 /// <item>After every cursor move the game updates the description line. That call tells which item the cursor is on;
 /// when it arrives on one of Hemisphere's, the next engine tick raises <see cref="IMainMenuItem.OnHovered"/>.</item>
 /// <item>Plugin tabs (<see cref="IMainMenu.AddTab(string)"/>) are added the same way, as a menu node plus their id at the
@@ -89,6 +91,12 @@ internal sealed unsafe class MainMenuHooks
     // Status bits the game requires before it treats the player as online.
     private const uint OnlineStatusBits = 0x154F;
 
+    // What an item gets before the game's online action runs for it without a connection. The action picks the place to go
+    // to after logging in by these; this pair's is the main menu. When the player agrees to log in, the action changes
+    // the parameter to the one for the title sequence, which logs in; otherwise it refuses and the menu stays.
+    private const int LogInMode = 4;
+    private const int LogInParam = 0xB;
+
     // FText's data object (ITextData): vtable slot of `const FString& GetDisplayString()`.
     private const int TextDataGetDisplayString = 2;
 
@@ -110,9 +118,9 @@ internal sealed unsafe class MainMenuHooks
     [Function(CallingConventions.Microsoft)]
     public delegate void BuildMenuTreeFn(nint controller);
 
-    // bool return and bool* argument kept as byte / nint so the delegate stays blittable.
-    [Function(CallingConventions.Microsoft)]
-    public delegate byte RunItemActionFn(nint context, nint item, nint running);
+    // bool return kept as byte so the delegate stays blittable.
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate byte ItemActionFn(nint item);
 
     [Function(CallingConventions.Microsoft)]
     public delegate void UpdateDescriptionFn(nint controller);
@@ -156,7 +164,9 @@ internal sealed unsafe class MainMenuHooks
     private int _pendingHover; // plugin item id the cursor just moved onto, until the next engine tick raises it
 
     private Hook<BuildMenuTreeFn>? _buildMenuTree;
-    private Hook<RunItemActionFn>? _runItemAction;
+    private ItemActionFn? _itemActionHandler; // referenced so the GC cannot collect it while native code may call it
+    private nint _itemAction; // the std::function implementation every entry's item points at
+    private bool _canPromptLogIn;
     private Hook<UpdateDescriptionFn>? _updateDescription;
     private Hook<ApplyOnlineLockFn>? _applyOnlineLock;
     private Hook<TextLookupFn>? _textLookup;
@@ -183,7 +193,6 @@ internal sealed unsafe class MainMenuHooks
         }
 
         if (!addresses.TryGet(GameAddress.MainMenuBuildMenuTree, out var buildMenuTree)
-            || !addresses.TryGet(GameAddress.MainMenuRunItemAction, out var runItemAction)
             || !addresses.TryGet(GameAddress.GameAlloc, out var alloc)
             || !addresses.TryGet(GameAddress.StdMapInsertNode, out var insertNode)
             || !addresses.TryGet(GameAddress.StdVectorIntEmplaceReallocate, out var emplaceReallocate))
@@ -196,10 +205,15 @@ internal sealed unsafe class MainMenuHooks
         _insertNode = (delegate* unmanaged<nint, nint, nint, nint>)insertNode;
         _emplaceReallocate = (delegate* unmanaged<nint, int*, int*, int*>)emplaceReallocate;
 
+        addresses.TryGet(GameAddress.MainMenuRunOnlineAction, out var runOnlineAction);
+        if (!CreateItemAction(buildMenuTree, runOnlineAction))
+        {
+            Logger.Warning("Could not create the main menu item action: IMainMenu entries will not appear.");
+            return;
+        }
+
         _buildMenuTree = new Hook<BuildMenuTreeFn>(buildMenuTree, OnBuildMenuTree);
-        _runItemAction = new Hook<RunItemActionFn>(runItemAction, OnRunItemAction);
         _buildMenuTree.Enable();
-        _runItemAction.Enable();
         IsInstalled = true;
 
         if (addresses.TryGet(GameAddress.MainMenuUpdateDescription, out var updateDescription))
@@ -220,6 +234,13 @@ internal sealed unsafe class MainMenuHooks
         else
         {
             Logger.Warning("No online status: main menu entries that require internet access will stay disabled.");
+        }
+
+        // Without the status, a connected player would be sent through the log in flow.
+        _canPromptLogIn = runOnlineAction != 0 && _onlineStatus != null;
+        if (!_canPromptLogIn)
+        {
+            Logger.Warning("No main menu log in prompt: entries that require internet access act as disabled without it.");
         }
 
         if (addresses.TryGet(GameAddress.MainMenuApplyOnlineLock, out var applyOnlineLock))
@@ -401,8 +422,8 @@ internal sealed unsafe class MainMenuHooks
         ApplyStates(controller);
     }
 
-    /// <summary>Puts the entries' own state on their items: enabled, unless turned off or in need of a connection that
-    /// is not there.</summary>
+    /// <summary>Puts the entries' own state on their items: enabled, unless turned off; greyed out while in need of a
+    /// connection that is not there.</summary>
     private void ApplyStates(nint controller)
     {
         if (controller != _controller)
@@ -414,16 +435,15 @@ internal sealed unsafe class MainMenuHooks
         _builtOnline = online;
         foreach (var built in _builtItems)
         {
-            WriteState(built.Item, built.Enabled && (online || !built.NeedsInternet));
-        }
-    }
+            var isOffline = built.NeedsInternet && !online;
 
-    /// <summary>As the game does for its own items that can't be used without a connection, such as News: enabled off
-    /// and locked on.</summary>
-    private static void WriteState(nint item, bool available)
-    {
-        *(byte*)(item + ItemEnabled) = available ? (byte)1 : (byte)0;
-        *(byte*)(item + ItemLocked) = available ? (byte)0 : (byte)1;
+            // As the game does for its own online items: greyed out but still enabled, so choosing one runs its action,
+            // which shows the log in prompt. An item that opens a sub menu has no action, so it must not open one.
+            var prompts = isOffline && _canPromptLogIn;
+            *(byte*)(built.Item + ItemEnabled) = built.Enabled && (!isOffline || prompts) ? (byte)1 : (byte)0;
+            *(byte*)(built.Item + ItemLocked) = built.Enabled && !isOffline ? (byte)0 : (byte)1;
+            *(int*)(built.Item + ItemChildMenu) = built.Enabled && prompts ? 0 : built.ChildMenu;
+        }
     }
 
     /// <summary>The check the main menu itself makes. False when the status could not be found.</summary>
@@ -541,30 +561,120 @@ internal sealed unsafe class MainMenuHooks
         return true;
     }
 
-    private byte OnRunItemAction(nint context, nint item, nint running)
+    /// <summary>
+    /// Creates <see cref="_itemAction"/>: a <c>std::function</c> implementation whose call operator runs
+    /// <see cref="OnItemAction"/> and, when that returns 0, jumps to the game's online action. The prompts wait inside the
+    /// menu's fiber, so no managed code may be on the stack by then.
+    /// </summary>
+    private bool CreateItemAction(nint near, nint runOnlineAction)
     {
-        var itemId = item == 0 ? 0 : *(int*)(item - NodeValue + NodeKey);
-        if (itemId < FirstItemId)
+        const int size = 0xA8;
+        const int functionTable = 0x48;
+        const int unwindInfo = 0x54;
+        const int call = 0x60;
+        const int copy = 0xA0;
+        const int delete = 0xA4;
+
+        // Offsets are from the start of the memory. bool (impl, context* , item**)
+        ReadOnlySpan<byte> code =
+        [
+            0x48, 0x83, 0xEC, 0x38,             // 60 sub rsp, 38h
+            0x48, 0x8B, 0x02,                   // 64 mov rax, [rdx]
+            0x49, 0x8B, 0x08,                   // 67 mov rcx, [r8]
+            0x48, 0x89, 0x44, 0x24, 0x20,       // 6A mov [rsp+20h], rax
+            0x48, 0x89, 0x4C, 0x24, 0x28,       // 6F mov [rsp+28h], rcx
+            0xFF, 0x15, 0x8E, 0xFF, 0xFF, 0xFF, // 74 call [08] (OnItemAction)
+            0x84, 0xC0,                         // 7A test al, al
+            0x74, 0x05,                         // 7C jz online
+            0x48, 0x83, 0xC4, 0x38,             // 7E add rsp, 38h
+            0xC3,                               // 82 ret
+            0x48, 0x8B, 0x4C, 0x24, 0x20,       // 83 online: mov rcx, [rsp+20h]
+            0x48, 0x8B, 0x54, 0x24, 0x28,       // 88 mov rdx, [rsp+28h]
+            0x48, 0x83, 0xC4, 0x38,             // 8D add rsp, 38h
+            0xFF, 0x25, 0x79, 0xFF, 0xFF, 0xFF, // 91 jmp [10] (the game's online action)
+        ];
+        ReadOnlySpan<byte> unwind =
+        [
+            0x01, 0x04, 0x01, 0x00, // version 1, 4 bytes of prolog, 1 code
+            0x04, 0x62, 0x00, 0x00, // sub rsp, 38h
+        ];
+        ReadOnlySpan<byte> helpers =
+        [
+            0x48, 0x8B, 0xC1, 0xC3, // A0 mov rax, rcx; ret
+            0xC3,                   // A4 ret
+        ];
+
+        var memory = GameFlowHooks.AllocateNear(near, size);
+        if (memory == 0)
         {
-            return _runItemAction!.Original(context, item, running);
+            return false;
         }
 
-        // Same result as an item without an action: success, and with no next mode the menu stays where it is.
-        *(byte*)running = 0;
-        if (Find(itemId) is { } entry)
+        code.CopyTo(new Span<byte>((void*)(memory + call), code.Length));
+        unwind.CopyTo(new Span<byte>((void*)(memory + unwindInfo), unwind.Length));
+        helpers.CopyTo(new Span<byte>((void*)(memory + copy), helpers.Length));
+        var function = (uint*)(memory + functionTable);
+        function[0] = call;
+        function[1] = (uint)(call + code.Length);
+        function[2] = unwindInfo;
+        if (!GameFlowHooks.RtlAddFunctionTable((nint)function, 1, (ulong)memory))
         {
+            return false;
+        }
+
+        _itemActionHandler = OnItemAction;
+        var slots = (nint*)memory;
+        slots[0] = memory + 0x18; // the object: its vtable, then the two functions above
+        slots[1] = Marshal.GetFunctionPointerForDelegate(_itemActionHandler);
+        slots[2] = runOnlineAction;
+
+        // The vtable of MSVC's std::_Func_base. Every item shares the one object, so copies are itself and deleting it does
+        // nothing (the game does that when it frees the menu).
+        slots[3] = memory + copy;   // _Copy
+        slots[4] = memory + copy;   // _Move
+        slots[5] = memory + call;   // _Do_call
+        slots[6] = memory + copy;   // _Target_type, not used by the game
+        slots[7] = memory + delete; // _Delete_this
+        slots[8] = memory + copy;   // _Get, not used by the game
+        _itemAction = memory;
+        return true;
+    }
+
+    /// <summary>Runs when an entry's item is chosen. 1 when that is all; 0 to go on to the game's online action.</summary>
+    private byte OnItemAction(nint item)
+    {
+        try
+        {
+            *(int*)(item + ItemNextMode) = 0; // set below when the log in prompt was shown before
+            *(int*)(item + ItemNextParam) = 0;
+            if (Find(*(int*)(item - NodeValue + NodeKey)) is not { } entry)
+            {
+                return 1;
+            }
+
             if (IsOnline() || !NeedsInternet(entry))
             {
                 entry.RaiseTriggered();
+                return 1;
             }
-            else
-            {
-                WriteState(item, false); // the connection was lost after the menu opened
-                entry.Log.Info($"Main menu entry '{entry.Label}' requires internet access, and the game is not connected.");
-            }
-        }
 
-        return 1;
+            *(byte*)(item + ItemLocked) = 1; // the connection may have been lost after the menu opened
+            entry.Log.Info($"Main menu entry '{entry.Label}' requires internet access, and the game is not connected.");
+            if (!_canPromptLogIn)
+            {
+                *(byte*)(item + ItemEnabled) = 0;
+                return 1;
+            }
+
+            *(int*)(item + ItemNextMode) = LogInMode;
+            *(int*)(item + ItemNextParam) = LogInParam;
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Running a main menu entry failed.", ex);
+            return 1;
+        }
     }
 
     private byte OnTextLookup(nint manager, ulong hash, nint textId, nint text)
@@ -832,13 +942,15 @@ internal sealed unsafe class MainMenuHooks
 
         _builtItems =
         [
-            .. entries.Select(e => new BuiltItem(FindValue(items, e.ItemId), e.Enabled, NeedsInternet(e)))
-                .Where(static b => b.Item != 0),
+            .. entries.Select(e => (Entry: e, Item: FindValue(items, e.ItemId)))
+                .Where(static e => e.Item != 0)
+                .Select(e => new BuiltItem(
+                    e.Item, e.Entry.Enabled, NeedsInternet(e.Entry), *(int*)(e.Item + ItemChildMenu))),
         ];
         ApplyStates(controller);
     }
 
-    /// <summary>Adds an ItemDef node to the item map, laid out like the game's own (empty action, no next mode).
+    /// <summary>Adds an ItemDef node to the item map, laid out like the game's own, with no next mode.
     /// <see cref="ApplyStates"/> sets whether it is enabled.</summary>
     private void InsertItem(nint map, MainMenuEntry entry, int childMenu)
     {
@@ -853,7 +965,7 @@ internal sealed unsafe class MainMenuHooks
         *(byte*)(item + ItemSelectableB) = 1;
         *(byte*)(item + ItemNewIcon) = entry.ShowNewIcon ? (byte)1 : (byte)0;
         *(int*)(item + ItemChildMenu) = childMenu; // non-zero: deciding the item opens that menu
-        *(nint*)(item + ItemActionImpl) = 0;
+        *(nint*)(item + ItemActionImpl) = _itemAction;
 
         LinkNode(map, node);
     }
@@ -1061,7 +1173,7 @@ internal sealed unsafe class MainMenuHooks
     }
 
     /// <summary>An entry's item in the game's menu, and the entry's state when the menu was built.</summary>
-    private readonly record struct BuiltItem(nint Item, bool Enabled, bool NeedsInternet);
+    private readonly record struct BuiltItem(nint Item, bool Enabled, bool NeedsInternet, int ChildMenu);
 
     /// <summary>UE's FText: a thread-safe shared reference to its text data, plus flags.</summary>
     [StructLayout(LayoutKind.Sequential)]

@@ -117,9 +117,13 @@ public abstract class MainMenuItemOptions
     public bool Enabled { get; init; } = true;
 
     /// <summary>When true, the entry is only available while the game is connected to its online service. Without a
-    /// connection it looks and acts as if <see cref="Enabled"/> were false, and so do its sub entries.</summary>
-    /// <remarks>It becomes available when the game connects. If the connection is lost while the main menu is open, the
-    /// entry may not turn grey until the menu opens again, but <see cref="IMainMenuItem.OnTriggered"/> is not raised.</remarks>
+    /// connection it is greyed out, and choosing it does what the game's own online entries do: it shows the "Online Mode"
+    /// message and offers to log in, instead of raising <see cref="IMainMenuItem.OnTriggered"/> or opening its sub menu. Its
+    /// sub entries require a connection too.</summary>
+    /// <remarks>Logging in goes through the title screen and back to the main menu, where the entry is then available; the
+    /// player has to choose it again. If the connection is lost while the main menu is open, the entry may not turn grey
+    /// until the menu opens again, but choosing it still shows the message. <see cref="Enabled"/> wins over this: an entry
+    /// that is not enabled shows the "not available" message.</remarks>
     public bool RequiresInternetAccess { get; init; }
 
     /// <summary>When false, the entry is left out of the menu, along with its sub entries.</summary>
