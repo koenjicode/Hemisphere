@@ -79,13 +79,16 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
 
     /// <summary>Runs what the plugin bound to a picked end menu option, if anything. False when that failed. Never throws. Game
     /// thread only.</summary>
-    public async Task<bool> RunEndMenuBind(EndMenuOption option)
-    {
-        if (option.OnSelected is not { } bind)
-        {
-            return true;
-        }
+    public Task<bool> RunEndMenuBind(EndMenuOption option) =>
+        option.OnSelected is { } bind ? RunBind(bind, $"end menu option '{option}'") : Task.FromResult(true);
 
+    /// <summary>Runs what the plugin bound to a picked pause menu option. False when that failed. Never throws. Game thread
+    /// only.</summary>
+    public Task<bool> RunPauseMenuBind(PauseMenuOption option, PausedMatch match) =>
+        option.OnSelected is { } bind ? RunBind(() => bind(match), $"pause menu option '{option}'") : Task.FromResult(true);
+
+    private async Task<bool> RunBind(Func<Task> bind, string name)
+    {
         try
         {
             return await _framework.Run(async () =>
@@ -101,7 +104,7 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
         }
         catch (Exception ex)
         {
-            _log.Error($"The bind of end menu option '{option}' threw.", ex);
+            _log.Error($"The bind of {name} threw.", ex);
             return false;
         }
     }

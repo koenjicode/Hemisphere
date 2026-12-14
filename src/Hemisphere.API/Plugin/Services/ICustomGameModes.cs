@@ -83,9 +83,9 @@ public abstract class ModeContext
     /// <see cref="BattleOptions.Mode"/> and <see cref="BattleOptions.Type"/> are ignored: the mode's
     /// <see cref="CustomGameMode.Base"/> decides them.
     /// </remarks>
-    /// <returns>A task that completes when the match ended with <see cref="FinishedMatch.End"/>, or with Arcade's win window
-    /// (<see cref="BattleMenus.Arcade"/>). A rematch plays the same match again first. Every other way out, such as Main menu on
-    /// the pause menu, ends the mode: the task is then cancelled, see <see cref="CustomGameMode.RunAsync"/>.</returns>
+    /// <returns>A task that completes when the match ended with <see cref="FinishedMatch.End"/>, <see cref="PausedMatch.End"/> or
+    /// Arcade's win window (<see cref="BattleMenus.Arcade"/>). A rematch plays the same match again first. Every other way out,
+    /// such as Main menu on the pause menu, ends the mode: the task is then cancelled, see <see cref="CustomGameMode.RunAsync"/>.</returns>
     public abstract Task Battle(BattleOptions options, BattleSetup? setup = null);
 }
 
@@ -124,6 +124,11 @@ public sealed record BattleSetup
 
     /// <summary>Which pause menu and after-battle menu the match has.</summary>
     public BattleMenus Menus { get; init; }
+
+    /// <summary>The options of the pause menu; null or empty for the pause menu of <see cref="Menus"/>.</summary>
+    /// <remarks>The game's menu shows them, with its own look. It slides away while a bind runs. See
+    /// <see cref="PausedMatch"/> for what a bind can do with the match.</remarks>
+    public PauseMenu? PauseMenu { get; init; }
 
     /// <summary>Text for the spot where Arcade shows "Stage 1" or "Final Stage"; null shows nothing.</summary>
     public string? StageText { get; init; }

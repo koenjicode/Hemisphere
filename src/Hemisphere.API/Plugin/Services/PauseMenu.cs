@@ -1,0 +1,198 @@
+namespace Hemisphere.Plugin.Services;
+
+/// <summary>The options of the game's Versus pause menu. Each one does what it does in the game unless it has a bind.</summary>
+public enum PauseMenuItem
+{
+    /// <summary>"Move List".</summary>
+    MoveList = 3,
+
+    /// <summary>"Sound Options".</summary>
+    SoundOptions = 4,
+
+    /// <summary>"Controller Setup".</summary>
+    ControllerSetup = 5,
+
+    /// <summary>"Select Stage": ends the mode, unless it has a bind.</summary>
+    StageSelect = 6,
+
+    /// <summary>"Select Character": ends the mode, unless it has a bind.</summary>
+    CharacterSelect = 9,
+
+    /// <summary>"Quick Select": the player picks fighters and a stage on the same screen, and the match starts again with
+    /// them.</summary>
+    QuickSelect = 0xA,
+
+    /// <summary>"Main Menu": ends the mode.</summary>
+    MainMenu = 0x14,
+
+    /// <summary>"Photo Mode". Left out while the game says it is unavailable, unless it has a bind.</summary>
+    PhotoMode = 0x1E,
+}
+
+/// <summary>One option of a <see cref="PauseMenu"/>: one of the game's (<see cref="Item"/>), or a plugin's own.</summary>
+/// <remarks>A <see cref="PauseMenuItem"/> and a <see cref="SelectableOption"/> can be used wherever one of these is
+/// expected.</remarks>
+public sealed class PauseMenuOption
+{
+    private readonly SelectableOption? _own;
+
+    /// <summary>One of the game's options, which does what it does in the game.</summary>
+    /// <param name="item">The option.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="item"/> is not a value of the enum.</exception>
+    public PauseMenuOption(PauseMenuItem item)
+    {
+        if (!Enum.IsDefined(item))
+        {
+            throw new ArgumentOutOfRangeException(nameof(item), item, "Not a pause menu option.");
+        }
+
+        Item = item;
+    }
+
+    /// <summary>One of the game's options, with the game's text but another action. The game's "Return to ...?" question does
+    /// not show then.</summary>
+    /// <param name="item">The option.</param>
+    /// <param name="onSelected">Runs on the game thread instead of the game's action, as do its awaits.</param>
+    public PauseMenuOption(PauseMenuItem item, Func<PausedMatch, Task> onSelected)
+        : this(item)
+    {
+        ArgumentNullException.ThrowIfNull(onSelected);
+        OnSelected = onSelected;
+    }
+
+    /// <inheritdoc cref="PauseMenuOption(PauseMenuItem, Func{PausedMatch, Task})"/>
+    public PauseMenuOption(PauseMenuItem item, Action<PausedMatch> onSelected)
+        : this(item)
+    {
+        ArgumentNullException.ThrowIfNull(onSelected);
+        OnSelected = ToTask(onSelected);
+    }
+
+    /// <summary>An option of the plugin's own that does something with the match.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="onSelected">Runs on the game thread when the player picks the option, as do its awaits.</param>
+    public PauseMenuOption(string text, Func<PausedMatch, Task> onSelected)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(onSelected);
+        Text = text;
+        OnSelected = onSelected;
+    }
+
+    /// <inheritdoc cref="PauseMenuOption(string, Func{PausedMatch, Task})"/>
+    public PauseMenuOption(string text, Action<PausedMatch> onSelected)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(onSelected);
+        Text = text;
+        OnSelected = ToTask(onSelected);
+    }
+
+    /// <summary>An option of the plugin's own that leaves the match as it is.</summary>
+    /// <param name="option">Its text and action.</param>
+    public PauseMenuOption(SelectableOption option)
+    {
+        ArgumentNullException.ThrowIfNull(option);
+        _own = option;
+        Text = option.Text;
+        OnSelected = _ => option.OnSelected();
+    }
+
+    /// <summary>Which of the game's options this is; null for a plugin's own.</summary>
+    public PauseMenuItem? Item { get; }
+
+    /// <summary>The text of a plugin's own option; null for one of the game's, which has the game's text.</summary>
+    public string? Text { get; }
+
+    /// <summary>What happens when the player picks it; null for the game's own action.</summary>
+    public Func<PausedMatch, Task>? OnSelected { get; }
+
+    public static implicit operator PauseMenuOption(PauseMenuItem item) => new(item);
+
+    public static implicit operator PauseMenuOption(SelectableOption option) => new(option);
+
+    public override string ToString() => Text ?? Item.ToString()!;
+
+    /// <summary>Whether both are the same one of the game's options, with any action, or made from the same
+    /// <see cref="SelectableOption"/> object.</summary>
+    internal bool IsSameAs(PauseMenuOption other) =>
+        ReferenceEquals(this, other)
+        || (Item is { } item ? item == other.Item : _own is not null && ReferenceEquals(_own, other._own));
+
+    private static Func<PausedMatch, Task> ToTask(Action<PausedMatch> action) => match =>
+    {
+        action(match);
+        return Task.CompletedTask;
+    };
+}
+
+/// <summary>The options of the pause menu of a match, from top to bottom: see <see cref="BattleSetup.PauseMenu"/>.</summary>
+/// <remarks>
+/// The menu on screen is read from this when the player pauses, so a change shows the next time.
+/// <para>Back always resumes the match. There is room for about 20 options on the screen.</para>
+/// </remarks>
+/// <example>
+/// <code>
+/// PauseMenu =
+/// [
+///     PauseMenuItem.MoveList,
+///     PauseMenuItem.ControllerSetup,
+///     new SelectableOption("Run info", ShowRunInfo),
+///     new PauseMenuOption("Restart match", match => match.Restart()),
+///     new PauseMenuOption(PauseMenuItem.CharacterSelect, match => { pickAgain = true; match.End(); }),
+///     PauseMenuItem.MainMenu,
+/// ],
+/// </code>
+/// </example>
+public sealed class PauseMenu : BattleMenuOptions<PauseMenuOption>
+{
+    /// <summary>The game's own pause menu, to change before it goes into <see cref="BattleSetup.PauseMenu"/>.</summary>
+    /// <param name="menus">Whose menu: Versus's, or Arcade's shorter one.</param>
+    public static PauseMenu CreateDefault(BattleMenus menus = BattleMenus.Versus) => menus == BattleMenus.Arcade
+        ?
+        [
+            PauseMenuItem.MoveList, PauseMenuItem.SoundOptions, PauseMenuItem.ControllerSetup, PauseMenuItem.CharacterSelect,
+            PauseMenuItem.MainMenu,
+        ]
+        :
+        [
+            PauseMenuItem.MoveList, PauseMenuItem.SoundOptions, PauseMenuItem.ControllerSetup, PauseMenuItem.CharacterSelect,
+            PauseMenuItem.StageSelect, PauseMenuItem.QuickSelect, PauseMenuItem.PhotoMode, PauseMenuItem.MainMenu,
+        ];
+
+    /// <summary>Gives one of the game's options another action; its text stays. Nothing happens when it is not in the
+    /// menu.</summary>
+    /// <param name="item">The option.</param>
+    /// <param name="onSelected">Runs on the game thread when the player picks the option.</param>
+    /// <returns>Whether it is in the menu.</returns>
+    public bool Bind(PauseMenuItem item, Action<PausedMatch> onSelected) => Replace(new PauseMenuOption(item, onSelected));
+
+    /// <summary>As <see cref="Bind(PauseMenuItem, Action{PausedMatch})"/>, for an action that awaits something.</summary>
+    public bool Bind(PauseMenuItem item, Func<PausedMatch, Task> onSelected) => Replace(new PauseMenuOption(item, onSelected));
+
+    private protected override bool IsSame(PauseMenuOption option, PauseMenuOption other) => option.IsSameAs(other);
+
+    private protected override bool HasBind(PauseMenuOption option) => option.OnSelected is not null;
+}
+
+/// <summary>
+/// The match that is paused, for the bind of a <see cref="PauseMenuOption"/>. The first call counts, and takes effect when the
+/// bind is done. Without a call, also when the bind failed, the pause menu comes back.
+/// </summary>
+public abstract class PausedMatch
+{
+    /// <summary>Closes the menu; the match goes on.</summary>
+    public abstract void Resume();
+
+    /// <summary>Plays the same match again from the first round, without a loading screen. <see cref="ModeContext.Battle"/> does
+    /// not return yet.</summary>
+    public abstract void Restart();
+
+    /// <summary>Ends the match undecided: <see cref="ModeContext.Battle"/> returns, and the mode decides what comes next.
+    /// <see cref="BattleSetup.OnCompleted"/> does not run.</summary>
+    public abstract void End();
+
+    /// <summary>Ends the match and the mode, and goes to the main menu. <see cref="ModeContext.Battle"/> does not return: it
+    /// throws <see cref="OperationCanceledException"/>, see <see cref="CustomGameMode.RunAsync"/>.</summary>
+    public abstract void MainMenu();
+}

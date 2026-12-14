@@ -9,14 +9,15 @@ using PolarisStructs.Tekken.Flow;
 using PolarisStructs.Tekken.Match;
 using PolarisStructs.Unreal.Core;
 using Reloaded.Hooks.Definitions.X64;
+using PauseMenuObject = PolarisStructs.Tekken.Flow.PauseMenu;
 
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
 /// The menus and HUD text of a custom mode's match (<see cref="BattleSetup"/>). The match itself stays a Versus one.
 /// <para>
-/// Pause menu: the game picks a list of entries from the match type, through <see cref="PauseMenu.SetMenuType"/>; the hook
-/// changes Versus's lists to Arcade's.
+/// Pause menu: the game picks a list of entries from the match type, through <see cref="PauseMenuObject.SetMenuType"/>; the hook
+/// changes Versus's lists to Arcade's. A plugin's own options replace the entries, see <see cref="UpdatePauseMenu"/>.
 /// </para>
 /// <para>
 /// After-battle menu: the battle task (+5C79090) calls one function per kind of menu. These run inside the task's fiber and
@@ -113,6 +114,10 @@ internal sealed unsafe partial class GameFlowHooks
     private Hook<SetUpArcadeOpponentFn>? _arcadeOpponentHook;
     private delegate* unmanaged<nint, nint> _weakGet;
 
+    // The game's allocator: size, and pointer and size.
+    private delegate* unmanaged<nuint, nint> _gameAlloc;
+    private delegate* unmanaged<nint, nint, void> _gameFree;
+
     private nint _versusMenuCall;
     private int _versusMenuOffset;
     private int _arcadeMenuOffset;
@@ -135,7 +140,7 @@ internal sealed unsafe partial class GameFlowHooks
 
     private void InstallBattleUi(MainMenuHooks text, SigScanner scanner, GameAddresses addresses)
     {
-        var pauseMenuType = PauseMenu.Addresses.SetMenuType.Value;
+        var pauseMenuType = PauseMenuObject.Addresses.SetMenuType.Value;
         var arcadeOpponent = ArcadeState.Addresses.SetUpOpponent.Value;
         if (pauseMenuType == 0 || arcadeOpponent == 0
             || !scanner.TryScan(VersusMenuCall, out var versusCall) || !scanner.TryScan(ArcadeMenuCall, out var arcadeCall))
@@ -155,6 +160,7 @@ internal sealed unsafe partial class GameFlowHooks
             BuildMatchEnd(scanner);
             InstallPostMenu(text);
             BuildEndMenu(text, scanner, addresses);
+            BuildPauseMenu(text, scanner, addresses);
         }
 
         var createHud = BattleHud.Addresses.CreateWidget.Value;
@@ -174,6 +180,11 @@ internal sealed unsafe partial class GameFlowHooks
     /// <summary>Right before the loading screen of a custom mode's match.</summary>
     private void PrepareBattleUi(ModeSession session, ModeStep.Battle step)
     {
+        if (_pauseMenuState == null && step.Setup.PauseMenu is { Count: > 0 })
+        {
+            session.Log.Warning($"{nameof(BattleSetup.PauseMenu)} is not available on this game version; the match has the original pause menu.");
+        }
+
         if (_matchEnd == null && step.HasHandler)
         {
             session.Log.Warning($"{nameof(BattleSetup.OnCompleted)} is not available on this game version; the match shows the menu.");
@@ -200,6 +211,18 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         KeepDifficulty(session);
+    }
+
+    // Characters that a std::string holds itself, in its 0x20 bytes: the text, the length at +0x10, the capacity at +0x18. A
+    // plain copy of such a string is one too.
+    private const int ShortStringCapacity = 0xF;
+
+    private static void WriteShortString(byte* text, ReadOnlySpan<byte> value)
+    {
+        new Span<byte>(text, 0x20).Clear();
+        value.CopyTo(new Span<byte>(text, ShortStringCapacity));
+        *(long*)(text + 0x10) = value.Length;
+        *(long*)(text + 0x18) = ShortStringCapacity; // this marks it as short
     }
 
     /// <summary>Each scene update: points the after-battle menu call where the running match wants it.</summary>
@@ -479,6 +502,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         _pauseMenuTypeHook!.Original(menu, menuType);
+        _livePauseMenu = (PauseMenuObject*)menu; // this runs in a fiber, so the rest waits for the scene update
     }
 
     /// <summary>The lose menu sets up Arcade's opponent again after a difficulty change, which would break a Versus

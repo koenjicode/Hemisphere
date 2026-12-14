@@ -5,8 +5,9 @@ using Hemisphere.Plugin.Services;
 namespace ApiTest;
 
 /// <summary>A small custom game mode: one-round matches against Kazuya, each on another stage, with a post menu that has an
-/// option for each way to end a match, and for a few versions of the game's own end menu. Every second match has Arcade's
-/// menus.</summary>
+/// option for each way to end a match, and for a few versions of the game's own end menu. The pause menu has an option for each
+/// thing a bind can do with the match. Every second match has Arcade's menus, with the pause menu edited instead of
+/// replaced.</summary>
 public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui modal, IPluginLog log) : CustomGameMode
 {
     public override string Id => "api-test";
@@ -48,6 +49,7 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
                     {
                         Menus = number % 2 == 0 ? BattleMenus.Arcade : BattleMenus.Versus,
                         StageText = $"API Test {number}",
+                        PauseMenu = CreatePauseMenu(number % 2 == 0, () => pickAgain = true),
                         OnCompleted = match =>
                         {
                             LogResult(match);
@@ -86,6 +88,67 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
 
         log.Info("Mode: backed out of side select.");
     }
+
+    private PauseMenu CreatePauseMenu(bool edited, Action pickAgain)
+    {
+        if (edited)
+        {
+            var menu = PauseMenu.CreateDefault(BattleMenus.Arcade);
+            menu.Remove(PauseMenuItem.SoundOptions);
+            menu.InsertAfter(PauseMenuItem.MoveList, new PauseMenuOption("Next stage", match => match.End()));
+            menu.Bind(PauseMenuItem.CharacterSelect, match =>
+            {
+                pickAgain();
+                match.End();
+            });
+            return menu;
+        }
+
+        PauseMenu pauseMenu = [];
+        pauseMenu.Add(PauseMenuItem.MoveList);
+        pauseMenu.Add(PauseMenuItem.ControllerSetup);
+        pauseMenu.Add(PauseMenuItem.PhotoMode);
+        pauseMenu.Add(new SelectableOption("Show a modal", ShowModal));
+        pauseMenu.Add(new PauseMenuOption("Modal, then resume", async match =>
+        {
+            await ShowModal();
+            match.Resume();
+        }));
+        pauseMenu.Add(new PauseMenuOption("Throw an exception", _ => throw new InvalidOperationException("On purpose.")));
+        pauseMenu.Add(new PauseMenuOption("Choose how many", _ => ChoosePauseMenuSize(pauseMenu)));
+        pauseMenu.Add(new PauseMenuOption("Restart match", match => match.Restart()));
+        pauseMenu.Add(new PauseMenuOption("Next stage", match => match.End()));
+        pauseMenu.Add(new PauseMenuOption(PauseMenuItem.CharacterSelect, match =>
+        {
+            pickAgain();
+            match.End();
+        }));
+        pauseMenu.Add(new PauseMenuOption("Leave the mode", match => match.MainMenu()));
+        pauseMenu.Add(PauseMenuItem.MainMenu);
+        return pauseMenu;
+    }
+
+    // Adds options until the pause menu has as many as the player entered. They show the next time the player pauses.
+    private Task ChoosePauseMenuSize(PauseMenu menu) => modal.ShowTextInput(new TextInputOptions
+    {
+        Title = "How many options?",
+        MaxLength = 2,
+        OnCommitted = text =>
+        {
+            if (!int.TryParse(text, out var count))
+            {
+                log.Warning($"Mode: '{text}' is not a number.");
+                return;
+            }
+
+            log.Info($"Mode: the pause menu gets {count} options.");
+            for (var i = menu.Count + 1; i <= count; i++)
+            {
+                menu.Add(new PauseMenuOption($"Resume ({i})", match => match.Resume()));
+            }
+        },
+        OnCancelled = () => log.Info("Mode: the text entry was cancelled."),
+    });
 
     private void EditEndMenu(FinishedMatch match, Action selectCharacter)
     {

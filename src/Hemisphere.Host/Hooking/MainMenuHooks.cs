@@ -1029,7 +1029,7 @@ internal sealed unsafe class MainMenuHooks
     }
 
     /// <summary>Allocates a zeroed tree node with the game's allocator, its links pointing at the map's head.</summary>
-    private nint NewNode(nint map, int size, int key)
+    internal nint NewNode(nint map, int size, int key)
     {
         var head = *(nint*)map;
         var node = _alloc((nuint)size);
@@ -1048,7 +1048,7 @@ internal sealed unsafe class MainMenuHooks
 
     /// <summary>Finds where the node's key goes, then lets the game link and rebalance (which also increments the
     /// map size).</summary>
-    private void LinkNode(nint map, nint node)
+    internal void LinkNode(nint map, nint node)
     {
         var head = *(nint*)map;
         var key = *(int*)(node + NodeKey);

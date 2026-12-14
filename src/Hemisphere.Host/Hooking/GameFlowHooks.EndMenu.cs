@@ -117,7 +117,6 @@ internal sealed unsafe partial class GameFlowHooks
     }
 
     private EndMenuState* _endMenuState;
-    private delegate* unmanaged<nint, nint, void> _endMenuFree;
     private OpenEndMenu? _endMenu;
     private int _nextEndMenuTextId;
     private volatile OptionTexts? _endMenuTexts;
@@ -166,7 +165,7 @@ internal sealed unsafe partial class GameFlowHooks
         var result = new ReadOnlySpan<int>((void*)ids[0], (int)((ids[1] - ids[0]) / sizeof(int))).ToArray();
         if (ids[0] != 0)
         {
-            _endMenuFree(ids[0], ids[2] - ids[0]);
+            _gameFree(ids[0], ids[2] - ids[0]);
         }
 
         ((delegate* unmanaged<nint, int, nint>)vtable[0])(provider, 1);
@@ -222,11 +221,7 @@ internal sealed unsafe partial class GameFlowHooks
         for (var i = 0; i < options.Length; i++)
         {
             var textId = Encoding.ASCII.GetBytes($"{EndMenuTextIdPrefix}{_nextEndMenuTextId++}");
-            var label = _endMenuState->Labels + (i * 0x20);
-            new Span<byte>(label, 0x20).Clear();
-            textId.CopyTo(new Span<byte>(label, 0xF));
-            *(long*)(label + 0x10) = textId.Length;
-            *(long*)(label + 0x18) = 0xF; // the capacity, which is what marks it as short
+            WriteShortString(_endMenuState->Labels + (i * 0x20), textId);
 
             // The game ignores which option of Arcade's win window is picked, so it has no action for Next opponent.
             var isGames = options[i] is { OnSelected: null, Item: not EndMenuItem.NextOpponent };
@@ -502,7 +497,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         // Each function acts like the game's own until a menu is active, so it does no harm when only some calls were changed.
-        _endMenuFree = (delegate* unmanaged<nint, nint, void>)scanner.ResolveRelative(listCall + ListCallToFree, 1, 5);
+        _gameFree = (delegate* unmanaged<nint, nint, void>)scanner.ResolveRelative(listCall + ListCallToFree, 1, 5);
         if (!PointCall(listCall, memory + getList) || !PointCall(textCall, memory + getText) || !PointCall(pickCall, memory + pick))
         {
             Logger.Warning($"Could not change the end menu's calls: {nameof(FinishedMatch.EndMenu)} cannot be changed.");

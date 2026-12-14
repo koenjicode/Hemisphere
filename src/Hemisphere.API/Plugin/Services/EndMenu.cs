@@ -1,5 +1,3 @@
-using System.Collections;
-
 namespace Hemisphere.Plugin.Services;
 
 /// <summary>The options the game has for its menu at the end of a match.</summary>
@@ -125,7 +123,7 @@ public sealed class EndMenuOption
 /// },
 /// </code>
 /// </example>
-public sealed class EndMenu : IReadOnlyList<EndMenuOption>
+public sealed class EndMenu : BattleMenuOptions<EndMenuOption>
 {
     /// <summary>How many options fit comfortably where the game puts its menu. With more, the menu moves up by half an option for
     /// each, so its bottom stays in the same place.</summary>
@@ -134,85 +132,6 @@ public sealed class EndMenu : IReadOnlyList<EndMenuOption>
     /// <summary>How many options Hemisphere has room for, which is more than fit on the screen. When there are more, only the
     /// first ones are shown and a warning is logged.</summary>
     public const int MaxOptions = 32;
-
-    private readonly List<EndMenuOption> _options = [];
-
-    public int Count => _options.Count;
-
-    public EndMenuOption this[int index] => _options[index];
-
-    /// <summary>The position of the option, or -1 when it is not in the menu.</summary>
-    public int IndexOf(EndMenuOption option)
-    {
-        ArgumentNullException.ThrowIfNull(option);
-        return _options.FindIndex(option.IsSameAs);
-    }
-
-    /// <summary>Whether the option is in the menu.</summary>
-    public bool Contains(EndMenuOption option) => IndexOf(option) >= 0;
-
-    /// <summary>Puts the option at the bottom.</summary>
-    public void Add(EndMenuOption option) => _options.Add(Take(option));
-
-    /// <summary>Puts the option at a position, 0 for the top. A position past the bottom is the bottom.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative.</exception>
-    public void Insert(int index, EndMenuOption option)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(index);
-        var taken = Take(option);
-        _options.Insert(Math.Min(index, _options.Count), taken);
-    }
-
-    /// <summary>Puts the option right above another one, or at the bottom when <paramref name="anchor"/> is not in the
-    /// menu.</summary>
-    public void InsertBefore(EndMenuOption anchor, EndMenuOption option) => InsertNextTo(anchor, option, 0);
-
-    /// <summary>Puts the option right below another one, or at the bottom when <paramref name="anchor"/> is not in the
-    /// menu.</summary>
-    public void InsertAfter(EndMenuOption anchor, EndMenuOption option) => InsertNextTo(anchor, option, 1);
-
-    /// <summary>Moves an option to the top. Nothing happens when it is not in the menu.</summary>
-    /// <returns>Whether it is in the menu.</returns>
-    public bool MoveToTop(EndMenuOption option)
-    {
-        if (!Contains(option))
-        {
-            return false;
-        }
-
-        Insert(0, option);
-        return true;
-    }
-
-    /// <summary>Moves an option to the bottom. Nothing happens when it is not in the menu.</summary>
-    /// <returns>Whether it is in the menu.</returns>
-    public bool MoveToBottom(EndMenuOption option)
-    {
-        if (!Contains(option))
-        {
-            return false;
-        }
-
-        Add(option);
-        return true;
-    }
-
-    /// <summary>Removes an option. Nothing happens when it is not in the menu.</summary>
-    /// <returns>Whether it was in the menu.</returns>
-    public bool Remove(EndMenuOption option)
-    {
-        var index = IndexOf(option);
-        if (index < 0)
-        {
-            return false;
-        }
-
-        _options.RemoveAt(index);
-        return true;
-    }
-
-    /// <summary>Removes all options. The game shows its own menu when none are added after it.</summary>
-    public void Clear() => _options.Clear();
 
     /// <summary>Gives one of the game's options another action; its text stays. Nothing happens when it is not in the
     /// menu.</summary>
@@ -224,47 +143,7 @@ public sealed class EndMenu : IReadOnlyList<EndMenuOption>
     /// <summary>As <see cref="Bind(EndMenuItem, Action)"/>, for an action that awaits something.</summary>
     public bool Bind(EndMenuItem item, Func<Task> onSelected) => Replace(new EndMenuOption(item, onSelected));
 
-    public IEnumerator<EndMenuOption> GetEnumerator() => _options.GetEnumerator();
+    private protected override bool IsSame(EndMenuOption option, EndMenuOption other) => option.IsSameAs(other);
 
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-
-    private bool Replace(EndMenuOption option)
-    {
-        var index = IndexOf(option);
-        if (index < 0)
-        {
-            return false;
-        }
-
-        _options[index] = option;
-        return true;
-    }
-
-    private void InsertNextTo(EndMenuOption anchor, EndMenuOption option, int offset)
-    {
-        ArgumentNullException.ThrowIfNull(anchor);
-        ArgumentNullException.ThrowIfNull(option);
-        if (option.IsSameAs(anchor))
-        {
-            return;
-        }
-
-        var taken = Take(option);
-        var index = IndexOf(anchor);
-        _options.Insert(index < 0 ? _options.Count : index + offset, taken);
-    }
-
-    /// <summary>Removes the option if it is in the menu. Returns the one to put in its new place.</summary>
-    private EndMenuOption Take(EndMenuOption option)
-    {
-        var index = IndexOf(option);
-        if (index < 0)
-        {
-            return option;
-        }
-
-        var current = _options[index];
-        _options.RemoveAt(index);
-        return option.OnSelected is null ? current : option;
-    }
+    private protected override bool HasBind(EndMenuOption option) => option.OnSelected is not null;
 }
