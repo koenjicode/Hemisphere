@@ -8,6 +8,7 @@ using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
 using Hemisphere.Host.IoC;
 using Hemisphere.Host.Plugins;
+using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host;
 
@@ -16,10 +17,13 @@ public static class EntryPoint
 {
     private static Framework.Framework? _framework;
     private static EngineHooks? _engineHooks;
+    private static BattleEventHooks? _battleEventHooks;
+    private static GameData? _gameData;
     private static MainMenuHooks? _mainMenuHooks;
     private static NavBarHooks? _navBarHooks;
     private static PadReader? _padReader;
     private static ModalHooks? _modalHooks;
+    private static GameFlowHooks? _gameFlowHooks;
     private static PluginManager? _plugins;
 
     /// <returns>0 on success. Any other value makes the bootstrap log a failure; the game keeps running.</returns>
@@ -101,8 +105,11 @@ public static class EntryPoint
         _engineHooks = new EngineHooks(_framework, addresses);
         _engineHooks.Install();
 
+        _gameData = new GameData(_framework);
+        _gameData.Install();
+
         _mainMenuHooks = new MainMenuHooks();
-        _mainMenuHooks.Install(addresses);
+        _mainMenuHooks.Install(addresses, _framework);
 
         _navBarHooks = new NavBarHooks();
         _navBarHooks.Install(addresses, _mainMenuHooks);
@@ -113,9 +120,20 @@ public static class EntryPoint
         _modalHooks = new ModalHooks();
         _modalHooks.Install(addresses, _mainMenuHooks, _framework);
 
+        _gameFlowHooks = new GameFlowHooks();
+        _gameFlowHooks.Install(_framework, _mainMenuHooks, _gameData, scanner, addresses);
+        _modalHooks.IsInBattle = () => _gameFlowHooks.CurrentScreen == GameScreen.Battle;
+
+        var battleState = new BattleState(_framework, _gameFlowHooks);
+        var battlePlayers = new BattlePlayers(battleState, _gameData);
+        BattleWatcher.Fighters = battlePlayers;
+
+        _battleEventHooks = new BattleEventHooks(_framework, battlePlayers);
+        _battleEventHooks.Install();
+
         // Host-wide objects the per-plugin services are built from; the scanner and addresses are also shared
         // with every plugin as services.
-        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks);
+        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, battleState, battlePlayers);
         Logger.Info($"Plugin services: {string.Join(", ", services.ServiceTypes.Select(static t => t.Name))}.");
         _plugins = new PluginManager(Path.Combine(hemisphereDirectory, "plugins"), services);
 

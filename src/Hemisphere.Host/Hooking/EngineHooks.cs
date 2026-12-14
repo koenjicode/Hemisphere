@@ -42,7 +42,7 @@ internal sealed class EngineHooks(Framework.Framework framework, GameAddresses a
         }
         else
         {
-            Logger.Warning("No battle frame hook: PreBattleFrame / PostBattleFrame events will not run.");
+            Logger.Warning("No battle frame hook: the battle frame, intro, round and K.O. events of IBattle will not run.");
         }
     }
 
@@ -77,6 +77,7 @@ internal sealed class EngineHooks(Framework.Framework framework, GameAddresses a
 
         try
         {
+            BattleWatcher.Update();
             Battle.OnPostBattleFrame(update);
         }
         catch (Exception ex)

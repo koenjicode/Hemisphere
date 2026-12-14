@@ -1,0 +1,116 @@
+using PolarisStructs.Tekken.Battle;
+
+namespace Hemisphere.Host.Framework;
+
+/// <summary>
+/// Turns the state of the battle after each simulated frame into <see cref="Battle"/>'s intro, round and K.O. events. Each
+/// is raised once, also when rollback goes back a few frames and simulates them again. Game thread only.
+/// </summary>
+internal static unsafe class BattleWatcher
+{
+    // Rollback goes back fewer frames than this; a new intro or round starts at frame 1.
+    private const int RollbackFrames = 30;
+
+    /// <summary>The fighters the events pass. Set once at start-up; no events run before that.</summary>
+    public static BattlePlayers? Fighters { get; set; }
+
+    private static readonly bool[] Introduced = new bool[2];
+    private static readonly bool[] KnockedOut = new bool[2];
+    private static readonly float[] Healths = new float[2];
+    private static int _mode = -1;
+    private static int _frame;
+    private static bool _roundStarted;
+
+    /// <summary>Health of a player when it was last fighting, in percent of its max.</summary>
+    public static float GetHealth(int player) => Healths[player];
+
+    /// <summary>Called after each simulated battle frame.</summary>
+    public static void Update()
+    {
+        var battle = BattleModule.Instance();
+        var players = PlayerManager.Instance();
+        if (battle == null || players == null || Fighters == null)
+        {
+            return;
+        }
+
+        var previousMode = _mode;
+        var isRestarted = battle->FrameNumber < _frame - RollbackFrames;
+        _mode = battle->BattleMode;
+        _frame = battle->FrameNumber;
+
+        var intro = BattleModule.GetIntroPlayer(battle, players->GetPlayer(0));
+        if (intro >= 0)
+        {
+            UpdateIntro(intro, previousMode, isRestarted);
+            return;
+        }
+
+        if (_mode == BattleModule.ModeRoundCall)
+        {
+            if (_frame < RollbackFrames)
+            {
+                _roundStarted = false;
+            }
+
+            return;
+        }
+
+        if (_mode is BattleModule.ModeFighting or BattleModule.ModePractice)
+        {
+            if (!_roundStarted)
+            {
+                _roundStarted = true;
+                Array.Clear(KnockedOut);
+                Battle.RaiseRoundStarted(battle->Round);
+            }
+
+            for (var i = 0; i < Healths.Length; i++)
+            {
+                var player = players->GetPlayer(i);
+                if (player != null)
+                {
+                    var max = player->MaxHealth.FixedValue;
+                    Healths[i] = max <= 0 ? 0 : Math.Clamp(player->Health.FixedValue / max * 100, 0, 100);
+                }
+            }
+        }
+
+        if (_roundStarted && battle->IsRoundDecided)
+        {
+            UpdateKo(players);
+        }
+    }
+
+    private static void UpdateIntro(int player, int previousMode, bool isRestarted)
+    {
+        // The other intro, or the round call when rollback goes back over its start, belongs to the same match.
+        var isSameMatch = previousMode == _mode
+            ? !isRestarted
+            : previousMode is BattleModule.ModeIntroPlayer0 or BattleModule.ModeIntroPlayer1 or BattleModule.ModeSingleIntro
+                or BattleModule.ModeRoundCall;
+        if (!isSameMatch)
+        {
+            Array.Clear(Introduced);
+        }
+
+        if (!Introduced[player])
+        {
+            Introduced[player] = true;
+            Battle.RaisePlayerIntroStarted(Fighters!.Get(player)!);
+        }
+    }
+
+    private static void UpdateKo(PlayerManager* players)
+    {
+        for (var i = 0; i < KnockedOut.Length; i++)
+        {
+            var player = players->GetPlayer(i);
+            if (!KnockedOut[i] && player != null && player->Health.FixedValue <= 0)
+            {
+                KnockedOut[i] = true;
+                Battle.RaiseKo(Fighters!.Get(i)!);
+            }
+        }
+    }
+}

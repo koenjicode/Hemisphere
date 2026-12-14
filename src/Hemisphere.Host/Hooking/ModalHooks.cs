@@ -4,6 +4,7 @@ using System.Text;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
 using Hemisphere.Plugin.Services;
+using PolarisStructs.Tekken.Flow;
 using Reloaded.Hooks.Definitions.X64;
 
 namespace Hemisphere.Host.Hooking;
@@ -15,6 +16,8 @@ namespace Hemisphere.Host.Hooking;
 /// picked button (negative for cancel) and the request id. That function is hooked to complete plugin requests.
 /// <list type="bullet">
 /// <item>Requests are built on the game thread, only while the launcher is idle; others wait in a queue.</item>
+/// <item>Screens create and delete the launcher, and battles don't have one. There the choice modal is the game's
+/// <see cref="ListDialog"/>, opened directly, as Arcade asks "Return to the main menu?" after a lost match.</item>
 /// <item>Input behind the modal: the game's screens run as fibers, and the Quit button keeps the main menu still by
 /// waiting for its dialog inside the menu's own fiber. Plugin code can't wait inside a fiber, so instead the fiber
 /// that asked for the modal (a screen's, when the request comes from a menu action) reads an empty menu pad until
@@ -89,6 +92,8 @@ internal sealed unsafe class ModalHooks
     private delegate* unmanaged<nint> _createHelpWidget;
     private delegate* unmanaged<nint, nuint, void> _reserveHelpPages;
     private Request? _openHelp;
+    private (Request Request, int[] TextIds)? _openDialog;
+    private ListDialog* _dialog;
     private nint _helpWidget;
     private int[] _helpTextIds = [];
     private delegate* unmanaged<nint, byte*, nuint, void> _assign; // std::string::assign(const char*, size)
@@ -102,6 +107,9 @@ internal sealed unsafe class ModalHooks
     private nint _mainFiber;
 
     public bool IsInstalled { get; private set; }
+
+    /// <summary>Tells whether a battle is on screen. Asked on the game thread.</summary>
+    public Func<bool>? IsInBattle { get; set; }
 
     public bool IsHelpInstalled => IsInstalled && _createHelpWidget != null;
 
@@ -289,7 +297,18 @@ internal sealed unsafe class ModalHooks
             Finish(openHelp, 0);
         }
 
+        var isInBattle = IsInBattle?.Invoke() == true;
+        if (_openDialog is not null && !UpdateDialog(isInBattle))
+        {
+            return; // still open
+        }
+
         var help = _helpLauncher == 0 ? 0 : *(nint*)_helpLauncher;
+        var launcher = *(nint*)_launcher;
+        if (launcher == 0)
+        {
+            CancelLostRequests();
+        }
 
         if (_queue.IsEmpty)
         {
@@ -297,8 +316,8 @@ internal sealed unsafe class ModalHooks
         }
 
         // One modal at a time across both launchers.
-        var launcher = *(nint*)_launcher;
-        if (launcher == 0 || ((delegate* unmanaged<nint, byte>)Vt(launcher, VtIsIdle))(launcher) == 0
+        var useDialog = isInBattle && ListDialog.Addresses.Create.Value != 0;
+        if (!useDialog && (launcher == 0 || ((delegate* unmanaged<nint, byte>)Vt(launcher, VtIsIdle))(launcher) == 0)
             || (help != 0 && ((delegate* unmanaged<nint, byte>)Vt(help, HelpLauncherVtIsClosed))(help) == 0))
         {
             return;
@@ -320,6 +339,10 @@ internal sealed unsafe class ModalHooks
 
                 _helpWidget = OpenHelp(request);
                 _openHelp = request;
+            }
+            else if (useDialog)
+            {
+                OpenDialog(request);
             }
             else
             {
@@ -369,7 +392,7 @@ internal sealed unsafe class ModalHooks
             for (var i = 0; i < help.Pages.Count; i++)
             {
                 var page = help.Pages[i];
-                textIds[i * 2] = AddText(page.Header ?? help.Name);
+                textIds[i * 2] = AddText(page.Header ?? help.Header);
                 textIds[i * 2 + 1] = AddText(page.Description);
             }
         }
@@ -432,19 +455,96 @@ internal sealed unsafe class ModalHooks
         }, TimeSpan.Zero, HelpTextLifetimeTicks, CancellationToken.None);
     }
 
-    private void Open(nint launcher, Request request)
+    /// <summary>The text and then the options, as text IDs.</summary>
+    private int[] AddTexts(ModalChoiceOptions options)
     {
-        var options = request.Options!;
-        var textIds = new int[options.Options.Count + 1];
         lock (_gate)
         {
-            textIds[0] = AddText(options.Text);
-            for (var i = 0; i < options.Options.Count; i++)
+            return [AddText(options.Text), .. options.Options.Select(AddText)];
+        }
+    }
+
+    /// <summary>Shows a choice modal without the launcher.</summary>
+    private void OpenDialog(Request request)
+    {
+        var options = request.Options!;
+        var dialog = ListDialog.Create(0);
+        if (dialog == null)
+        {
+            throw new InvalidOperationException("The game could not create a dialog.");
+        }
+
+        var textIds = AddTexts(options);
+        _dialog = dialog;
+        _openDialog = (request, textIds);
+        for (var i = 0; i < textIds.Length; i++)
+        {
+            fixed (byte* textId = Encoding.ASCII.GetBytes($"{TextIdPrefix}{textIds[i]}\0"))
             {
-                textIds[i + 1] = AddText(options.Options[i]);
+                if (i == 0)
+                {
+                    dialog->SetText(textId);
+                }
+                else
+                {
+                    dialog->AddEntry(textId, i - 1, 0, -1, true);
+                }
             }
         }
 
+        dialog->HideBackground();
+        dialog->SetCancelEnabled(options.CanCancel);
+        dialog->SetCursor(options.DefaultOption);
+        dialog->Open(false, 3, true);
+        Logger.Info($"Modal opened in battle (dialog launcher: {(*(nint*)_launcher == 0 ? "none" : "present")}).");
+    }
+
+    /// <summary>Checks whether the dialog of <see cref="OpenDialog"/> has closed. It goes away with the battle.</summary>
+    private bool UpdateDialog(bool isInBattle)
+    {
+        var dialog = _dialog;
+        var isDecided = dialog->IsDecided();
+        if (!isDecided && isInBattle)
+        {
+            return false;
+        }
+
+        var result = isDecided && !dialog->IsCancelled() ? dialog->GetCursor() : -1;
+        var (request, textIds) = _openDialog!.Value;
+        _openDialog = null;
+        _dialog = null;
+        dialog->Destroy(true);
+        DropTextsLater(textIds);
+        Finish(request, result);
+        return true;
+    }
+
+    /// <summary>A screen that closes deletes the launcher with its open requests, which then never finish.</summary>
+    private void CancelLostRequests()
+    {
+        (Request Request, int[] TextIds)[] lost;
+        lock (_gate)
+        {
+            if (_open.Count == 0)
+            {
+                return;
+            }
+
+            lost = [.. _open.Values];
+            _open.Clear();
+        }
+
+        foreach (var (request, textIds) in lost)
+        {
+            DropTextsLater(textIds);
+            Finish(request, -1);
+        }
+    }
+
+    private void Open(nint launcher, Request request)
+    {
+        var options = request.Options!;
+        var textIds = AddTexts(options);
         ((delegate* unmanaged<nint, void>)Vt(launcher, VtBegin))(launcher);
         using (var description = new NativeString(_assign, $"{TextIdPrefix}{textIds[0]}"))
         {

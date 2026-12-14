@@ -87,12 +87,13 @@ internal sealed class PluginManager(string pluginsDirectory, ScopedServiceRegist
             return;
         }
 
+        var keys = new PluginKeyStore(Path.Combine(folder, "keys.json"));
         foreach (var type in types)
         {
             PluginServiceScope scope;
             try
             {
-                scope = services.CreateScope(new PluginIdentity(name, type.Name, folder));
+                scope = services.CreateScope(new PluginIdentity(name, type.Name, folder, keys));
             }
             catch (Exception ex)
             {

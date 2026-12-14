@@ -3,8 +3,10 @@
     <Project Path="../PolarisStructs/PolarisStructs/PolarisStructs.csproj" />
   </Folder>
   <Folder Name="/samples/">
+    <Project Path="samples/ApiTest/ApiTest.csproj" />
     <Project Path="samples/BattleInfo/BattleInfo.csproj" />
     <Project Path="samples/HelloWorld/HelloWorld.csproj" />
+    <Project Path="samples/SuperSurvival/SuperSurvival.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Hemisphere.API/Hemisphere.API.csproj" />

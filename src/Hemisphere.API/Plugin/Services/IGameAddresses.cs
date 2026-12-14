@@ -31,6 +31,17 @@ public static class GameAddress
     /// when the player chooses it.</summary>
     public const string MainMenuRunItemAction = "MainMenu.RunItemAction";
 
+    /// <summary><c>void MainMenu_UpdateDescription(controller)</c>: shows the description of what the main menu's
+    /// cursor is on. Runs after every cursor move and when the menu is redrawn.</summary>
+    public const string MainMenuUpdateDescription = "MainMenu.UpdateDescription";
+
+    /// <summary><c>void MainMenu_ApplyOnlineLock(controller)</c>: greys out the main menu items that need a connection
+    /// while there is none. Runs after the menu is built, and again when the game has connected.</summary>
+    public const string MainMenuApplyOnlineLock = "MainMenu.ApplyOnlineLock";
+
+    /// <summary><c>uint** g_onlineStatus</c>: pointer to an object that starts with the online service's status bits.</summary>
+    public const string OnlineStatus = "Online.Status";
+
     /// <summary><c>void* GameAlloc(size_t size)</c>: the allocator the game's standard containers use.</summary>
     public const string GameAlloc = "Game.Alloc";
 

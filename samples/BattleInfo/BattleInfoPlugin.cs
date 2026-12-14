@@ -1,4 +1,5 @@
 using Hemisphere;
+using Hemisphere.Data;
 using Hemisphere.IoC;
 using Hemisphere.Plugin;
 using Hemisphere.Plugin.Services;
@@ -26,6 +27,9 @@ public sealed unsafe class BattleInfoPlugin : IHemispherePlugin
     {
         LogUnrealState();
         Battle.PostBattleFrame += OnPostBattleFrame;
+        Battle.OnPlayerIntroStarted += OnPlayerIntroStarted;
+        Battle.OnRoundStarted += OnRoundStarted;
+        Battle.OnKo += OnKo;
     }
 
     private void LogUnrealState()
@@ -56,6 +60,12 @@ public sealed unsafe class BattleInfoPlugin : IHemispherePlugin
             log.Error($"Reading Unreal state failed: {ex}");
         }
     }
+
+    private void OnPlayerIntroStarted(BattlePlayer player) => Log.Info($"Intro of {player} started.");
+
+    private void OnRoundStarted(int round) => Log.Info($"Round {round} started.");
+
+    private void OnKo(BattlePlayer player) => Log.Info($"{player} was knocked out.");
 
     private void OnPostBattleFrame(BattleFrameUpdate update)
     {
@@ -96,5 +106,8 @@ public sealed unsafe class BattleInfoPlugin : IHemispherePlugin
     public void Dispose()
     {
         Battle.PostBattleFrame -= OnPostBattleFrame;
+        Battle.OnPlayerIntroStarted -= OnPlayerIntroStarted;
+        Battle.OnRoundStarted -= OnRoundStarted;
+        Battle.OnKo -= OnKo;
     }
 }
