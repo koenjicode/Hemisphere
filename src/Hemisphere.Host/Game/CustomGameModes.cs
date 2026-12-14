@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
@@ -14,9 +13,6 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
     private readonly IPluginLog _log;
     private readonly CancellationTokenSource _disposed = new();
 
-    // Replaced as a whole when a handler is added or removed, which can happen on any thread.
-    private ImmutableArray<Func<FinishedMatch, Task>> _matchFinished = [];
-
     private ModeSession? _session;
 
     [ServiceConstructor]
@@ -29,37 +25,18 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
 
     public bool IsRunning => _hooks.IsSessionRunning;
 
-    public event Func<FinishedMatch, Task>? OnMatchFinished
-    {
-        add
-        {
-            if (value is not null)
-            {
-                ImmutableInterlocked.Update(ref _matchFinished, static (handlers, added) => handlers.Add(added), value);
-            }
-        }
-        remove
-        {
-            if (value is not null)
-            {
-                ImmutableInterlocked.Update(ref _matchFinished, static (handlers, removed) =>
-                    handlers.LastIndexOf(removed) is >= 0 and var index ? handlers.RemoveAt(index) : handlers, value);
-            }
-        }
-    }
-
-    public bool HasMatchFinishedHandlers => !_matchFinished.IsEmpty;
-
-    /// <summary>Runs the <see cref="OnMatchFinished"/> handlers and the post menu they set, if any. What comes next is in
+    /// <summary>Runs the match's handler and the post menu it set, if any. What comes next is in
     /// <see cref="DecidedMatch.Ending"/> then. Never fails. Game thread only.</summary>
+    /// <param name="setup">The setup with the handler.</param>
     /// <param name="match">The match.</param>
     /// <param name="showMenu">Shows the options, with the cursor on the given one. Returns the picked one, or -1 when the
     /// menu cannot be shown.</param>
-    public async Task FinishMatch(DecidedMatch match, Func<IReadOnlyList<SelectableOption>, int, Task<int>> showMenu)
+    public async Task FinishMatch(BattleSetup setup, DecidedMatch match,
+        Func<IReadOnlyList<SelectableOption>, int, Task<int>> showMenu)
     {
         try
         {
-            await _framework.Run(() => Decide(match, showMenu), _disposed.Token).WaitAsync(_disposed.Token);
+            await _framework.Run(() => Decide(setup, match, showMenu), _disposed.Token).WaitAsync(_disposed.Token);
         }
         catch (OperationCanceledException) when (_disposed.IsCancellationRequested)
         {
@@ -71,9 +48,10 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
         }
     }
 
-    private async Task<bool> Decide(DecidedMatch match, Func<IReadOnlyList<SelectableOption>, int, Task<int>> showMenu)
+    private async Task<bool> Decide(BattleSetup setup, DecidedMatch match,
+        Func<IReadOnlyList<SelectableOption>, int, Task<int>> showMenu)
     {
-        await Task.WhenAll(_matchFinished.Select(handler => RunMatchFinished(handler, match)));
+        await RunCompleted(setup, match);
 
         var cursor = 0;
         while (match.Ending is null && match.PostMenu is { Count: > 0 } menu)
@@ -99,15 +77,19 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
         return true;
     }
 
-    private async Task RunMatchFinished(Func<FinishedMatch, Task> handler, FinishedMatch match)
+    private async Task RunCompleted(BattleSetup setup, FinishedMatch match)
     {
         try
         {
-            await handler(match);
+            setup.OnCompleted?.Invoke(match);
+            if (setup.OnCompletedAsync is { } handler)
+            {
+                await handler(match);
+            }
         }
         catch (Exception ex)
         {
-            _log.Error($"{nameof(OnMatchFinished)} handler threw.", ex);
+            _log.Error($"{nameof(BattleSetup.OnCompleted)} handler threw.", ex);
         }
     }
 
@@ -156,7 +138,6 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
 
     public void Dispose()
     {
-        _matchFinished = [];
         _disposed.Cancel();
         if (_session is { } session)
         {
@@ -170,17 +151,15 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
 
         public override ModeDifficulty Difficulty => (ModeDifficulty)session.Difficulty;
 
-        public override BattleResult? LastBattle => session.LastBattle;
-
         public override Task<ModeDifficulty?> DifficultySelect() => Request(new ModeStep.Difficulty());
 
         public override Task<CharacterPick?> CharacterSelect(bool showSideSelect = true) =>
             Request(new ModeStep.CharacterSelect(showSideSelect));
 
-        public override Task<AfterBattleChoice> Battle(BattleOptions options, BattleUi? ui = null)
+        public override Task Battle(BattleOptions options, BattleSetup? setup = null)
         {
             ArgumentNullException.ThrowIfNull(options);
-            return Request(new ModeStep.Battle(options, ui ?? new BattleUi()));
+            return Request(new ModeStep.Battle(options, setup ?? new BattleSetup()));
         }
 
         private Task<T> Request<T>(ModeStep<T> step) =>
@@ -188,13 +167,11 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
     }
 }
 
-/// <summary>How a plugin ended a match.</summary>
+/// <summary>How a match ended: what the plugin called, or what the pick on the original menu stands for.</summary>
 internal enum MatchEnding
 {
     Rematch,
-    Continue,
-    CharacterSelect,
-    StageSelect,
+    End,
     MainMenu,
 }
 
@@ -215,15 +192,11 @@ internal sealed class DecidedMatch(int? winnerIndex, bool playerWon, float playe
     /// <summary>How the plugin ended the match; null when it did not.</summary>
     public MatchEnding? Ending => Volatile.Read(ref _ending) is >= 0 and var ending ? (MatchEnding)ending : null;
 
-    public override void Rematch() => End(MatchEnding.Rematch);
+    public override void Rematch() => Decide(MatchEnding.Rematch);
 
-    public override void Continue() => End(MatchEnding.Continue);
+    public override void End() => Decide(MatchEnding.End);
 
-    public override void CharacterSelect() => End(MatchEnding.CharacterSelect);
+    public override void MainMenu() => Decide(MatchEnding.MainMenu);
 
-    public override void StageSelect() => End(MatchEnding.StageSelect);
-
-    public override void MainMenu() => End(MatchEnding.MainMenu);
-
-    private void End(MatchEnding ending) => Interlocked.CompareExchange(ref _ending, (int)ending, -1);
+    private void Decide(MatchEnding ending) => Interlocked.CompareExchange(ref _ending, (int)ending, -1);
 }

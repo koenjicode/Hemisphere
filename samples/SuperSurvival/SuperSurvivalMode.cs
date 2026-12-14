@@ -56,48 +56,43 @@ public sealed class SuperSurvivalMode(IHemispherePluginInterface plugin, IGameDa
                 var stage = 1; var health = 100f; var inBattle = true;
                 while (inBattle)
                 {
-                    var ui = new BattleUi
+                    await ctx.Battle(NextMatch(pick, health, StartingCpuLevel(ctx.Difficulty)), new BattleSetup
                     {
-                        Menus = BattleMenus.Arcade, 
-                        StageText = $"Fight {stage}"
-                    };
-                    switch (await ctx.Battle(NextMatch(pick, health, StartingCpuLevel(ctx.Difficulty)), ui))
-                    {
-                        case AfterBattleChoice.CharacterSelect: inBattle = false; break;
-                        case AfterBattleChoice.Continue: stage++; health = ctx.LastBattle?.Player1Health ?? health; break;
-                        default: return;
-                    }
+                        Menus = BattleMenus.Arcade,
+                        StageText = $"Fight {stage}",
+                        OnCompleted = match =>
+                        {
+                            if (match.PlayerWon)
+                            {
+                                stage++;
+                                health = match.Player1Health;
+                                return;
+                            }
+
+                            match.PostMenu =
+                            [
+                                new SelectableOption("Character Select", () => { inBattle = false; match.End(); }),
+                                new SelectableOption("Main Menu", () => ConfirmMainMenu(match)),
+                            ];
+                        },
+                    });
                 }
             }
         }
     }
 
-    /// <summary>A win shows the original win window and goes on; a loss ends the run with a menu of our own.</summary>
-    public Task OnMatchFinished(FinishedMatch match)
+    private async Task ConfirmMainMenu(FinishedMatch match)
     {
-        if (match.PlayerWon)
+        var answer = await modal.ShowChoice(new ModalChoiceOptions
         {
-            return Task.CompletedTask;
+            Text = "Return to the main menu?",
+            Options = ["Yes", "No"],
+            DefaultOption = 1,
+        });
+        if (answer == 0)
+        {
+            match.MainMenu();
         }
-
-        match.PostMenu =
-        [
-            new SelectableOption("Character select", match.CharacterSelect),
-            new SelectableOption("Main menu", async () =>
-            {
-                var answer = await modal.ShowChoice(new ModalChoiceOptions
-                {
-                    Text = "Return to the main menu?",
-                    Options = ["Yes", "No"],
-                    DefaultOption = 1,
-                });
-                if (answer == 0)
-                {
-                    match.MainMenu();
-                }
-            }),
-        ];
-        return Task.CompletedTask;
     }
 
     /// <summary>CPU levels go from 0 to 4.</summary>

@@ -65,7 +65,6 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Music.OnSongStarted += LogSong;
 
         _mode = new ApiTestMode(GameData, Unlocks, Modal, Log);
-        CustomGameModes.OnMatchFinished += _mode.OnMatchFinished;
 
         _tab = MainMenu.AddTab("API Test");
         AddMenuTests(_tab);
@@ -819,10 +818,6 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         GameFlow.ScreenChanged -= LogScreen;
         GameFlow.ScreenChanged -= ReleaseMusic;
         Music.OnSongStarted -= LogSong;
-        if (_mode is not null)
-        {
-            CustomGameModes.OnMatchFinished -= _mode.OnMatchFinished;
-        }
 
         // The other entries are removed by Hemisphere when the plugin unloads.
         _menuEntry?.Dispose();

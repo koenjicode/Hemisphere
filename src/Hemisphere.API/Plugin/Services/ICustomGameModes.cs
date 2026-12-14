@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Hemisphere.Data;
 
 namespace Hemisphere.Plugin.Services;
@@ -20,20 +21,6 @@ public interface ICustomGameModes : IHemisphereService
     /// mode is running, the main menu is not open, its <see cref="CustomGameMode.Base"/> is not supported yet, or the game
     /// version is not supported). Errors in the mode are logged, not thrown here.</returns>
     Task<bool> Start(CustomGameMode mode);
-
-    /// <summary>
-    /// Raised when a match of this plugin's running custom mode is decided, before its post menu. The handler can end the
-    /// match itself, such as with <see cref="FinishedMatch.MainMenu"/>, or set its own menu with
-    /// <see cref="FinishedMatch.PostMenu"/>. When it does neither, the game shows the original menu.
-    /// </summary>
-    /// <remarks>
-    /// Other plugins' modes and the game's own modes do not raise it. The end of the match stays on screen until every
-    /// handler has returned, so a handler can await things such as an <see cref="IModalGui"/> modal. Handlers run on the
-    /// game thread, as do their awaits. The errors of a handler are logged. Raised again when a rematch is decided, and not
-    /// at all when the player leaves from the pause menu. The mode's screens, such as
-    /// <see cref="ModeContext.CharacterSelect"/>, cannot be opened in a handler: end the match first.
-    /// </remarks>
-    event Func<FinishedMatch, Task>? OnMatchFinished;
 }
 
 /// <summary>A game mode made by a plugin. Derive from it, and start it with <see cref="ICustomGameModes.Start"/>.</summary>
@@ -51,8 +38,14 @@ public abstract class CustomGameMode
     /// Plays the mode from start to finish: await the screens of <paramref name="ctx"/> in any order. Runs on the game
     /// thread, as do its awaits.
     /// </summary>
-    /// <remarks>Between screens the game waits for the next one, so don't await anything slow there. When the player
-    /// leaves the mode some other way, the pending screen throws <see cref="OperationCanceledException"/>; let it out.</remarks>
+    /// <remarks>
+    /// Between screens the game waits for the next one, so don't await anything slow there.
+    /// <para>
+    /// When the player leaves the mode, such as with Main menu during or after a match, the pending screen throws
+    /// <see cref="OperationCanceledException"/>. Let it out: nothing after that await runs. Code that must always run, such as
+    /// saving a best streak, belongs in the <c>finally</c> of a <c>try</c> around the screens. No screen can be opened there.
+    /// </para>
+    /// </remarks>
     public abstract Task RunAsync(ModeContext ctx);
 }
 
@@ -80,36 +73,90 @@ public abstract class ModeContext
     public abstract Task<CharacterPick?> CharacterSelect(bool showSideSelect = true);
 
     /// <summary>
-    /// Plays a match: the loading screen, the battle and the after-battle menu. The player is
+    /// Plays a match: the loading screen, the battle and what comes after it. The player is
     /// <see cref="BattleOptions.Player1"/>, the CPU <see cref="BattleOptions.Player2"/>.
     /// </summary>
     /// <param name="options">The match.</param>
-    /// <param name="ui">The menus and HUD of this match; null for what Versus shows.</param>
-    /// <remarks>A rematch, or Continue after a loss, plays the same match again before this returns.
+    /// <param name="setup">The menus and HUD of this match, and what happens when it is decided; null for what Versus
+    /// shows.</param>
+    /// <remarks>
     /// <see cref="BattleOptions.Mode"/> and <see cref="BattleOptions.Type"/> are ignored: the mode's
-    /// <see cref="CustomGameMode.Base"/> decides them.</remarks>
-    /// <returns>What the player, or <see cref="ICustomGameModes.OnMatchFinished"/>, chose to do after the match.</returns>
-    public abstract Task<AfterBattleChoice> Battle(BattleOptions options, BattleUi? ui = null);
-
-    /// <summary>How the last <see cref="Battle"/> ended, or null when no round of it was fought. Feed a health from it to
-    /// <see cref="BattleFighter.StartHealth"/> to carry it over to the next match.</summary>
-    public abstract BattleResult? LastBattle { get; }
+    /// <see cref="CustomGameMode.Base"/> decides them.
+    /// </remarks>
+    /// <returns>A task that completes when the match ended with <see cref="FinishedMatch.End"/>, or with Arcade's win window
+    /// (<see cref="BattleMenus.Arcade"/>). A rematch plays the same match again first. Every other way out, such as Main menu on
+    /// the pause menu, ends the mode: the task is then cancelled, see <see cref="CustomGameMode.RunAsync"/>.</returns>
+    public abstract Task Battle(BattleOptions options, BattleSetup? setup = null);
 }
 
-/// <summary>The end of a match in a <see cref="CustomGameMode"/>: both fighters' health when the last round ended, or when
-/// the player left, in percent of their max. 0 is knocked out.</summary>
-/// <param name="Player1Health">Health of <see cref="BattleOptions.Player1"/>.</param>
-/// <param name="Player2Health">Health of <see cref="BattleOptions.Player2"/>.</param>
-public sealed record BattleResult(float Player1Health, float Player2Health);
-
-/// <summary>The menus and HUD of one match in a <see cref="CustomGameMode"/>.</summary>
-public sealed record BattleUi
+/// <summary>The menus and HUD of one match in a <see cref="CustomGameMode"/>, and what happens when it is
+/// decided.</summary>
+/// <example>
+/// A handler written as a lambda in <see cref="CustomGameMode.RunAsync"/> can change its locals:
+/// <code>
+/// var stage = 1; var runOver = false;
+/// while (!runOver)
+/// {
+///     await ctx.Battle(NextMatch(stage), new BattleSetup
+///     {
+///         Menus = BattleMenus.Arcade,
+///         OnCompleted = match =>
+///         {
+///             if (match.PlayerWon)
+///             {
+///                 stage++;
+///                 return; // Arcade's win window, then Battle returns
+///             }
+///
+///             match.PostMenu =
+///             [
+///                 new SelectableOption("Character select", () => { runOver = true; match.End(); }),
+///                 new SelectableOption("Main menu", match.MainMenu),
+///             ];
+///         },
+///     });
+/// }
+/// </code>
+/// </example>
+public sealed record BattleSetup
 {
+    private readonly Action<FinishedMatch>? _onCompleted;
+
     /// <summary>Which pause menu and after-battle menu the match has.</summary>
     public BattleMenus Menus { get; init; }
 
     /// <summary>Text for the spot where Arcade shows "Stage 1" or "Final Stage"; null shows nothing.</summary>
     public string? StageText { get; init; }
+
+    /// <summary>
+    /// Runs when the match is decided, before its post menu. The handler can end the match itself, such as with
+    /// <see cref="FinishedMatch.End"/>, or set its own menu with <see cref="FinishedMatch.PostMenu"/>. When it does neither, the
+    /// game shows the original menu. For a handler that awaits something, use <see cref="OnCompletedAsync"/>.
+    /// </summary>
+    /// <remarks>
+    /// Runs on the game thread, again after each rematch, and not at all when the player leaves from the pause menu. Its errors
+    /// are logged. The mode's screens, such as <see cref="ModeContext.CharacterSelect"/>, cannot be opened in it: end the match,
+    /// and open them in <see cref="CustomGameMode.RunAsync"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method. The game would not wait for
+    /// it.</exception>
+    public Action<FinishedMatch>? OnCompleted
+    {
+        get => _onCompleted;
+        init
+        {
+            if (value?.Method.IsDefined(typeof(AsyncStateMachineAttribute), false) == true)
+            {
+                throw new ArgumentException($"An async handler belongs in {nameof(OnCompletedAsync)}.", nameof(value));
+            }
+
+            _onCompleted = value;
+        }
+    }
+
+    /// <summary>As <see cref="OnCompleted"/>, for a handler that awaits something, such as an <see cref="IModalGui"/> modal. The
+    /// end of the match stays on screen until it is done. When both are set, <see cref="OnCompleted"/> runs first.</summary>
+    public Func<FinishedMatch, Task>? OnCompletedAsync { get; init; }
 }
 
 /// <summary>An option of a menu: a text, and what happens when the player picks it.</summary>
@@ -131,8 +178,8 @@ public sealed record SelectableOption(string Text, Func<Task> OnSelected)
 
 /// <summary>
 /// A match of a custom mode that was just decided: how it ended, and what comes next. <see cref="Rematch"/>,
-/// <see cref="Continue"/>, <see cref="CharacterSelect"/>, <see cref="StageSelect"/> and <see cref="MainMenu"/> end it; they
-/// can be called directly or be the bind of a <see cref="SelectableOption"/>. The first call counts.
+/// <see cref="End"/> and <see cref="MainMenu"/> decide that; they can be called directly or be the bind of a
+/// <see cref="SelectableOption"/>. The first call counts.
 /// </summary>
 public abstract class FinishedMatch
 {
@@ -144,34 +191,31 @@ public abstract class FinishedMatch
     public abstract bool PlayerWon { get; }
 
     /// <summary>Health of <see cref="BattleOptions.Player1"/> when the last round ended, in percent of the fighter's max. 0
-    /// is knocked out.</summary>
+    /// is knocked out. Give it to <see cref="BattleFighter.StartHealth"/> to carry it over to the next match.</summary>
     public abstract float Player1Health { get; }
 
     /// <summary>Health of <see cref="BattleOptions.Player2"/>, as <see cref="Player1Health"/>.</summary>
     public abstract float Player2Health { get; }
 
-    /// <summary>The options of the menu that opens once the <see cref="ICustomGameModes.OnMatchFinished"/> handlers are
-    /// done; null or empty for the original menu of <see cref="BattleUi.Menus"/> (after a won match, Arcade shows its win
-    /// window).</summary>
-    /// <remarks>The menu closes when the player picks an option, and then the option's bind runs. When the bind returns
+    /// <summary>The options of the menu that opens once the match's handler is done; null or empty for the original menu of
+    /// <see cref="BattleSetup.Menus"/>.</summary>
+    /// <remarks>On the original menu a retry is a <see cref="Rematch"/>, and Arcade's win window, which it shows after a won
+    /// match, is an <see cref="End"/>. Every other exit goes to the main menu, Character select included: a mode that wants that
+    /// option sets its own menu.
+    /// <para>The menu closes when the player picks an option, and then the option's bind runs. When the bind returns
     /// without ending the match, such as when the player said no to a modal, the menu opens again with the options this has
-    /// by then. When a bind fails, the error is logged and the original menu opens.</remarks>
+    /// by then. When a bind fails, the error is logged and the original menu opens.</para></remarks>
     public IReadOnlyList<SelectableOption>? PostMenu { get; set; }
 
     /// <summary>Plays the same match again, without a loading screen. <see cref="ModeContext.Battle"/> does not return
     /// yet.</summary>
     public abstract void Rematch();
 
-    /// <summary>Ends the match: <see cref="ModeContext.Battle"/> returns <see cref="AfterBattleChoice.Continue"/>.</summary>
-    public abstract void Continue();
+    /// <summary>Ends the match: <see cref="ModeContext.Battle"/> returns, and the mode decides what comes next.</summary>
+    public abstract void End();
 
-    /// <summary>Ends the match: <see cref="ModeContext.Battle"/> returns <see cref="AfterBattleChoice.CharacterSelect"/>.</summary>
-    public abstract void CharacterSelect();
-
-    /// <summary>Ends the match: <see cref="ModeContext.Battle"/> returns <see cref="AfterBattleChoice.StageSelect"/>.</summary>
-    public abstract void StageSelect();
-
-    /// <summary>Ends the match: <see cref="ModeContext.Battle"/> returns <see cref="AfterBattleChoice.MainMenu"/>.</summary>
+    /// <summary>Ends the match and the mode, and goes to the main menu. <see cref="ModeContext.Battle"/> does not return: it
+    /// throws <see cref="OperationCanceledException"/>, see <see cref="CustomGameMode.RunAsync"/>.</summary>
     public abstract void MainMenu();
 }
 
@@ -181,8 +225,8 @@ public enum BattleMenus
     /// <summary>Versus's pause menu, and its menu after every match.</summary>
     Versus,
 
-    /// <summary>Arcade's shorter pause menu. A won match ends with <see cref="AfterBattleChoice.Continue"/>; a lost one
-    /// shows Continue, Change difficulty, Character select and Main menu.</summary>
+    /// <summary>Arcade's shorter pause menu. A won match shows the win window, and then <see cref="ModeContext.Battle"/> returns;
+    /// a lost one shows Continue (a rematch), Change difficulty, Character select and Main menu.</summary>
     Arcade,
 }
 
@@ -192,19 +236,6 @@ public enum ModeDifficulty
     Easy,
     Normal,
     Hard,
-}
-
-/// <summary>What comes after a match, for the mode to act on: what the player picked on the original post menu or the pause
-/// menu, or how the plugin ended the match (<see cref="FinishedMatch"/>).</summary>
-public enum AfterBattleChoice
-{
-    MainMenu,
-    CharacterSelect,
-    StageSelect,
-
-    /// <summary>The mode goes on, without a menu: the player won a match with <see cref="BattleMenus.Arcade"/>, or
-    /// the plugin called <see cref="FinishedMatch.Continue"/>.</summary>
-    Continue,
 }
 
 /// <summary>What the player picked on <see cref="ModeContext.CharacterSelect"/>.</summary>

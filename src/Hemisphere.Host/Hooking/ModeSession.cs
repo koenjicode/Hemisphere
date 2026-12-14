@@ -15,16 +15,19 @@ internal abstract class ModeStep
         public bool ShowSideSelect { get; } = showSideSelect;
     }
 
-    internal sealed class Battle(BattleOptions options, BattleUi ui) : ModeStep<AfterBattleChoice>
+    internal sealed class Battle(BattleOptions options, BattleSetup setup) : ModeStep<bool>
     {
         public BattleOptions Options { get; } = options;
 
-        public BattleUi Ui { get; } = ui;
+        public BattleSetup Setup { get; } = setup;
 
-        /// <summary>What <see cref="ICustomGameModes.OnMatchFinished"/> ended the match with.</summary>
-        public AfterBattleChoice? Ended { get; set; }
+        /// <summary>The plugin wants to know when the match is decided.</summary>
+        public bool HasHandler => Setup.OnCompleted is not null || Setup.OnCompletedAsync is not null;
 
-        /// <summary><see cref="ICustomGameModes.OnMatchFinished"/> asked for a rematch, which the game is setting up.</summary>
+        /// <summary>What the plugin ended the match with; not set for a rematch.</summary>
+        public MatchEnding? Ended { get; set; }
+
+        /// <summary>The plugin asked for a rematch, which the game is setting up.</summary>
         public bool IsRematching { get; set; }
     }
 }
@@ -52,7 +55,7 @@ internal sealed class ModeSession(string id, CustomGameModes owner, IPluginLog l
 
     public string Id { get; } = id;
 
-    /// <summary>The service of the mode's plugin; its handlers decide how the mode's matches end.</summary>
+    /// <summary>The service of the mode's plugin; runs the handlers that decide how the mode's matches end.</summary>
     public CustomGameModes Owner { get; } = owner;
 
     public IPluginLog Log { get; } = log;
@@ -75,7 +78,7 @@ internal sealed class ModeSession(string id, CustomGameModes owner, IPluginLog l
     /// <summary>The last screen is done and the sequence waits for <see cref="Pending"/>.</summary>
     public bool IsHolding { get; set; }
 
-    /// <summary>The mode returned; go to the main menu.</summary>
+    /// <summary>The mode returned, or the player left it after a match; go to the main menu.</summary>
     public bool ExitRequested { get; set; }
 
     /// <summary>The first screen is a battle: its match is filled in on the sequence's first update.</summary>
@@ -83,9 +86,6 @@ internal sealed class ModeSession(string id, CustomGameModes owner, IPluginLog l
 
     /// <summary>The difficulty as last seen: 0 easy, 1 normal, 2 hard. Plugins may read it from any thread.</summary>
     public volatile int Difficulty = 1;
-
-    /// <summary>The health in the last match, as of its last fighting frame. Plugins may read it from any thread.</summary>
-    public volatile BattleResult? LastBattle;
 
     /// <summary>Whether player 1 won the last match, or the last round of the current one. Null until that is
     /// decided.</summary>

@@ -212,14 +212,13 @@ internal sealed unsafe partial class GameFlowHooks
             return;
         }
 
-        if (session.Current is ModeStep.Battle { Ui.Menus: BattleMenus.Arcade })
+        if (session.Current is ModeStep.Battle { Setup.Menus: BattleMenus.Arcade })
         {
             FollowDifficulty(session);
         }
 
         if (session.Current is ModeStep.Battle fought && sequence->CurrentScene == SceneId.Battle)
         {
-            TrackHealth(session, fought.Options);
             TrackWinner(session, fought.Options);
         }
 
@@ -248,36 +247,20 @@ internal sealed unsafe partial class GameFlowHooks
                 break;
 
             case (SceneId.Battle, ResultDone) when session.Current is ModeStep.Battle step
-                && ToAfterBattleChoice(session, step, control->SceneResultParam) is { } after:
+                && ToMatchEnding(session, step, control->SceneResultParam) is { } ending:
                 Hold(session, control);
-                step.Complete(after);
+                if (ending == MatchEnding.MainMenu)
+                {
+                    // The next scene update leaves and ends the session, which cancels the step.
+                    session.Current = step;
+                    session.ExitRequested = true;
+                }
+                else
+                {
+                    step.Complete(true);
+                }
+
                 break;
-        }
-    }
-
-    /// <summary>Remembers both players' health while a round is fought. Outside of one the game may already have reset the
-    /// players, so the last fighting frame is the result.</summary>
-    private static void TrackHealth(ModeSession session, BattleOptions options)
-    {
-        var battle = BattleModule.Instance();
-        var players = PlayerManager.Instance();
-        if (battle == null || players == null || battle->BattleMode != BattleModule.ModeFighting)
-        {
-            return;
-        }
-
-        var side1 = options.Player1Side == PlayerSide.P2 ? 1 : 0;
-        var player1 = players->GetPlayer(side1);
-        var player2 = players->GetPlayer(1 - side1);
-        if (player1 == null || player2 == null)
-        {
-            return;
-        }
-
-        var result = new BattleResult(HealthPercent(player1), HealthPercent(player2));
-        if (result != session.LastBattle)
-        {
-            session.LastBattle = result;
         }
     }
 
@@ -289,12 +272,6 @@ internal sealed unsafe partial class GameFlowHooks
         {
             session.PlayerWon = battle->WinnerSide == (options.Player1Side == PlayerSide.P2 ? 1 : 0);
         }
-    }
-
-    private static float HealthPercent(Player* player)
-    {
-        var max = player->MaxHealth.FixedValue;
-        return max <= 0 ? 0 : Math.Clamp(player->Health.FixedValue / max * 100, 0, 100);
     }
 
     private static void Hold(ModeSession session, SequenceControl* control)
@@ -367,7 +344,6 @@ internal sealed unsafe partial class GameFlowHooks
                 break;
 
             case ModeStep.Battle battle:
-                session.LastBattle = null;
                 session.PlayerWon = null;
                 PrepareBattleUi(session, battle);
                 OpenLoading(sequence);
@@ -431,15 +407,15 @@ internal sealed unsafe partial class GameFlowHooks
             user->Side == 1 ? PlayerSide.P2 : PlayerSide.P1);
     }
 
-    /// <summary>Null for a retry: the same match goes on, and must not be replaced while the game restarts it.</summary>
-    private static AfterBattleChoice? ToAfterBattleChoice(ModeSession session, ModeStep.Battle step, int param) => param switch
+    /// <summary>What the result of a finished battle scene stands for. A mode has no use for the character and stage select of
+    /// the original menus, so those go to the main menu too. Null for a retry: the same match goes on, and must not be replaced
+    /// while the game restarts it.</summary>
+    private static MatchEnding? ToMatchEnding(ModeSession session, ModeStep.Battle step, int param) => param switch
     {
         _ when step.Ended is { } ended => ended,
         AfterBattleNoChoice when step.IsRematching => null,
-        AfterBattleMainMenu or AfterBattleMainMenu2 => AfterBattleChoice.MainMenu,
-        AfterBattleCharacterSelect => AfterBattleChoice.CharacterSelect,
-        AfterBattleStageSelect => AfterBattleChoice.StageSelect,
-        AfterBattleNoChoice when step.Ui.Menus == BattleMenus.Arcade && session.PlayerWon == true => AfterBattleChoice.Continue,
+        AfterBattleMainMenu or AfterBattleMainMenu2 or AfterBattleCharacterSelect or AfterBattleStageSelect => MatchEnding.MainMenu,
+        AfterBattleNoChoice when step.Setup.Menus == BattleMenus.Arcade && session.PlayerWon == true => MatchEnding.End,
         _ => null,
     };
 

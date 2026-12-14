@@ -12,17 +12,29 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
 
     public override async Task RunAsync(ModeContext ctx)
     {
+        try
+        {
+            await Play(ctx);
+        }
+        finally
+        {
+            // Also runs when the player leaves from a match, which cancels the Battle call.
+            log.Info($"Mode: over. Left from a match: {ctx.Ended.IsCancellationRequested}.");
+        }
+    }
+
+    private async Task Play(ModeContext ctx)
+    {
         while (await ctx.CharacterSelect() is { } pick)
         {
             log.Info($"Mode: picked {pick.Fighter.Name} on side {pick.Side}.");
 
-            var match = 1;
-            var choice = AfterBattleChoice.Continue;
-            while (choice is AfterBattleChoice.Continue or AfterBattleChoice.StageSelect)
+            var number = 1; var pickAgain = false;
+            while (!pickAgain)
             {
-                var stage = NextStage(match);
-                log.Info($"Mode: match {match} on {stage.Name}.");
-                choice = await ctx.Battle(
+                var stage = NextStage(number);
+                log.Info($"Mode: match {number} on {stage.Name}.");
+                await ctx.Battle(
                     new BattleOptions
                     {
                         Player1 = pick.ToFighter(),
@@ -31,37 +43,34 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
                         Stage = stage,
                         RoundCount = 1,
                     },
-                    new BattleUi { StageText = $"API Test {match}" });
-                log.Info($"Mode: Battle returned {choice}; last battle: {ctx.LastBattle?.ToString() ?? "none"}.");
-                match++;
-            }
-
-            if (choice == AfterBattleChoice.MainMenu)
-            {
-                return;
+                    new BattleSetup
+                    {
+                        StageText = $"API Test {number}",
+                        OnCompleted = match =>
+                        {
+                            LogResult(match);
+                            match.PostMenu =
+                            [
+                                new SelectableOption("Rematch", match.Rematch),
+                                new SelectableOption("Next stage", match.End),
+                                new SelectableOption("Show a modal", ShowModal),
+                                new SelectableOption("Original menu", () => match.PostMenu = null),
+                                new SelectableOption("Character select", () => { pickAgain = true; match.End(); }),
+                                new SelectableOption("Main menu", match.MainMenu),
+                            ];
+                        },
+                    });
+                log.Info("Mode: Battle returned.");
+                number++;
             }
         }
 
         log.Info("Mode: backed out of side select.");
     }
 
-    /// <summary>Raised for this plugin's matches only; sets the post menu.</summary>
-    public Task OnMatchFinished(FinishedMatch match)
-    {
+    private void LogResult(FinishedMatch match) =>
         log.Info($"Mode: match finished. Player won: {match.PlayerWon}, winner index: {match.WinnerIndex?.ToString() ?? "none"}, " +
                  $"health {match.Player1Health:0}% to {match.Player2Health:0}%.");
-
-        match.PostMenu =
-        [
-            new SelectableOption("Rematch", match.Rematch),
-            new SelectableOption("Next stage", match.Continue),
-            new SelectableOption("Show a modal", ShowModal),
-            new SelectableOption("Original menu", () => match.PostMenu = null),
-            new SelectableOption("Character select", match.CharacterSelect),
-            new SelectableOption("Main menu", match.MainMenu),
-        ];
-        return Task.CompletedTask;
-    }
 
     // Doesn't end the match, so the post menu should open again afterwards.
     private async Task ShowModal()

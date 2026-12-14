@@ -13,7 +13,7 @@ using Reloaded.Hooks.Definitions.X64;
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
-/// The menus and HUD text of a custom mode's match (<see cref="BattleUi"/>). The match itself stays a Versus one.
+/// The menus and HUD text of a custom mode's match (<see cref="BattleSetup"/>). The match itself stays a Versus one.
 /// <para>
 /// Pause menu: the game picks a list of entries from the match type, through <see cref="PauseMenu.SetMenuType"/>; the hook
 /// changes Versus's lists to Arcade's.
@@ -24,9 +24,9 @@ namespace Hemisphere.Host.Hooking;
 /// the same arguments, while such a match runs.
 /// </para>
 /// <para>
-/// <see cref="ICustomGameModes.OnMatchFinished"/>: for the same reason that call goes to a small native function
-/// (<see cref="BuildMatchEnd"/>) when the plugin handles it. It waits in the fiber, as the menus do, until the scene update has
-/// run the handlers and stored what to do (<see cref="UpdateMatchEnd"/>).
+/// <see cref="BattleSetup.OnCompleted"/>: for the same reason that call goes to a small native function
+/// (<see cref="BuildMatchEnd"/>) when the match has a handler. It waits in the fiber, as the menus do, until the scene update has
+/// run the handler and stored what to do (<see cref="UpdateMatchEnd"/>).
 /// </para>
 /// <para>
 /// Stage text: Arcade's HUD calls <see cref="BattleHudWidget.SetStage"/> with a text ID when it is created. Versus's doesn't,
@@ -131,7 +131,7 @@ internal sealed unsafe partial class GameFlowHooks
     private long _newHudWidget;
 
     /// <summary>The running match of a custom mode asked for Arcade's menus.</summary>
-    private bool WantsArcadeMenus => _session?.Current is ModeStep.Battle { Ui.Menus: BattleMenus.Arcade };
+    private bool WantsArcadeMenus => _session?.Current is ModeStep.Battle { Setup.Menus: BattleMenus.Arcade };
 
     private void InstallBattleUi(MainMenuHooks text, SigScanner scanner, GameAddresses addresses)
     {
@@ -173,12 +173,12 @@ internal sealed unsafe partial class GameFlowHooks
     /// <summary>Right before the loading screen of a custom mode's match.</summary>
     private void PrepareBattleUi(ModeSession session, ModeStep.Battle step)
     {
-        if (_matchEnd == null && session.Owner.HasMatchFinishedHandlers)
+        if (_matchEnd == null && step.HasHandler)
         {
-            session.Log.Warning($"{nameof(ICustomGameModes.OnMatchFinished)} is not available on this game version; the match shows the menu.");
+            session.Log.Warning($"{nameof(BattleSetup.OnCompleted)} is not available on this game version; the match shows the menu.");
         }
 
-        if (step.Ui.Menus != BattleMenus.Arcade)
+        if (step.Setup.Menus != BattleMenus.Arcade)
         {
             return;
         }
@@ -209,7 +209,7 @@ internal sealed unsafe partial class GameFlowHooks
         {
             _matchEnd->Menu = _versusMenuCall + 5 + wanted;
             UpdateMatchEnd(sequence);
-            if (_session is { Current: ModeStep.Battle, Owner.HasMatchFinishedHandlers: true })
+            if (_session?.Current is ModeStep.Battle { HasHandler: true })
             {
                 wanted = _matchEndOffset;
             }
@@ -231,7 +231,7 @@ internal sealed unsafe partial class GameFlowHooks
         _patchedMenuOffset = wanted;
     }
 
-    /// <summary>While the match end function waits: runs the plugin's handlers and post menu, then passes on how they ended the
+    /// <summary>While the match end function waits: runs the plugin's handler and post menu, then passes on how it ended the
     /// match.</summary>
     private void UpdateMatchEnd(GameSequence* sequence)
     {
@@ -266,7 +266,7 @@ internal sealed unsafe partial class GameFlowHooks
             _deciding = null;
             _decidedMatch = null;
             ClosePostMenu();
-            EndMatch(step, AfterBattleChoice.MainMenu, MenuChoiceMainMenu);
+            EndMatch(step, MatchEnding.MainMenu, MenuChoiceMainMenu);
             return;
         }
 
@@ -283,7 +283,7 @@ internal sealed unsafe partial class GameFlowHooks
             step.IsRematching = false;
             _decidedMatch = ReadFinishedMatch(step);
             var match = _decidedMatch;
-            _deciding = session.Owner.FinishMatch(match, (options, cursor) => ShowPostMenu(match, options, cursor));
+            _deciding = session.Owner.FinishMatch(step.Setup, match, (options, cursor) => ShowPostMenu(match, options, cursor));
         }
 
         UpdatePostMenu();
@@ -305,20 +305,12 @@ internal sealed unsafe partial class GameFlowHooks
                 _matchEnd->Command = MatchEndCommand.Rematch;
                 break;
 
-            case MatchEnding.Continue:
-                EndMatch(step, AfterBattleChoice.Continue, MenuChoiceNone);
-                break;
-
-            case MatchEnding.CharacterSelect:
-                EndMatch(step, AfterBattleChoice.CharacterSelect, MenuChoiceCharacterSelect);
-                break;
-
-            case MatchEnding.StageSelect:
-                EndMatch(step, AfterBattleChoice.StageSelect, MenuChoiceStageSelect);
+            case MatchEnding.End:
+                EndMatch(step, MatchEnding.End, MenuChoiceNone);
                 break;
 
             case MatchEnding.MainMenu:
-                EndMatch(step, AfterBattleChoice.MainMenu, MenuChoiceMainMenu);
+                EndMatch(step, MatchEnding.MainMenu, MenuChoiceMainMenu);
                 break;
 
             default:
@@ -335,16 +327,16 @@ internal sealed unsafe partial class GameFlowHooks
         return new DecidedMatch(winner, winner == player1, BattleWatcher.GetHealth(player1), BattleWatcher.GetHealth(1 - player1));
     }
 
-    private void EndMatch(ModeStep.Battle step, AfterBattleChoice result, int choice)
+    private void EndMatch(ModeStep.Battle step, MatchEnding ending, int choice)
     {
-        step.Ended = result;
+        step.Ended = ending;
         _matchEnd->Choice = choice;
         _matchEnd->Command = MatchEndCommand.End;
     }
 
     /// <summary>
-    /// Writes the function that takes the place of the after-battle menu when the plugin handles
-    /// <see cref="ICustomGameModes.OnMatchFinished"/>. Like the menus it gets the battle scene and the fiber it runs in, and returns 1
+    /// Writes the function that takes the place of the after-battle menu when the match has a
+    /// <see cref="BattleSetup.OnCompleted"/> handler. Like the menus it gets the battle scene and the fiber it runs in, and returns 1
     /// for a rematch, otherwise 0. It is native code because it waits inside the fiber.
     /// </summary>
     private void BuildMatchEnd(SigScanner scanner)
@@ -353,7 +345,7 @@ internal sealed unsafe partial class GameFlowHooks
             || !scanner.TryScan(Rematch, out var rematch) || !scanner.TryScan(GetBattleRules, out var rules)
             || !scanner.TryScan(GetAfterBattleChoice, out var getChoice))
         {
-            Logger.Warning($"No match end functions on this game version: {nameof(ICustomGameModes.OnMatchFinished)} will not run.");
+            Logger.Warning($"No match end functions on this game version: {nameof(BattleSetup.OnCompleted)} will not run.");
             return;
         }
 
@@ -410,7 +402,7 @@ internal sealed unsafe partial class GameFlowHooks
         var memory = AllocateNear(_versusMenuCall, codeStart + code.Length);
         if (memory == 0)
         {
-            Logger.Warning($"Could not allocate the match end function: {nameof(ICustomGameModes.OnMatchFinished)} will not run.");
+            Logger.Warning($"Could not allocate the match end function: {nameof(BattleSetup.OnCompleted)} will not run.");
             return;
         }
 
@@ -422,7 +414,7 @@ internal sealed unsafe partial class GameFlowHooks
         function[2] = unwindInfo;
         if (!RtlAddFunctionTable((nint)function, 1, (ulong)memory))
         {
-            Logger.Warning($"Could not register the match end function: {nameof(ICustomGameModes.OnMatchFinished)} will not run.");
+            Logger.Warning($"Could not register the match end function: {nameof(BattleSetup.OnCompleted)} will not run.");
             return;
         }
 
@@ -494,7 +486,7 @@ internal sealed unsafe partial class GameFlowHooks
 
         var weak = _newHudWidget;
         _newHudWidget = 0;
-        if (_session?.Current is not ModeStep.Battle { Ui.StageText: { Length: > 0 } text })
+        if (_session?.Current is not ModeStep.Battle { Setup.StageText: { Length: > 0 } text })
         {
             return;
         }

@@ -39,7 +39,6 @@ public sealed class SuperSurvivalPlugin : IHemispherePlugin
             ShowNewIcon = !Plugin.GetKey(SeenKey, false),
         });
         
-        CustomGameModes.OnMatchFinished += survivalMode.OnMatchFinished;
         _menuEntry.OnHovered += OnMenuHovered;
         _menuEntry.OnTriggered += () => _ = CustomGameModes.Start(survivalMode);
     }
