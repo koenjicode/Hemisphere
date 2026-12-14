@@ -30,7 +30,7 @@ internal sealed unsafe partial class GameFlowHooks
     private const int FirstOwnOptionId = 0x4000;
 
     /// <summary>Room in <see cref="EndMenuState"/>, whose layout the native code is written for. The menu itself draws fewer, see
-    /// <see cref="EndMenu.MaxOptions"/>.</summary>
+    /// <see cref="EndMenu.SafeAmountCount"/>.</summary>
     private const int EndMenuCapacity = 32;
 
     private const int EndMenuTypeVersusCpu = 0xE;
@@ -207,12 +207,12 @@ internal sealed unsafe partial class GameFlowHooks
             return false;
         }
 
-        if (match.EndMenu.Count > EndMenu.MaxOptions)
+        if (match.EndMenu.Count > EndMenu.SafeAmountCount)
         {
-            session.Log.Warning($"The end menu has {match.EndMenu.Count} options; only the first {EndMenu.MaxOptions} are shown.");
+            session.Log.Warning($"The end menu has {match.EndMenu.Count} options; only the first {EndMenu.SafeAmountCount} are shown.");
         }
 
-        EndMenuOption[] options = [.. match.EndMenu.Take(EndMenu.MaxOptions)];
+        EndMenuOption[] options = [.. match.EndMenu.Take(EndMenu.SafeAmountCount)];
         if (_nextEndMenuTextId + options.Length > EndMenuTextIds)
         {
             _nextEndMenuTextId = 0;

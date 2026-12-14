@@ -73,17 +73,6 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
                                         EndMenuItem.MainMenu,
                                     ];
                                 }),
-                                new SelectableOption("End menu: too many", () =>
-                                {
-                                    match.PostMenu = null;
-                                    match.EndMenu.Clear();
-
-                                    // The last two should not show, and the log should have a warning.
-                                    for (var i = 1; i <= EndMenu.MaxOptions + 2; i++)
-                                    {
-                                        match.EndMenu.Add(new SelectableOption($"Next stage ({i})", match.End));
-                                    }
-                                }),
                                 new SelectableOption("End menu: choose how many", () => ChooseEndMenuSize(match)),
                                 new SelectableOption("Character select", () => { pickAgain = true; match.End(); }),
                                 new SelectableOption("Main menu", match.MainMenu),
@@ -115,14 +104,13 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
     // Asks for a number and fills the end menu with that many options. Cancelling leaves the post menu as it was.
     private Task ChooseEndMenuSize(FinishedMatch match) => modal.ShowTextInput(new TextInputOptions
     {
-        Title = $"How many options? (1-{EndMenu.MaxOptions})",
-        Text = "5",
+        Title = $"How many options?",
         MaxLength = 2,
         OnCommitted = text =>
         {
-            if (!int.TryParse(text, out var count) || count < 1 || count > EndMenu.MaxOptions)
+            if (!int.TryParse(text, out var count) || count < 0)
             {
-                log.Warning($"Mode: '{text}' is not a number from 1 to {EndMenu.MaxOptions}.");
+                log.Warning($"Mode: '{text}' is less than zero.");
                 return;
             }
 
@@ -131,7 +119,7 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
             match.EndMenu.Clear();
             for (var i = 1; i <= count; i++)
             {
-                match.EndMenu.Add(new SelectableOption($"Next stage ({i})", match.End));
+                match.EndMenu.Add(new SelectableOption($"Option ({i})", match.End));
             }
         },
         OnCancelled = () => log.Info("Mode: the text entry was cancelled."),
