@@ -17,7 +17,8 @@ namespace Hemisphere.Host.Hooking;
 /// <list type="bullet">
 /// <item>Requests are built on the game thread, only while the launcher is idle; others wait in a queue.</item>
 /// <item>Screens create and delete the launcher, and battles don't have one. There the choice modal is the game's
-/// <see cref="ListDialog"/>, opened directly, as Arcade asks "Return to the main menu?" after a lost match.</item>
+/// <see cref="ListDialog"/>, opened directly, as Arcade asks "Return to the main menu?" after a lost match and as the Practice
+/// menu confirms Return to Main Menu.</item>
 /// <item>Input behind the modal: the game's screens run as fibers, and the Quit button keeps the main menu still by
 /// waiting for its dialog inside the menu's own fiber. Plugin code can't wait inside a fiber, so instead the fiber
 /// that asked for the modal (a screen's, when the request comes from a menu action) reads an empty menu pad until

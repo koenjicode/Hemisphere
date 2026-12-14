@@ -6,8 +6,8 @@ using Hemisphere.Plugin.Services;
 
 namespace ApiTest;
 
-/// <summary>Adds an "API Test" tab to the main menu, with an entry for each part of the API to try in the game. Results
-/// go to <c>Hemisphere.log</c>: what can be checked by code is logged as PASS or FAIL, the rest says what happened.</summary>
+/// <summary>Adds an "API Test" tab to the main menu, with an entry for each part of the API to try in the game, and entries
+/// to the menu of Practice mode. Results go to <c>Hemisphere.log</c>: what can be checked by code is logged as PASS or FAIL, the rest says what happened.</summary>
 public sealed class ApiTestPlugin : IHemispherePlugin
 {
     private const string LaunchCountKey = "launch-count";
@@ -18,6 +18,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     [PluginService] private IFramework Framework { get; set; } = null!;
     [PluginService] private IGame Game { get; set; } = null!;
     [PluginService] private IMainMenu MainMenu { get; set; } = null!;
+    [PluginService] private IPracticeMenu PracticeMenu { get; set; } = null!;
     [PluginService] private IModalGui Modal { get; set; } = null!;
     [PluginService] private IGameData GameData { get; set; } = null!;
     [PluginService] private IUnlocks Unlocks { get; set; } = null!;
@@ -30,6 +31,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     private int _battleFrame;
     private IMainMenuEntry? _menuEntry;
     private IMainMenuItem? _hiddenEntry;
+    private IPracticeMenuEntry? _hiddenPracticeEntry;
     private BattlePlayer? _lastPlayer;
 
     public string Name => "API Test";
@@ -65,6 +67,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         AddModalTests(_tab);
         AddDataTests(_tab);
         AddBattleTests(_tab);
+        AddPracticeMenuTests();
     }
 
     // ---- Menu entries ------------------------------------------------------------------------------------------
@@ -97,7 +100,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 new()
                 {
                     Label = "Requires Internet",
-                    Description = "Greyed out while the game is not connected.",
+                    Description = "While the game is not connected: greyed out, and choosing it offers to log in.",
                     RequiresInternetAccess = true,
                     OnTriggered = () => Log.Info("Menu: 'Requires Internet' triggered (expected only with a connection)."),
                 },
@@ -145,6 +148,74 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     {
         _hiddenEntry!.Visible = !_hiddenEntry.Visible;
         Log.Info($"Menu: 'Hidden Entry' is {(_hiddenEntry.Visible ? "shown" : "hidden")} the next time the main menu opens.");
+    }
+
+    // ---- Practice menu -----------------------------------------------------------------------------------------
+
+    /// <summary>All of these should be just before Return to Main Menu, in this order.</summary>
+    private void AddPracticeMenuTests()
+    {
+        PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Trigger",
+            Description = "Logs when the cursor arrives and when it is chosen. The menu stays open.",
+            OnHovered = () => Log.Info("Practice menu: 'Trigger' hovered."),
+            OnTriggered = () => Run("Practice menu: trigger", () => Task.CompletedTask),
+        });
+        PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Modal",
+            Description = "Shows a choice modal. This menu should not move behind it.",
+            OnTriggered = () => Run("Practice menu: modal", TestChoice),
+        });
+        PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Wait",
+            Description = "This menu should take no input for two seconds.",
+            OnTriggered = () => Run("Practice menu: wait", () => Task.Delay(TimeSpan.FromSeconds(2))),
+        });
+        PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Disabled",
+            Description = "Greyed out, and the cursor skips it.",
+            Enabled = false,
+            OnHovered = () => Log.Error("FAIL: Practice menu: 'Disabled' was hovered."),
+            OnTriggered = () =>
+            {
+                Log.Error("FAIL: Practice menu: 'Disabled' was triggered.");
+                return Task.CompletedTask;
+            },
+        });
+        PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Show or Hide an Entry",
+            Description = "Shows or hides \"API Test: Hidden\" from the next time this menu opens.",
+            OnTriggered = () => Run("Practice menu: show or hide", () =>
+            {
+                _hiddenPracticeEntry!.Visible = !_hiddenPracticeEntry.Visible;
+                Log.Info($"'Hidden' is {(_hiddenPracticeEntry.Visible ? "shown" : "hidden")} the next time the Practice menu opens.");
+                return Task.CompletedTask;
+            }),
+        });
+        _hiddenPracticeEntry = PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Hidden",
+            Description = "Hidden until \"Show or Hide an Entry\" is chosen.",
+            Visible = false,
+            OnTriggered = () => Run("Practice menu: hidden entry", () => Task.CompletedTask),
+        });
+
+        // Enough of them to scroll through: the game's own list has room for one.
+        for (var i = 1; i <= 6; i++)
+        {
+            var name = $"Scroll {i}";
+            PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+            {
+                Label = $"API Test: {name}",
+                Description = $"Entry {i} of 6 to scroll through.",
+                OnTriggered = () => Run($"Practice menu: {name}", () => Task.CompletedTask),
+            });
+        }
     }
 
     // ---- Modals ------------------------------------------------------------------------------------------------
@@ -440,7 +511,9 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     });
 
     /// <summary>A menu handler that runs a test on the game thread and logs its start, its end and any error.</summary>
-    private Action Test(string name, Func<Task> test) => () => _ = Framework.Run(async () =>
+    private Action Test(string name, Func<Task> test) => () => _ = Run(name, test);
+
+    private Task Run(string name, Func<Task> test) => Framework.Run(async () =>
     {
         Log.Info($"--- {name}: started ---");
         try

@@ -917,7 +917,7 @@ internal sealed unsafe partial class GameFlowHooks
         SceneId.CharacterSelect => GameScreen.CharacterSelect,
         SceneId.StageSelect => GameScreen.StageSelect,
         SceneId.Makuai => GameScreen.Loading,
-        SceneId.Battle => GameScreen.Battle,
+        SceneId.Battle or SceneId.PracticeBattle => GameScreen.Battle,
         _ => GameScreen.Other,
     };
 

@@ -161,6 +161,8 @@ public enum GameScreen
 
     /// <summary>The loading screen between the selection screens and the battle.</summary>
     Loading,
+
+    /// <summary>A battle, including the one of Practice.</summary>
     Battle,
 }
 
