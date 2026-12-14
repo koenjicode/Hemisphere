@@ -145,6 +145,9 @@ internal sealed unsafe class MainMenuHooks
     // Other host services' text ids (prefix + int id), resolved by the same lookup hook.
     private readonly List<(string Prefix, Func<int, string?> Resolve)> _textSources = [];
 
+    // The game's own text ids with another text for now. Never changed in place: the lookup hook reads it without a lock.
+    private Dictionary<string, string>? _replacedTexts;
+
     private int _nextItemId = FirstItemId;
 
     // The controller that built its menus last: the live one while the main menu scene runs.
@@ -265,6 +268,31 @@ internal sealed unsafe class MainMenuHooks
             _textSources.Add((prefix, resolve));
         }
     }
+
+    /// <summary>Shows <paramref name="value"/> wherever the game looks up one of its own text ids, until this is called again
+    /// with null. What is already on screen doesn't change.</summary>
+    public void ReplaceText(string textId, string? value)
+    {
+        lock (_gate)
+        {
+            var texts = _replacedTexts is null ? new Dictionary<string, string>(StringComparer.Ordinal) : new(_replacedTexts, StringComparer.Ordinal);
+            if (value is null)
+            {
+                texts.Remove(textId);
+            }
+            else
+            {
+                texts[textId] = value;
+            }
+
+            Volatile.Write(ref _replacedTexts, texts.Count == 0 ? null : texts);
+        }
+    }
+
+    private string? FindReplacedText(FString textId) =>
+        Volatile.Read(ref _replacedTexts) is { } texts && textId.Data != null && textId.Num > 1
+            ? texts.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(new ReadOnlySpan<char>(textId.Data, textId.Num - 1), out var value) ? value : null
+            : null;
 
     private bool TryResolveSourceText(FString textId, out Func<int, string?>? resolve, out int id)
     {
@@ -690,6 +718,7 @@ internal sealed unsafe class MainMenuHooks
                 || TryParseTabTextId(*(FString*)textId, out tabId)
                 || TryResolveSourceText(*(FString*)textId, out source, out sourceId));
 
+        var replaced = !ours && textId != 0 ? FindReplacedText(*(FString*)textId) : null;
         var titledTab = !ours && Volatile.Read(ref _untitledTabs) is not null && textId != 0
             ? TakeUntitledTab(*(FString*)textId)
             : 0;
@@ -700,7 +729,7 @@ internal sealed unsafe class MainMenuHooks
             Logger.Info($"Main menu tab {titledTab} is titled '{ReadText(text)}'.");
         }
 
-        if (!ours)
+        if (!ours && replaced is null)
         {
             return result;
         }
@@ -708,7 +737,11 @@ internal sealed unsafe class MainMenuHooks
         try
         {
             string value;
-            if (source is not null)
+            if (replaced is not null)
+            {
+                value = replaced;
+            }
+            else if (source is not null)
             {
                 value = source(sourceId) ?? "";
             }

@@ -29,7 +29,9 @@ internal sealed unsafe partial class GameFlowHooks
     /// <summary>First ID handed to a plugin's own options. The game's are below 0x100.</summary>
     private const int FirstOwnOptionId = 0x4000;
 
-    private const int MaxEndMenuOptions = 32;
+    /// <summary>Room in <see cref="EndMenuState"/>, whose layout the native code is written for. The menu itself draws fewer, see
+    /// <see cref="EndMenu.MaxOptions"/>.</summary>
+    private const int EndMenuCapacity = 32;
 
     private const int EndMenuTypeVersusCpu = 0xE;
     private const int ReopenEndMenu = -1;
@@ -85,13 +87,13 @@ internal sealed unsafe partial class GameFlowHooks
         [FieldOffset(0x4C)] public int ReleaseId;
 
         /// <summary>For each option: 1 when the plugin handles it.</summary>
-        [FieldOffset(0x50)] public fixed byte IsHandled[MaxEndMenuOptions];
+        [FieldOffset(0x50)] public fixed byte IsHandled[EndMenuCapacity];
 
-        [FieldOffset(0x70)] public fixed int Ids[MaxEndMenuOptions];
+        [FieldOffset(0x70)] public fixed int Ids[EndMenuCapacity];
 
         /// <summary>The text IDs of the plugin's own options: each a std::string that is short enough to hold its characters
         /// itself, so a plain copy of it is one too.</summary>
-        [FieldOffset(0xF0)] public fixed byte Labels[MaxEndMenuOptions * 0x20];
+        [FieldOffset(0xF0)] public fixed byte Labels[EndMenuCapacity * 0x20];
 
         [FieldOffset(0x4F0)] public fixed uint FunctionTable[2 * 3];
         [FieldOffset(EndMenuUnwindInfo)] public fixed byte UnwindInfo[0x18];
@@ -205,12 +207,12 @@ internal sealed unsafe partial class GameFlowHooks
             return false;
         }
 
-        if (match.EndMenu.Count > MaxEndMenuOptions)
+        if (match.EndMenu.Count > EndMenu.MaxOptions)
         {
-            session.Log.Warning($"The end menu has {match.EndMenu.Count} options; only the first {MaxEndMenuOptions} are shown.");
+            session.Log.Warning($"The end menu has {match.EndMenu.Count} options; only the first {EndMenu.MaxOptions} are shown.");
         }
 
-        EndMenuOption[] options = [.. match.EndMenu.Take(MaxEndMenuOptions)];
+        EndMenuOption[] options = [.. match.EndMenu.Take(EndMenu.MaxOptions)];
         if (_nextEndMenuTextId + options.Length > EndMenuTextIds)
         {
             _nextEndMenuTextId = 0;

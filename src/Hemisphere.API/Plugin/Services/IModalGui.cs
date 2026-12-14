@@ -1,9 +1,11 @@
+using System.Runtime.CompilerServices;
+
 namespace Hemisphere.Plugin.Services;
 
 /// <summary>
 /// The game's modal dialogs: the choice modal, the box with text and a row of options (Yes / No, OK, ...) used across
 /// the game, such as in training mode; and the help modal, the paged explanations (header, text, image) such as
-/// training mode's help.
+/// training mode's help; and the text entry modal, the box the player types a name in.
 /// </summary>
 /// <remarks>
 /// The game shows one modal at a time. A modal requested while another is open (the game's or a plugin's) waits
@@ -26,6 +28,67 @@ public interface IModalGui : IHemisphereService
     /// <summary>Shows a help modal made by the plugin, page by page, the way the game shows its own.</summary>
     /// <returns>A task that completes when the player closes the modal.</returns>
     Task ShowHelp(HelpModal modal);
+
+    /// <summary>Shows a text entry modal, the one the game asks for a session name with: a title, a box to type in, and
+    /// buttons to confirm and cancel.</summary>
+    /// <example><code>
+    /// await Modal.ShowTextInput(new TextInputOptions
+    /// {
+    ///     Title = "How many rounds?",
+    ///     MaxLength = 2,
+    ///     OnCommitted = text => Log.Info($"Entered {text}."),
+    /// });
+    /// </code></example>
+    /// <remarks>The game takes confirming an empty box as cancelling. When the text is shorter than
+    /// <see cref="TextInputOptions.MinLength"/>, it closes the modal as cancelled too, after a message about the length; in a
+    /// battle there is no message. The modal also closes as cancelled when the game goes to another screen.</remarks>
+    /// <returns>A task that completes with the text, or null when the player cancelled, after the handlers in the options have
+    /// run.</returns>
+    /// <exception cref="InvalidOperationException">The modal is not available on this game version.</exception>
+    Task<string?> ShowTextInput(TextInputOptions options);
+}
+
+/// <summary>What a text entry modal shows, and what happens with the text. Its handlers run on the game thread once the modal is
+/// gone, so they can show another one. Their errors are logged.</summary>
+public sealed class TextInputOptions
+{
+    private readonly Action<string>? _onCommitted;
+
+    /// <summary>The text above the box. The game adds a line of its own below it that says to use the keyboard.</summary>
+    public required string Title { get; init; }
+
+    /// <summary>What the box starts with. Empty by default.</summary>
+    public string Text { get; init; } = "";
+
+    /// <summary>The fewest characters the player can confirm. 1 by default, which is also the least.</summary>
+    public int MinLength { get; init; } = 1;
+
+    /// <summary>The most characters the box takes. 15 by default, as in the game.</summary>
+    public int MaxLength { get; init; } = 15;
+
+    /// <summary>Runs with the text when the player confirms it. For a handler that awaits something, use
+    /// <see cref="OnCommittedAsync"/>.</summary>
+    /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
+    public Action<string>? OnCommitted
+    {
+        get => _onCommitted;
+        init
+        {
+            if (value?.Method.IsDefined(typeof(AsyncStateMachineAttribute), false) == true)
+            {
+                throw new ArgumentException($"An async handler belongs in {nameof(OnCommittedAsync)}.", nameof(value));
+            }
+
+            _onCommitted = value;
+        }
+    }
+
+    /// <summary>As <see cref="OnCommitted"/>, for a handler that awaits something. When both are set,
+    /// <see cref="OnCommitted"/> runs first.</summary>
+    public Func<string, Task>? OnCommittedAsync { get; init; }
+
+    /// <summary>Runs when the modal closes without a text.</summary>
+    public Action? OnCancelled { get; init; }
 }
 
 /// <summary>A help modal of the plugin's own: a name and its pages. Can be shown any number of times with

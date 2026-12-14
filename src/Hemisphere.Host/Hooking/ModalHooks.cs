@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text;
+using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
 using Hemisphere.Plugin.Services;
@@ -23,6 +24,8 @@ namespace Hemisphere.Host.Hooking;
 /// waiting for its dialog inside the menu's own fiber. Plugin code can't wait inside a fiber, so instead the fiber
 /// that asked for the modal (a screen's, when the request comes from a menu action) reads an empty menu pad until
 /// shortly after the modal closes. Requests made from the main game loop don't block anything.</item>
+/// <item>The text entry modal is another game dialog, <see cref="TextInputWindow"/>. It needs no launcher, but takes its turn in
+/// the same queue.</item>
 /// <item>Text goes in as text ids <c>HEMI_MODAL_&lt;id&gt;</c>, resolved through <see cref="MainMenuHooks"/>' text
 /// lookup hook, so the game handles it like its own text.</item>
 /// </list>
@@ -75,11 +78,27 @@ internal sealed unsafe class ModalHooks
     private const int StdStringCapacity = 0x18;      // MSVC std::string: buffer/SSO (16), size, capacity
     private const int HelpTextLifetimeTicks = 60;
 
-    /// <summary>A queued modal: a choice (<see cref="Options"/>), a game help page (<see cref="HelpId"/>) or a plugin
-    /// help modal (<see cref="Help"/>).</summary>
+    /// <summary>A queued modal: a choice (<see cref="Options"/>), a game help page (<see cref="HelpId"/>) a plugin
+    /// help modal (<see cref="Help"/>) or a text entry (<see cref="Input"/>).</summary>
     private sealed record Request(
         ModalChoiceOptions? Options, string? HelpId, HelpModal? Help, TaskCompletionSource<int> Completion,
-        IPluginLog Log, nint Fiber);
+        IPluginLog Log, nint Fiber)
+    {
+        public TextInputOptions? Input { get; init; }
+
+        /// <summary>Closes a text entry, or keeps it from opening.</summary>
+        public CancellationToken Cancellation { get; init; }
+
+        /// <summary>The text of a text entry that was confirmed.</summary>
+        public string? EnteredText { get; set; }
+    }
+
+    /// <summary>The text entry on screen. After it, <see cref="IsClosed"/>, the game may still show its warning that the text is
+    /// too short.</summary>
+    private sealed record OpenTextInput(Request Request, TextInputWindow Window, GameScreen Screen)
+    {
+        public bool IsClosed { get; set; }
+    }
 
     private readonly ConcurrentQueue<Request> _queue = new();
     private readonly Lock _gate = new();
@@ -95,6 +114,8 @@ internal sealed unsafe class ModalHooks
     private Request? _openHelp;
     private (Request Request, int[] TextIds)? _openDialog;
     private ListDialog* _dialog;
+    private OpenTextInput? _openTextInput;
+    private MainMenuHooks? _text;
     private nint _helpWidget;
     private int[] _helpTextIds = [];
     private delegate* unmanaged<nint, byte*, nuint, void> _assign; // std::string::assign(const char*, size)
@@ -109,8 +130,8 @@ internal sealed unsafe class ModalHooks
 
     public bool IsInstalled { get; private set; }
 
-    /// <summary>Tells whether a battle is on screen. Asked on the game thread.</summary>
-    public Func<bool>? IsInBattle { get; set; }
+    /// <summary>Tells which screen the game is on. Asked on the game thread.</summary>
+    public Func<GameScreen>? CurrentScreen { get; set; }
 
     /// <summary>Raised on the game thread after a modal opened.</summary>
     public event Action? Opened;
@@ -125,12 +146,14 @@ internal sealed unsafe class ModalHooks
         {
             lock (_gate)
             {
-                return _openHelp is not null || _openDialog is not null || _open.Count != 0 || !_queue.IsEmpty;
+                return _openHelp is not null || _openDialog is not null || _openTextInput is not null || _open.Count != 0 || !_queue.IsEmpty;
             }
         }
     }
 
     public bool IsHelpInstalled => IsInstalled && _createHelpWidget != null;
+
+    public bool IsTextInputInstalled => IsInstalled && TextInputWindow.IsAvailable;
 
     public bool IsCustomHelpInstalled => IsHelpInstalled && _reserveHelpPages != null;
 
@@ -147,6 +170,7 @@ internal sealed unsafe class ModalHooks
         _launcher = launcher;
         _assign = (delegate* unmanaged<nint, byte*, nuint, void>)assign;
         _framework = framework;
+        _text = text;
         text.AddTextSource(TextIdPrefix, ResolveText);
         _finished = new Hook<FinishedFn>(finished, OnFinished);
         _finished.Enable();
@@ -276,19 +300,35 @@ internal sealed unsafe class ModalHooks
     }
 
     /// <summary>Queues a choice modal; it opens on the game thread once the launcher is idle.</summary>
-    public Task<int> ShowChoice(ModalChoiceOptions options, IPluginLog log) => Enqueue(options, null, null, log);
+    public Task<int> ShowChoice(ModalChoiceOptions options, IPluginLog log) =>
+        Enqueue(fiber => new Request(options, null, null, new(), log, fiber)).Completion.Task;
 
-    public Task ShowHelp(string helpId, IPluginLog log) => Enqueue(null, helpId, null, log);
+    public Task ShowHelp(string helpId, IPluginLog log) =>
+        Enqueue(fiber => new Request(null, helpId, null, new(), log, fiber)).Completion.Task;
 
-    public Task ShowHelp(HelpModal modal, IPluginLog log) => Enqueue(null, null, modal, log);
+    public Task ShowHelp(HelpModal modal, IPluginLog log) =>
+        Enqueue(fiber => new Request(null, null, modal, new(), log, fiber)).Completion.Task;
 
-    private Task<int> Enqueue(ModalChoiceOptions? options, string? helpId, HelpModal? help, IPluginLog log)
+    /// <summary>Queues a text entry modal.</summary>
+    /// <returns>The confirmed text, or null when the player cancelled or the modal had to close.</returns>
+    public Task<string?> ShowTextInput(TextInputOptions options, IPluginLog log, CancellationToken cancellation)
     {
-        var completion = new TaskCompletionSource<int>();
+        var request = Enqueue(fiber =>
+            new Request(null, null, null, new(), log, fiber) { Input = options, Cancellation = cancellation });
+        return request.Completion.Task.ContinueWith(
+            closed =>
+            {
+                closed.GetAwaiter().GetResult(); // passes on why it could not open
+                return request.EnteredText;
+            },
+            CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
 
-        var blockFiber = BlockCallingScreen();
-        _queue.Enqueue(new Request(options, helpId, help, completion, log, blockFiber));
-        return completion.Task;
+    private Request Enqueue(Func<nint, Request> create)
+    {
+        var request = create(BlockCallingScreen());
+        _queue.Enqueue(request);
+        return request;
     }
 
     private string? ResolveText(int id)
@@ -325,8 +365,13 @@ internal sealed unsafe class ModalHooks
             Finish(openHelp, 0);
         }
 
-        var isInBattle = IsInBattle?.Invoke() == true;
+        var isInBattle = CurrentScreen?.Invoke() == GameScreen.Battle;
         if (_openDialog is not null && !UpdateDialog(isInBattle))
+        {
+            return; // still open
+        }
+
+        if (_openTextInput is { } openInput && !UpdateTextInput(openInput))
         {
             return; // still open
         }
@@ -345,7 +390,8 @@ internal sealed unsafe class ModalHooks
 
         // One modal at a time across both launchers.
         var useDialog = isInBattle && ListDialog.Addresses.Create.Value != 0;
-        if (!useDialog && (launcher == 0 || ((delegate* unmanaged<nint, byte>)Vt(launcher, VtIsIdle))(launcher) == 0)
+        var needsLauncher = !useDialog && !(_queue.TryPeek(out var next) && next.Input is not null);
+        if ((launcher == 0 ? needsLauncher : !useDialog && !IsLauncherIdle(launcher))
             || (help != 0 && ((delegate* unmanaged<nint, byte>)Vt(help, HelpLauncherVtIsClosed))(help) == 0))
         {
             return;
@@ -358,7 +404,17 @@ internal sealed unsafe class ModalHooks
 
         try
         {
-            if (request.HelpId is not null || request.Help is not null)
+            if (request.Input is { } input)
+            {
+                if (request.Cancellation.IsCancellationRequested)
+                {
+                    Finish(request, 0); // the plugin was unloaded while it waited
+                    return;
+                }
+
+                _openTextInput = new OpenTextInput(request, new TextInputWindow(input, _text!), CurrentScreen?.Invoke() ?? default);
+            }
+            else if (request.HelpId is not null || request.Help is not null)
             {
                 if (_createHelpWidget == null || (request.Help is not null && _reserveHelpPages == null))
                 {
@@ -382,8 +438,7 @@ internal sealed unsafe class ModalHooks
         catch (Exception ex)
         {
             request.Log.Error("Opening a modal failed.", ex);
-            Unblock(request.Fiber);
-            request.Completion.TrySetException(ex);
+            Fail(request, ex);
         }
     }
 
@@ -549,6 +604,50 @@ internal sealed unsafe class ModalHooks
         return true;
     }
 
+    /// <summary>Checks on the text entry modal. False while the player is not done with it.</summary>
+    private bool UpdateTextInput(OpenTextInput input)
+    {
+        var (request, window, screen) = input;
+        var mustClose = request.Cancellation.IsCancellationRequested || CurrentScreen?.Invoke() != screen;
+        if (!input.IsClosed)
+        {
+            try
+            {
+                if (!window.Update() && !mustClose)
+                {
+                    return false;
+                }
+
+                request.EnteredText = window.Result;
+                window.Close();
+                input.IsClosed = true;
+            }
+            catch (Exception ex)
+            {
+                _openTextInput = null;
+                window.Close();
+                window.RestoreTexts();
+                request.Log.Error("Showing a text entry modal failed.", ex);
+                Fail(request, ex);
+                return true;
+            }
+        }
+
+        // The warning about a text that is too short is an ordinary request to the launcher.
+        var launcher = *(nint*)_launcher;
+        if (!mustClose && launcher != 0 && !IsLauncherIdle(launcher))
+        {
+            return false;
+        }
+
+        _openTextInput = null;
+        window.RestoreTexts();
+        Finish(request, 0);
+        return true;
+    }
+
+    private bool IsLauncherIdle(nint launcher) => ((delegate* unmanaged<nint, byte>)Vt(launcher, VtIsIdle))(launcher) != 0;
+
     /// <summary>A screen that closes deletes the launcher with its open requests, which then never finish.</summary>
     private void CancelLostRequests()
     {
@@ -643,6 +742,13 @@ internal sealed unsafe class ModalHooks
             Unblock(request.Fiber);
             return true;
         }, TimeSpan.Zero, UnblockDelayTicks, CancellationToken.None);
+        Closed?.Invoke();
+    }
+
+    private void Fail(Request request, Exception error)
+    {
+        Unblock(request.Fiber);
+        request.Completion.TrySetException(error);
         Closed?.Invoke();
     }
 

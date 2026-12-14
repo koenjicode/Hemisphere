@@ -127,6 +127,10 @@ public sealed class EndMenuOption
 /// </example>
 public sealed class EndMenu : IReadOnlyList<EndMenuOption>
 {
+    /// <summary>How many options the game's menu can draw properly. When there are more, only the first ones are shown and a
+    /// warning is logged.</summary>
+    public const int MaxOptions = 10;
+
     private readonly List<EndMenuOption> _options = [];
 
     public int Count => _options.Count;

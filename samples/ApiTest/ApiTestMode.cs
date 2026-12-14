@@ -73,15 +73,18 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
                                         EndMenuItem.MainMenu,
                                     ];
                                 }),
-                                new SelectableOption("End menu: 12 options", () =>
+                                new SelectableOption("End menu: too many", () =>
                                 {
                                     match.PostMenu = null;
                                     match.EndMenu.Clear();
-                                    for (var i = 1; i <= 12; i++)
+
+                                    // The last two should not show, and the log should have a warning.
+                                    for (var i = 1; i <= EndMenu.MaxOptions + 2; i++)
                                     {
                                         match.EndMenu.Add(new SelectableOption($"Next stage ({i})", match.End));
                                     }
                                 }),
+                                new SelectableOption("End menu: choose how many", () => ChooseEndMenuSize(match)),
                                 new SelectableOption("Character select", () => { pickAgain = true; match.End(); }),
                                 new SelectableOption("Main menu", match.MainMenu),
                             ];
@@ -108,6 +111,31 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
 
         log.Info($"Mode: the edited end menu is {string.Join(", ", menu)}.");
     }
+
+    // Asks for a number and fills the end menu with that many options. Cancelling leaves the post menu as it was.
+    private Task ChooseEndMenuSize(FinishedMatch match) => modal.ShowTextInput(new TextInputOptions
+    {
+        Title = $"How many options? (1-{EndMenu.MaxOptions})",
+        Text = "5",
+        MaxLength = 2,
+        OnCommitted = text =>
+        {
+            if (!int.TryParse(text, out var count) || count < 1 || count > EndMenu.MaxOptions)
+            {
+                log.Warning($"Mode: '{text}' is not a number from 1 to {EndMenu.MaxOptions}.");
+                return;
+            }
+
+            log.Info($"Mode: the end menu gets {count} options.");
+            match.PostMenu = null;
+            match.EndMenu.Clear();
+            for (var i = 1; i <= count; i++)
+            {
+                match.EndMenu.Add(new SelectableOption($"Next stage ({i})", match.End));
+            }
+        },
+        OnCancelled = () => log.Info("Mode: the text entry was cancelled."),
+    });
 
     private void LogResult(FinishedMatch match) =>
         log.Info($"Mode: match finished. Player won: {match.PlayerWon}, winner index: {match.WinnerIndex?.ToString() ?? "none"}, " +

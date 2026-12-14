@@ -478,13 +478,14 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     private void AddModalTests(IMainMenuTab tab) => MainMenu.AddEntry(tab, new MainMenuEntryOptions
     {
         Label = "Modals",
-        Description = "The game's choice and help modals.",
+        Description = "The game's choice, help and text entry modals.",
         SubEntries =
         [
             new() { Label = "Choice", Description = "Three options, starting on the second.", OnTriggered = Test("Choice modal", TestChoice) },
             new() { Label = "Choice without Cancel", Description = "The cancel button should do nothing.", OnTriggered = Test("Choice without cancel", TestChoiceWithoutCancel) },
             new() { Label = "Custom Help", Description = "A help modal with pages made by this plugin.", OnTriggered = Test("Custom help modal", TestCustomHelp) },
             new() { Label = "Game Help", Description = "One of training mode's own help modals.", OnTriggered = Test("Game help modal", () => Modal.ShowHelp("practice_help_01")) },
+            new() { Label = "Text Entry", Description = "Asks for 3 to 20 characters. Fewer should show a warning and cancel.", OnTriggered = Test("Text entry modal", TestTextInput) },
         ],
     });
 
@@ -509,6 +510,24 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             CanCancel = false,
         });
         Check("Choice modal without cancel returns the option", choice == 0);
+    }
+
+    private async Task TestTextInput()
+    {
+        string? committed = null;
+        var isCancelled = false;
+        var text = await Modal.ShowTextInput(new TextInputOptions
+        {
+            Title = "API Test: enter 3 to 20 characters.",
+            Text = "Starting text",
+            MinLength = 3,
+            MaxLength = 20,
+            OnCommitted = entered => committed = entered,
+            OnCancelled = () => isCancelled = true,
+        });
+        Log.Info($"Text entry modal: {(text is null ? "cancelled" : $"entered '{text}'")}.");
+        Check("Text entry modal runs the handler that fits its result", committed == text && isCancelled == (text is null));
+        Check("Text entry modal keeps to its limits", text is null || text.Length is >= 3 and <= 20);
     }
 
     private Task TestCustomHelp() => Modal.ShowHelp(new HelpModal
