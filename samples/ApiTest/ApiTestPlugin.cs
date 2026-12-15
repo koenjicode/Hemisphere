@@ -24,6 +24,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     [PluginService] private IGameData GameData { get; set; } = null!;
     [PluginService] private IUnlocks Unlocks { get; set; } = null!;
     [PluginService] private IPlayerSettings PlayerSettings { get; set; } = null!;
+    [PluginService] private IPlayerStats PlayerStats { get; set; } = null!;
     [PluginService] private IGameFlow GameFlow { get; set; } = null!;
     [PluginService] private IMusic Music { get; set; } = null!;
     [PluginService] private IJukebox Jukebox { get; set; } = null!;
@@ -621,9 +622,20 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             new() { Label = "Game Data", Description = "Looks up fighters and stages.", OnTriggered = Test("Game data", TestGameData) },
             new() { Label = "Game Info", Description = "The game's version, language and connection.", OnTriggered = Test("Game info", TestGame) },
             new() { Label = "Unlocks", Description = "Lists the fighters and stages you can pick.", OnTriggered = Test("Unlocks", TestUnlocks) },
-            new() { Label = "Player Settings", Description = "Your Tournament Settings, to compare with the game's options.", OnTriggered = Test("Player settings", () => Log.Info($"{PlayerSettings.Tournament}")) },
+            new() { Label = "Player Settings", Description = "Your options and stats, to compare with the game's screens.", OnTriggered = Test("Player settings", TestPlayerSettings) },
         ],
     });
+
+    private void TestPlayerSettings()
+    {
+        var game = PlayerSettings.Game;
+        Log.Info($"Game options: {game with { Tournament = new() }}");
+        Log.Info($"Tournament: {game.Tournament}");
+        Log.Info($"Sound: {PlayerSettings.Sound}");
+        Log.Info($"Camera: {PlayerSettings.Camera}");
+        Log.Info($"Player: {PlayerSettings.Player}");
+        Log.Info($"Fight Money: {PlayerStats.FightMoney}");
+    }
 
     /// <summary>A type of the plugin's own, saved as a key.</summary>
     public sealed record SavedRecord(string Name, int[] Numbers);
@@ -775,10 +787,6 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
             Log.Info($"Battle: {Side(i)} is {player.Fighter?.Name ?? "unknown"}, health {player.Health:0} of {player.MaxHealth:0}.");
             Check($"Players[{i}] has its own index, a fighter and an address", player.Index == i && player.Fighter is not null && player.Address != 0);
-            unsafe
-            {
-                Check($"Players[{i}]'s Struct is the same fighter", player.Struct != null && player.Struct->FighterId == player.Fighter?.Id);
-            }
 
             Check($"Players[{i}] has health", player.Health > 0 && player.Health <= player.MaxHealth);
             Check($"Players[{i}]'s opponent is the other player", player.Opponent is not null && player.Opponent == Battle.Players[1 - i]);

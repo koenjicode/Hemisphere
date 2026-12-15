@@ -217,6 +217,8 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
             ("Hold to pause", new BattleSetup { PauseMenuType = PauseMenuType.Hold }),
             ("No pausing", new BattleSetup { PauseMenuType = PauseMenuType.Disabled }),
             ("No win streak, no skipping", new BattleSetup { HideWinStreak = true, DisableIntroAndOutroSkipping = true }),
+            ("Hide button help and version", new BattleSetup { HideButtonHelp = true, HideVersionInfo = true }),
+            ("Hide battle status", new BattleSetup { HideBattleStatus = true }),
             ("My Tournament Settings", new BattleSetup { TournamentModeEnabled = true }),
         ];
         var answer = await modal.ShowChoice(new ModalChoiceOptions
