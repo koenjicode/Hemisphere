@@ -212,6 +212,7 @@ internal sealed unsafe partial class GameFlowHooks
 
         if (setup.TournamentModeEnabled)
         {
+            // Hide Button Help and Hide Version Info are read from the save by the HUD; see InstallHudParts.
             if (!PlayerSettings.TryReadTournament(out var player))
             {
                 Logger.Warning("The player's Tournament Settings are not available on this game version.");

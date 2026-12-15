@@ -50,6 +50,8 @@ public interface IBattle : IHemisphereService
 
     /// <summary>Raised after each simulated battle frame, when the frame's results can be read.</summary>
     event Action<BattleFrameUpdate>? PostBattleFrame;
+    
+    // TODO: Move these Binds into the BattlePlayer itself so binds can be isolated to the player.
 
     /// <summary>Raised when a fighter starts its intro, with that fighter. Once per fighter and match; not raised when
     /// the game skips the intros, as it does for a rematch.</summary>

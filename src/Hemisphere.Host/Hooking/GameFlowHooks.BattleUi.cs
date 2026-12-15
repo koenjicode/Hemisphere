@@ -34,6 +34,12 @@ namespace Hemisphere.Host.Hooking;
 /// so this does it with an ID of our own. The HUD is created inside one of the game's fibers, where an exception in managed
 /// code can take the whole game down, so the hook only remembers the widget and the next scene update sets the text.
 /// </para>
+/// <para>
+/// HUD parts (<see cref="BattleSetup.HideButtonHelp"/>, <see cref="BattleSetup.HideVersionInfo"/>,
+/// <see cref="BattleSetup.HideBattleStatus"/>): the game decides the first two from the player's save, not from the match, so
+/// the check it asks and the call that shows the version are hooked. They also run in fibers, so they only read the setup.
+/// The battle status display gets its events through an object with an on switch, which the scene update keeps off.
+/// </para>
 /// </summary>
 internal sealed unsafe partial class GameFlowHooks
 {
@@ -62,6 +68,12 @@ internal sealed unsafe partial class GameFlowHooks
 
     [Function(CallingConventions.Microsoft)]
     public delegate byte SetUpArcadeOpponentFn(nint arcade);
+
+    [Function(CallingConventions.Microsoft)]
+    public delegate byte ShouldHideButtonHelpFn();
+
+    [Function(CallingConventions.Microsoft)]
+    public delegate void SetVersionVisibilityFn(nint widget, byte visible);
 
     private sealed record StageText(int Id, string Text);
 
@@ -112,6 +124,12 @@ internal sealed unsafe partial class GameFlowHooks
     private Hook<SetPauseMenuTypeFn>? _pauseMenuTypeHook;
     private Hook<CreateHudFn>? _createHudHook;
     private Hook<SetUpArcadeOpponentFn>? _arcadeOpponentHook;
+    private Hook<ShouldHideButtonHelpFn>? _buttonHelpHook;
+    private Hook<SetVersionVisibilityFn>? _versionHook;
+
+    // The status object that the scene update switched off, and whether it was on.
+    private BattleStatusEvents* _hiddenStatus;
+    private bool _statusWasEnabled;
     private delegate* unmanaged<nint, nint> _weakGet;
 
     // The game's allocator: size, and pointer and size.
@@ -134,6 +152,9 @@ internal sealed unsafe partial class GameFlowHooks
 
     // Weak pointer to the widget of a HUD that was just created and may need a stage text.
     private long _newHudWidget;
+
+    /// <summary>The setup of the running match of a custom mode, or null.</summary>
+    private BattleSetup? CurrentSetup => (_session?.Current as ModeStep.Battle)?.Setup;
 
     /// <summary>The running match of a custom mode asked for Arcade's menus.</summary>
     private bool WantsArcadeMenus => _session?.Current is ModeStep.Battle { Setup.Menus: BattleMenus.Arcade };
@@ -162,6 +183,8 @@ internal sealed unsafe partial class GameFlowHooks
             BuildEndMenu(text, scanner, addresses);
             BuildPauseMenu(text, scanner, addresses);
         }
+
+        InstallHudParts();
 
         var createHud = BattleHud.Addresses.CreateWidget.Value;
         if (createHud == 0 || BattleHudWidget.Addresses.SetStage.Value == 0
@@ -548,6 +571,98 @@ internal sealed unsafe partial class GameFlowHooks
             var value = new FString { Chars = new TArray<char> { Data = data, Num = length, Max = length } };
             widget->SetStage(&value);
         }
+    }
+
+    private void InstallHudParts()
+    {
+        var buttonHelp = BattleUiChecks.Addresses.ShouldHideButtonHelp.Value;
+        if (buttonHelp == 0)
+        {
+            Logger.Warning($"No button help check on this game version: {nameof(BattleSetup.HideButtonHelp)} has no effect.");
+        }
+        else
+        {
+            _buttonHelpHook = new Hook<ShouldHideButtonHelpFn>((nint)buttonHelp, OnShouldHideButtonHelp);
+            _buttonHelpHook.Enable();
+        }
+
+        var version = BattleHudWidget.Addresses.SetVersionVisibility.Value;
+        if (version == 0)
+        {
+            Logger.Warning($"No version text function on this game version: {nameof(BattleSetup.HideVersionInfo)} has no effect.");
+        }
+        else
+        {
+            _versionHook = new Hook<SetVersionVisibilityFn>((nint)version, OnSetVersionVisibility);
+            _versionHook.Enable();
+        }
+
+        if (GameContext.Addresses.GetBattleHub.Value == 0)
+        {
+            Logger.Warning($"No battle event hub on this game version: {nameof(BattleSetup.HideBattleStatus)} has no effect.");
+        }
+    }
+
+    /// <summary>In a custom mode's match the player's "Hide Button Help During Matches" only counts with
+    /// <see cref="BattleSetup.TournamentModeEnabled"/>.</summary>
+    private byte OnShouldHideButtonHelp()
+    {
+        var hide = _buttonHelpHook!.Original();
+        if (CurrentSetup is not { } setup)
+        {
+            return hide;
+        }
+
+        return (byte)(setup.HideButtonHelp || (setup.TournamentModeEnabled && hide != 0) ? 1 : 0);
+    }
+
+    /// <summary>The same for "Hide Version Info In Battle".</summary>
+    private void OnSetVersionVisibility(nint widget, byte visible)
+    {
+        if (CurrentSetup is { } setup)
+        {
+            var hide = setup.HideVersionInfo || (setup.TournamentModeEnabled && visible == 0);
+            visible = (byte)(hide ? 0 : 1);
+        }
+
+        _versionHook!.Original(widget, visible);
+    }
+
+    /// <summary>Each scene update: keeps the in-battle status display from getting events while the match wants it hidden,
+    /// and gives it back its switch afterwards.</summary>
+    private void UpdateBattleStatus(GameSequence* sequence)
+    {
+        if (GameContext.Addresses.GetBattleHub.Value == 0)
+        {
+            return;
+        }
+
+        var context = GameContext.Instance();
+        var hub = context == null ? null : context->GetBattleHub();
+        var status = hub == null ? null : hub->Status;
+        var wanted = sequence->CurrentScene == SceneId.Battle && CurrentSetup is { HideBattleStatus: true };
+        if (_hiddenStatus != null && (!wanted || status != _hiddenStatus))
+        {
+            if (status == _hiddenStatus)
+            {
+                status->IsEnabled = _statusWasEnabled;
+            }
+
+            _hiddenStatus = null;
+        }
+
+        if (!wanted || status == null)
+        {
+            return;
+        }
+
+        if (_hiddenStatus == null)
+        {
+            _hiddenStatus = status;
+            _statusWasEnabled = status->IsEnabled;
+        }
+
+        status->IsEnabled = false;
     }
 
     /// <summary>Arcade's lose menu can change the difficulty before the player continues. The level set for the CPU wins

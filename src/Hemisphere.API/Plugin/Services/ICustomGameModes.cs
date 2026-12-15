@@ -139,12 +139,23 @@ public sealed record BattleSetup
     /// <summary>The player cannot skip the intros and outros.</summary>
     public bool DisableIntroAndOutroSkipping { get; init; }
 
+    /// <summary>Hides the button help of the HUD.</summary>
+    public bool HideButtonHelp { get; init; }
+
+    /// <summary>Hides the game's version text in the corner of the HUD.</summary>
+    public bool HideVersionInfo { get; init; }
+
+    /// <summary>Hides the in-battle status: counter hits, punishments, combos and damage. Character Episodes hides it
+    /// too.</summary>
+    public bool HideBattleStatus { get; init; }
+
     /// <summary>Follow the player's own Tournament Settings. By default they have no effect on the match.</summary>
     /// <remarks>Each option the player turned on replaces what this setup has: <see cref="PauseMenuType"/>,
-    /// <see cref="HideWinStreak"/>, <see cref="DisableIntroAndOutroSkipping"/>, and with "Fixed Rules" also
+    /// <see cref="HideWinStreak"/>, <see cref="DisableIntroAndOutroSkipping"/>, <see cref="HideButtonHelp"/>,
+    /// <see cref="HideVersionInfo"/>, and with "Fixed Rules" also
     /// <see cref="BattleOptions.RoundCount"/>, for 3 rounds of 60 seconds. Options that are off change nothing. The rematch
     /// options only count for the game's own after-battle menu. To read the player's choices, use
-    /// <see cref="IPlayerSettings.Tournament"/>.</remarks>
+    /// <see cref="GameOptionSettings.Tournament"/> of <see cref="IPlayerSettings.Game"/>.</remarks>
     public bool TournamentModeEnabled { get; init; }
 
     /// <summary>Text for the spot where Arcade shows "Stage 1" or "Final Stage"; null shows nothing.</summary>
