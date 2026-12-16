@@ -37,7 +37,7 @@ public abstract class BattlePlayer
     /// <summary>The fighter on the other side, or null when there is none.</summary>
     public abstract BattlePlayer? Opponent { get; }
 
-    /// <summary><see cref="Struct"/> as a plain address. 0 when the battle is over.</summary>
+    /// <summary>Plain address. 0 when the battle is over.</summary>
     public abstract nint Address { get; }
 
     /// <summary>The side and the fighter's name, such as <c>P1 Jin</c>, for logging.</summary>
