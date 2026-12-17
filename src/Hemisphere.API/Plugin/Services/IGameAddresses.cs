@@ -149,4 +149,41 @@ public static class GameAddress
 
     /// <summary><c>void MainMenu_UpdateButtonHelp(controller)</c>: fills the navigation bar for the main menu.</summary>
     public const string MainMenuUpdateButtonHelp = "MainMenu.UpdateButtonHelp";
+
+    /// <summary><c>void OptionsPage_Build(page_impl*)</c>: fills an Options page window and its widget from the page's row in
+    /// the Options table.</summary>
+    public const string OptionsPageBuild = "OptionsPage.Build";
+
+    /// <summary><c>void OptionsPage_Destroy(page*, uint flags)</c>: the page window's scalar deleting destructor.</summary>
+    public const string OptionsPageDestroy = "OptionsPage.Destroy";
+
+    /// <summary><c>void OptionsPage_Select(page*, int index)</c>: moves the cursor of an Options page to a row.</summary>
+    public const string OptionsPageSelect = "OptionsPage.Select";
+
+    /// <summary><c>void OptionsPage_SetInvalid(page*, int index, bool invalid)</c>: greys a row of an Options page out.</summary>
+    public const string OptionsPageSetInvalid = "OptionsPage.SetInvalid";
+
+    /// <summary><c>void UPolarisUMGOptionSettings::AddOptionItem(widget, const FOptionItemDesc&amp;, int valueCount)</c>.</summary>
+    public const string OptionsWidgetAddItem = "OptionsWidget.AddItem";
+
+    /// <summary><c>void UPolarisUMGOptionSettings::SetValue(widget, int index, const FOptionItemDesc&amp;)</c>.</summary>
+    public const string OptionsWidgetSetValue = "OptionsWidget.SetValue";
+
+    /// <summary><c>void UPolarisUMGOptionSettings::Select(widget, int index)</c>.</summary>
+    public const string OptionsWidgetSelect = "OptionsWidget.Select";
+
+    /// <summary><c>void UPolarisUMGOptionSettings::SetInvalidFlag(widget, int index, bool invalid)</c>.</summary>
+    public const string OptionsWidgetSetInvalid = "OptionsWidget.SetInvalid";
+
+    /// <summary>The page's decide handler as the widget calls it: <c>void (closure*, const int* index)</c>.</summary>
+    public const string OptionsPageDecideForward = "OptionsPage.DecideForward";
+
+    /// <summary>The page's cursor handler as the widget calls it: <c>void (closure*, const int* index)</c>.</summary>
+    public const string OptionsPageSelectForward = "OptionsPage.SelectForward";
+
+    /// <summary>The page's value change check as the widget calls it: <c>bool (closure*, const int* index, const int* step)</c>.</summary>
+    public const string OptionsPageAllowForward = "OptionsPage.AllowForward";
+
+    /// <summary>The pointer variable of the description bar at the bottom of the Options pages.</summary>
+    public const string OptionsDescriptionBar = "Options.DescriptionBar";
 }

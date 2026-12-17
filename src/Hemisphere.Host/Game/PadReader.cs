@@ -75,21 +75,27 @@ internal sealed unsafe class PadReader
         }
     }
 
-    private void Read()
+    /// <summary>The menu pad as the game has it right now, also in the middle of a tick (where <see cref="Current"/> is still the
+    /// value from the start of the tick). Game thread.</summary>
+    public PadInput ReadNow()
     {
-        var pads = *(nint*)_padManager;
+        var pads = _padManager == 0 ? 0 : *(nint*)_padManager;
         if (pads == 0)
         {
-            Current = default;
-            return;
+            return default;
         }
 
         var slot = pads + MenuSlot * SlotSize;
         var held = *(uint*)(slot + HeldOffset);
-        var input = new PadInput(
+        return new PadInput(
             (PadButtons)held,
             (PadButtons)DropOpposites(held, *(uint*)(slot + PressedOffset)),
             (PadButtons)DropOpposites(held, *(uint*)(slot + RepeatOffset)));
+    }
+
+    private void Read()
+    {
+        var input = ReadNow();
         Current = input;
         if (input.Pressed == 0)
         {

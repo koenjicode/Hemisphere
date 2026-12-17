@@ -210,6 +210,68 @@ internal sealed class GameAddresses : IGameAddresses
         new(GameAddress.MainMenuUpdateButtonHelp,
             "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 56 41 57 48 8B EC 48 83 EC 70 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 F8 48 8B D9",
             static (_, match) => match),
+
+        // Options menu (OptionsMenuHooks). Addresses are from the 3.03 build, checked against the build with PE timestamp
+        // 1794591136.
+        // OptionsPage_Build at +5F06280: clears the page window's row list, looks the page up in table 0x42 and adds every row.
+        new(GameAddress.OptionsPageBuild,
+            "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57 48 8D AC 24 00 FD FF FF",
+            static (_, match) => match),
+
+        // OptionsPage scalar deleting destructor at +5EFFEF0 (vtable +0x00).
+        new(GameAddress.OptionsPageDestroy,
+            "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8D 05 ?? ?? ?? ?? 8B FA 48 89 01 48 8B F1 48 81 C1 B8 01 00 00",
+            static (_, match) => match),
+
+        // OptionsPage_Select at +5F13250 (vtable +0x58): widget Select, description, button help.
+        new(GameAddress.OptionsPageSelect,
+            "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 99 B8 01 00 00 8B FA",
+            static (_, match) => match),
+
+        // OptionsPage_SetInvalid at +5F141B0 (vtable +0xD8).
+        new(GameAddress.OptionsPageSetInvalid,
+            "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 99 B8 01 00 00 41 0F B6 F8",
+            static (_, match) => match),
+
+        // UPolarisUMGOptionSettings::AddOptionItem at +2C985A0 (ProcessEvent caller).
+        new(GameAddress.OptionsWidgetAddItem,
+            "4C 8B DC 49 89 5B 08 49 89 73 10 57 48 83 EC 60 41 8B F8",
+            static (_, match) => match),
+
+        // UPolarisUMGOptionSettings::SetValue at +2C9A210.
+        new(GameAddress.OptionsWidgetSetValue,
+            "4C 8B DC 49 89 5B 08 57 48 83 EC 60 49 8B D8",
+            static (_, match) => match),
+
+        // UPolarisUMGOptionSettings::Select at +2C993E0, through its call in OptionsPage_Select (+0x33).
+        new(GameAddress.OptionsWidgetSelect,
+            "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 99 B8 01 00 00 8B FA",
+            static (s, match) => s.ResolveRelative(match + 0x33, 1, 5)),
+
+        // UPolarisUMGOptionSettings::SetInvalidFlag at +2C99B60, through its call in OptionsPage_SetInvalid (+0x3B).
+        new(GameAddress.OptionsWidgetSetInvalid,
+            "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 99 B8 01 00 00 41 0F B6 F8",
+            static (s, match) => s.ResolveRelative(match + 0x3B, 1, 5)),
+
+        // The widget's decide callback forwarding to the page's std::function at +0x50 (+5F02F00).
+        new(GameAddress.OptionsPageDecideForward,
+            "48 83 EC 28 48 8B 01 48 8B 08 48 8B 49 50 48 85 C9 74 11 8B 02",
+            static (_, match) => match),
+
+        // The same for the cursor (select) callback, std::function at +0x90 (+5F032B0).
+        new(GameAddress.OptionsPageSelectForward,
+            "48 83 EC 28 48 8B 01 48 8B 08 48 8B 89 90 00 00 00 48 85 C9",
+            static (_, match) => match),
+
+        // The same for the value change check, std::function at +0xD0 (+5F03200).
+        new(GameAddress.OptionsPageAllowForward,
+            "48 83 EC 28 48 8B 01 48 8B 08 48 8B 89 D0 00 00 00 48 85 C9",
+            static (_, match) => match),
+
+        // g_optionsDescriptionBar at +9BE1BF8, through `mov rcx, [bar]` in OptionsPage_UpdateDescription (+5F193E0).
+        new(GameAddress.OptionsDescriptionBar,
+            "48 89 5C 24 08 57 48 83 EC 20 48 8B 19 48 8B F9 FF 93 90 00 00 00 8B D0 48 8B CF FF 93 A0 00 00 00 48 85 C0 74 29",
+            static (s, match) => s.ResolveRelative(match + 0x26, 3, 7)),
     ];
 
     private readonly Dictionary<string, nint> _resolved = new(StringComparer.Ordinal);

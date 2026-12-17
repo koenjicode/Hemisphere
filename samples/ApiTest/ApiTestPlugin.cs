@@ -33,6 +33,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     [PluginService] private IWidgets Widgets { get; set; } = null!;
     [PluginService] private IBattle Battle { get; set; } = null!;
     [PluginService] private ICustomGameModes CustomGameModes { get; set; } = null!;
+    [PluginService] private IOptionsMenu OptionsMenu { get; set; } = null!;
 
     private ApiTestMode? _mode;
     private IMainMenuTab? _tab;
@@ -70,6 +71,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Music.OnSongStarted += LogSong;
 
         _mode = new ApiTestMode(GameData, Unlocks, Modal, Log);
+
+        AddOptionsTests();
 
         _tab = MainMenu.AddTab("API Test");
         AddMenuTests(_tab);
@@ -879,6 +882,75 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     });
 
     /// <summary>A menu handler that runs a test on the game thread and logs its start, its end and any error.</summary>
+    /// <summary>Rows on the game's Options pages: one of each kind on Game Option Settings (before Restore Default Settings), a
+    /// gauge before Hide Other Player Names on Screen Settings, and Notification Settings hidden. Values are kept with keys.</summary>
+    private void AddOptionsTests()
+    {
+        var game = OptionsMenu.Page(OptionPageKey.GameOptions);
+        game.Add(new OptionSelectionOptions
+        {
+            Text = "API Test selection",
+            Description = "A plugin row with a value picked with left and right.",
+            Values = ["Off", "Simple", "Full"],
+            Value = Plugin.GetKey("options-selection", 0),
+            DefaultValue = 0,
+            OnChanged = value =>
+            {
+                Plugin.SetKey("options-selection", value);
+                Log.Info($"Options: selection changed to {value}.");
+            },
+        });
+        game.Add(new OptionGaugeOptions
+        {
+            Text = "API Test gauge",
+            Description = "A plugin row with pips, 0 to 10.",
+            Steps = 11,
+            Value = Plugin.GetKey("options-gauge", 5),
+            DefaultValue = 5,
+            OnChanged = value =>
+            {
+                Plugin.SetKey("options-gauge", value);
+                Log.Info($"Options: gauge changed to {value}.");
+            },
+        });
+        game.Add(new OptionButtonOptions
+        {
+            Text = "API Test button",
+            Description = "A plugin row that opens a modal.",
+            OnPressed = async () =>
+            {
+                Log.Info("Options: button pressed.");
+                var answer = await Modal.ShowChoice(new ModalChoiceOptions
+                {
+                    Text = "Plugin button pressed. The page slides out behind this modal.",
+                    Options = ["OK", "Dim instead"],
+                    Backdrop = ModalBackdrop.HideMenu,
+                });
+                Log.Info($"Options: modal closed with {answer}.");
+                if (answer == 1)
+                {
+                    await Modal.ShowChoice(new ModalChoiceOptions { Text = "The page stays behind this one, dimmed.", Options = ["OK"], Backdrop = ModalBackdrop.Dim });
+                }
+            },
+        });
+        game.Hide(OptionRowKey.NotificationSettings);
+
+        OptionsMenu.Page(OptionPageKey.ScreenSettings).Add(new OptionGaugeOptions
+        {
+            Text = "API Test gauge (1 to 10)",
+            Description = "A plugin row with ten pips, placed before Hide Other Player Names.",
+            Steps = 10,
+            Value = Plugin.GetKey("options-gauge10", 4),
+            DefaultValue = 4,
+            InsertBefore = OptionRowKey.HideOtherPlayerNames,
+            OnChanged = value =>
+            {
+                Plugin.SetKey("options-gauge10", value);
+                Log.Info($"Options: ten step gauge changed to {value}.");
+            },
+        });
+    }
+
     private Action Test(string name, Func<Task> test) => () => _ = Run(name, test);
 
     private Task Run(string name, Func<Task> test) => Framework.Run(async () =>
