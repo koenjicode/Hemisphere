@@ -83,7 +83,24 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             Description = "Moves this menu, then one part of it, hides the part, and puts all back. The menu's parts are logged.",
             OnTriggered = Test("Widgets", () => TestWidgets("WBP_UI_MainMenu")),
         });
+        MainMenu.AddEntry(_tab, new MainMenuEntryOptions
+        {
+            Label = ApiTestText.Localisation,
+            Description = "Shows a modal in the game's language. The entries are in ApiTestText.cs.",
+            OnTriggered = Test("Localisation", TestLocalisation),
+        });
         AddPracticeMenuTests();
+    }
+
+    /// <summary>Check by eye: the modal names the game's language, in that language.</summary>
+    private async Task TestLocalisation()
+    {
+        Log.Info($"Localisation: the game's language is {Game.Language} ({Game.LanguageCode}).");
+        // The game's own "OK" (TEXT_000_UI_COMMON_008), in its current language.
+        await Modal.ShowChoice(new ModalChoiceOptions
+        {
+            Text = ApiTestText.ModalLanguage, Options = [HemisphereText.Game("TEXT_000_UI_COMMON_008", "OK")],
+        });
     }
 
     // ---- Menu entries ------------------------------------------------------------------------------------------
