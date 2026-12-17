@@ -159,4 +159,25 @@ public sealed class ModalChoiceOptions
 
     /// <summary>Whether the cancel button closes the modal (the result is then <c>-1</c>). True by default.</summary>
     public bool CanCancel { get; init; } = true;
+
+    /// <summary>What happens to the screen behind the modal. Where the game shows the modal with its own dialog launcher (the main
+    /// menu), the launcher's look is kept and this has no effect.</summary>
+    public ModalBackdrop Backdrop { get; init; } = ModalBackdrop.Default;
+}
+
+/// <summary>What happens to the screen behind a choice modal.</summary>
+public enum ModalBackdrop
+{
+    /// <summary><see cref="Dim"/>, except in battle, where it is <see cref="None"/>.</summary>
+    Default,
+
+    /// <summary>The screen stays as it is.</summary>
+    None,
+
+    /// <summary>The game's dark backdrop goes behind the modal.</summary>
+    Dim,
+
+    /// <summary>The menu behind the modal slides out while it is open and back in after, as an Options page does when it opens
+    /// another page. For now only on Options pages; elsewhere this is <see cref="Dim"/>.</summary>
+    HideMenu,
 }

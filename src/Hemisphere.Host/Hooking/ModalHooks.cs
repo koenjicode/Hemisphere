@@ -92,6 +92,9 @@ internal sealed unsafe class ModalHooks
 
         /// <summary>The text of a text entry that was confirmed.</summary>
         public string? EnteredText { get; set; }
+
+        /// <summary>Brings back the menu that <see cref="ModalBackdrop.HideMenu"/> hid; run once the modal closes.</summary>
+        public Action? Restore { get; set; }
     }
 
     /// <summary>The text entry on screen. After it, <see cref="IsClosed"/>, the game may still show its warning that the text is
@@ -115,6 +118,7 @@ internal sealed unsafe class ModalHooks
     private Request? _openHelp;
     private (Request Request, int[] TextIds)? _openDialog;
     private ListDialog* _dialog;
+    private GameScreen _dialogScreen;
     private OpenTextInput? _openTextInput;
     private MainMenuHooks? _text;
     private nint _helpWidget;
@@ -133,6 +137,10 @@ internal sealed unsafe class ModalHooks
 
     /// <summary>Tells which screen the game is on. Asked on the game thread.</summary>
     public Func<GameScreen>? CurrentScreen { get; set; }
+
+    /// <summary>Hides the menu on screen for <see cref="ModalBackdrop.HideMenu"/> and returns what brings it back, or null when
+    /// there is no menu it knows how to hide. Game thread.</summary>
+    public Func<Action?>? HideMenu { get; set; }
 
     /// <summary>Raised on the game thread after a modal opened.</summary>
     public event Action? Opened;
@@ -227,31 +235,53 @@ internal sealed unsafe class ModalHooks
         foreach (var slot in PadSlotReaders)
         {
             var index = _padSlotHooks.Count;
+            var reader = slot;
             _padSlotHooks.Add(new Hook<PadSlotReadFn>(((nint*)vtable)[slot / 8],
-                (pad, output, padSlot) => Blank(_padSlotHooks[index].Original(pad, output, padSlot))));
+                (pad, output, padSlot) => Blank(_padSlotHooks[index].Original(pad, output, padSlot), reader)));
             _padSlotHooks[index].Enable();
         }
 
         foreach (var slot in PadReaders)
         {
             var index = _padHooks.Count;
+            var reader = slot;
             _padHooks.Add(new Hook<PadReadFn>(((nint*)vtable)[slot / 8],
-                (pad, output) => Blank(_padHooks[index].Original(pad, output))));
+                (pad, output) => Blank(_padHooks[index].Original(pad, output), reader)));
             _padHooks[index].Enable();
         }
+
+        IsMenuPadHooked = true;
     }
 
     [DllImport("kernel32.dll")]
     private static extern nint VirtualAlloc(nint address, nuint size, uint type, uint protect);
 
-    private nint CurrentFiber => _currentFiber == null ? 0 : _currentFiber();
+    /// <summary>The fiber the game thread is running now (0 when unknown).</summary>
+    public nint CurrentFiber => _currentFiber == null ? 0 : _currentFiber();
 
-    /// <summary>Blanks a menu pad read made from a blocked fiber.</summary>
-    private nint Blank(nint output)
+    /// <summary>Whether menu pad reads go through <see cref="MenuPadFilter"/>.</summary>
+    public bool IsMenuPadHooked { get; private set; }
+
+    /// <summary>Changes the button bits of every menu pad read that is not blanked: gets the bits and the vtable offset of the
+    /// reader (0x20 pressed, 0x28 repeated, 0x30 held, 0x40 and 0x48 without a pad slot), returns the bits to hand out. Game
+    /// thread; must not throw.</summary>
+    public Func<uint, int, uint>? MenuPadFilter { get; set; }
+
+    /// <summary>Blanks a menu pad read made from a blocked fiber, and passes the others through <see cref="MenuPadFilter"/>.</summary>
+    private nint Blank(nint output, int reader)
     {
-        if (_blocked.Count != 0 && output != 0 && _blocked.ContainsKey(CurrentFiber))
+        if (output == 0)
+        {
+            return output;
+        }
+
+        if (_blocked.Count != 0 && _blocked.ContainsKey(CurrentFiber))
         {
             *(uint*)output = 0;
+        }
+        else if (MenuPadFilter is { } filter)
+        {
+            *(uint*)output = filter(*(uint*)output, reader);
         }
 
         return output;
@@ -366,8 +396,9 @@ internal sealed unsafe class ModalHooks
             Finish(openHelp, 0);
         }
 
-        var isInBattle = CurrentScreen?.Invoke() == GameScreen.Battle;
-        if (_openDialog is not null && !UpdateDialog(isInBattle))
+        var screen = CurrentScreen?.Invoke() ?? default;
+        var isInBattle = screen == GameScreen.Battle;
+        if (_openDialog is not null && !UpdateDialog(screen))
         {
             return; // still open
         }
@@ -390,7 +421,9 @@ internal sealed unsafe class ModalHooks
         }
 
         // One modal at a time across both launchers.
-        var useDialog = isInBattle && ListDialog.Addresses.Create.Value != 0;
+        // Battles have no launcher, and neither has the Options menu: there a choice uses the game's list dialog directly.
+        var useDialog = (isInBattle || launcher == 0) && ListDialog.Addresses.Create.Value != 0
+            && _queue.TryPeek(out var first) && first.Options is not null;
         var needsLauncher = !useDialog && !(_queue.TryPeek(out var next) && next.Input is not null);
         if ((launcher == 0 ? needsLauncher : !useDialog && !IsLauncherIdle(launcher))
             || (help != 0 && ((delegate* unmanaged<nint, byte>)Vt(help, HelpLauncherVtIsClosed))(help) == 0))
@@ -427,7 +460,12 @@ internal sealed unsafe class ModalHooks
             }
             else if (useDialog)
             {
-                OpenDialog(request);
+                if (request.Options!.Backdrop == ModalBackdrop.HideMenu)
+                {
+                    request.Restore = HideMenu?.Invoke();
+                }
+
+                OpenDialog(request, isInBattle);
             }
             else
             {
@@ -551,9 +589,10 @@ internal sealed unsafe class ModalHooks
     }
 
     /// <summary>Shows a choice modal without the launcher.</summary>
-    private void OpenDialog(Request request)
+    private void OpenDialog(Request request, bool isInBattle)
     {
         var options = request.Options!;
+        _dialogScreen = CurrentScreen?.Invoke() ?? default;
         var dialog = ListDialog.Create(0);
         if (dialog == null)
         {
@@ -578,19 +617,30 @@ internal sealed unsafe class ModalHooks
             }
         }
 
-        dialog->HideBackground();
+        var dim = options.Backdrop switch
+        {
+            ModalBackdrop.None => false,
+            ModalBackdrop.Dim => true,
+            ModalBackdrop.HideMenu => request.Restore is null, // nothing hidden: dim instead
+            _ => !isInBattle,
+        };
+        if (!dim)
+        {
+            dialog->HideBackground();
+        }
+
         dialog->SetCancelEnabled(options.CanCancel);
         dialog->SetCursor(options.DefaultOption);
         dialog->Open(false, 3, true);
-        Logger.Info($"Modal opened in battle (dialog launcher: {(*(nint*)_launcher == 0 ? "none" : "present")}).");
+        Logger.Info($"Modal opened as a list dialog on {_dialogScreen} (dialog launcher: {(*(nint*)_launcher == 0 ? "none" : "present")}).");
     }
 
-    /// <summary>Checks whether the dialog of <see cref="OpenDialog"/> has closed. It goes away with the battle.</summary>
-    private bool UpdateDialog(bool isInBattle)
+    /// <summary>Checks whether the dialog of <see cref="OpenDialog"/> has closed. It goes away with the screen it opened on.</summary>
+    private bool UpdateDialog(GameScreen screen)
     {
         var dialog = _dialog;
         var isDecided = dialog->IsDecided();
-        if (!isDecided && isInBattle)
+        if (!isDecided && screen == _dialogScreen)
         {
             return false;
         }
@@ -735,8 +785,23 @@ internal sealed unsafe class ModalHooks
 
     /// <summary>Completes a request on the game thread, so awaiting plugins continue there. The screen stays blocked
     /// a little longer so the press that closed the modal doesn't reach it.</summary>
+    private static void RestoreMenu(Request request)
+    {
+        var restore = request.Restore;
+        request.Restore = null;
+        try
+        {
+            restore?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Bringing back the menu behind a modal failed.", ex);
+        }
+    }
+
     private void Finish(Request request, int value)
     {
+        RestoreMenu(request);
         _ = _framework!.RunOnGameThread(() => request.Completion.TrySetResult(value));
         _ = _framework.RunOnTick(() =>
         {
@@ -748,6 +813,7 @@ internal sealed unsafe class ModalHooks
 
     private void Fail(Request request, Exception error)
     {
+        RestoreMenu(request);
         Unblock(request.Fiber);
         request.Completion.TrySetException(error);
         Closed?.Invoke();
