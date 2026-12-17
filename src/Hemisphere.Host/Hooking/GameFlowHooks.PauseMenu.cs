@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using Hemisphere.Helper;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
@@ -264,7 +265,7 @@ internal sealed unsafe partial class GameFlowHooks
         // New IDs each time, so that nothing keeps showing an earlier text.
         var firstTextId = _nextPauseTextId;
         _nextPauseTextId += options.Length;
-        _pauseTexts = new OptionTexts(firstTextId, [.. options.Select(static o => o.Text ?? "")]);
+        _pauseTexts = new OptionTexts(firstTextId, [.. options.Select(static o => o.Text)]);
 
         var ids = new int[options.Length];
         for (var i = 0; i < options.Length; i++)
@@ -626,7 +627,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         text.AddTextSource(PauseTextIdPrefix, id => _pauseTexts is { } current && id >= current.FirstId
-            && id - current.FirstId < current.Texts.Length ? current.Texts[id - current.FirstId] : null);
+            && id - current.FirstId < current.Texts.Length ? current.Texts[id - current.FirstId].Resolve() : null);
         _gameAlloc = (delegate* unmanaged<nuint, nint>)alloc;
         _pauseItems = (PauseMenuItemNode**)scanner.ResolveRelative(items, 3, 7);
         _pauseRowCount = rowLoop + PauseRowCountOffset;

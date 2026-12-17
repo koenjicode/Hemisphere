@@ -289,7 +289,7 @@ internal sealed unsafe class NavBarHooks
     {
         lock (_gate)
         {
-            return _entries.GetValueOrDefault(id)?.Text;
+            return _entries.GetValueOrDefault(id)?.Text.Resolve();
         }
     }
 

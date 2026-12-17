@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text;
+using Hemisphere.Helper;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
@@ -102,7 +103,7 @@ internal sealed unsafe class ModalHooks
 
     private readonly ConcurrentQueue<Request> _queue = new();
     private readonly Lock _gate = new();
-    private readonly Dictionary<int, string> _texts = [];
+    private readonly Dictionary<int, HemisphereText> _texts = [];
     private readonly Dictionary<uint, (Request Request, int[] TextIds)> _open = [];
     private int _nextTextId = 1;
 
@@ -335,7 +336,7 @@ internal sealed unsafe class ModalHooks
     {
         lock (_gate)
         {
-            return _texts.GetValueOrDefault(id);
+            return _texts.GetValueOrDefault(id).Resolve();
         }
     }
 
@@ -695,7 +696,7 @@ internal sealed unsafe class ModalHooks
         }
     }
 
-    private int AddText(string text)
+    private int AddText(HemisphereText text)
     {
         var id = _nextTextId++;
         _texts[id] = text;

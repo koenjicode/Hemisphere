@@ -1,6 +1,7 @@
 using System.Numerics;
 using Hemisphere;
 using Hemisphere.Data;
+using Hemisphere.Helper;
 using Hemisphere.IoC;
 using Hemisphere.Plugin;
 using Hemisphere.Plugin.Services;
@@ -554,7 +555,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
     private async Task TestChoice()
     {
-        string[] options = ["First", "Second", "Third"];
+        HemisphereText[] options = ["First", "Second", "Third"];
         var choice = await Modal.ShowChoice(new ModalChoiceOptions
         {
             Text = "Pick an option, or cancel.\nThe cursor should start on Second.",
@@ -699,9 +700,9 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     private void TestGame()
     {
         // Check by eye: the version, the Steam language of the game, and the connection.
-        Log.Info($"Version {Game.Version}, texts in {Game.TextLanguage} ({Game.LanguageCode}), {(Game.IsOnline ? "online" : "offline")}.");
+        Log.Info($"Version {Game.Version}, texts in {Game.Language} ({Game.LanguageCode}), {(Game.IsOnline ? "online" : "offline")}.");
         Check("The version is known", Game.Version.Length > 0);
-        Check("The language is known", Game.TextLanguage != GameLanguage.Unknown && Game.LanguageCode.Length > 0);
+        Check("The language is known", Game.Language != GameLanguage.Unknown && Game.LanguageCode.Length > 0);
     }
 
     private void TestUnlocks()

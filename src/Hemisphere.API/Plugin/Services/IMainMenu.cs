@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Hemisphere.Helper;
 
 namespace Hemisphere.Plugin.Services;
 
@@ -19,7 +20,7 @@ public interface IMainMenu : IHemisphereService
     /// <param name="options">Label and initial state of the entry.</param>
     IMainMenuEntry AddEntry(int menuId, MainMenuEntryOptions options);
 
-    /// <summary>Adds an entry to a tab this or another plugin created with <see cref="AddTab(string)"/>.</summary>
+    /// <summary>Adds an entry to a tab this or another plugin created with <see cref="AddTab(HemisphereText)"/>.</summary>
     IMainMenuEntry AddEntry(IMainMenuTab tab, MainMenuEntryOptions options);
 
     /// <summary>Adds a tab of the plugin's own after the game's tabs.</summary>
@@ -27,9 +28,9 @@ public interface IMainMenu : IHemisphereService
     /// because the game expects every tab to have items. Dispose the tab to remove it; it is also removed when the
     /// plugin unloads.</remarks>
     /// <param name="title">Text shown on the tab.</param>
-    IMainMenuTab AddTab(string title);
+    IMainMenuTab AddTab(HemisphereText title);
 
-    /// <summary>Adds a tab like <see cref="AddTab(string)"/>, with its other settings.</summary>
+    /// <summary>Adds a tab like <see cref="AddTab(HemisphereText)"/>, with its other settings.</summary>
     /// <param name="options">Title and initial state of the tab.</param>
     [OverloadResolutionPriority(1)] // so that AddTab(new() { ... }) compiles
     IMainMenuTab AddTab(MainMenuTabOptions options);
@@ -48,7 +49,7 @@ public interface IMainMenu : IHemisphereService
 public sealed class MainMenuTabOptions
 {
     /// <summary>Text shown on the tab.</summary>
-    public required string Title { get; init; }
+    public required HemisphereText Title { get; init; }
 
     /// <summary>When true, every entry in the tab acts as if it had
     /// <see cref="MainMenuItemOptions.RequiresInternetAccess"/>.</summary>
@@ -62,7 +63,7 @@ public interface IMainMenuTab : IDisposable
     int MenuId { get; }
 
     /// <summary>Text shown on the tab. Takes effect the next time the game draws it.</summary>
-    string Title { get; set; }
+    HemisphereText Title { get; set; }
 
     /// <summary>See <see cref="MainMenuTabOptions.RequiresInternetAccess"/>. Takes effect the next time the main menu opens.</summary>
     bool RequiresInternetAccess { get; set; }
@@ -107,10 +108,10 @@ public abstract class MainMenuItemOptions
     }
 
     /// <summary>Text shown on the entry.</summary>
-    public required string Label { get; init; }
+    public required HemisphereText Label { get; init; }
 
     /// <summary>Text shown while the entry is selected, if the menu shows one. Empty when not set.</summary>
-    public string? Description { get; init; }
+    public HemisphereText? Description { get; init; }
 
     /// <summary>When false, the entry is greyed out, and choosing it shows the game's "not available" message instead of
     /// raising <see cref="IMainMenuItem.OnTriggered"/> or opening its sub menu.</summary>
@@ -166,11 +167,13 @@ public interface IMainMenuItem : IDisposable
     /// <summary>The menu the entry is in.</summary>
     int MenuId { get; }
 
-    /// <summary>Text shown on the entry. Takes effect the next time the game draws it.</summary>
-    string Label { get; set; }
+    /// <summary>Text shown on the entry, in the game's language when the game draws it. Takes effect the next time the
+    /// game draws it.</summary>
+    HemisphereText Label { get; set; }
 
-    /// <summary>Text shown while the entry is selected. Takes effect the next time the game draws it.</summary>
-    string? Description { get; set; }
+    /// <summary>Text shown while the entry is selected, in the game's language when the game draws it. Takes effect the
+    /// next time the game draws it.</summary>
+    HemisphereText? Description { get; set; }
 
     /// <summary>See <see cref="MainMenuItemOptions.Enabled"/>. Takes effect the next time the main menu opens.</summary>
     bool Enabled { get; set; }

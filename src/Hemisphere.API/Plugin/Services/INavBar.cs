@@ -1,3 +1,5 @@
+using Hemisphere.Helper;
+
 namespace Hemisphere.Plugin.Services;
 
 /// <summary>Adds button prompts to the navigation bar along the bottom of the screen (the game's "button help").</summary>
@@ -24,7 +26,7 @@ public sealed class NavBarEntryOptions
     public required NavBarIcon Icon { get; init; }
 
     /// <summary>Text shown next to the icon.</summary>
-    public required string Text { get; init; }
+    public required HemisphereText Text { get; init; }
 
     /// <summary>Called on the game thread each time the game redraws the bar; the entry shows only when it returns
     /// true. When null the entry shows on every screen that has the bar.</summary>
@@ -39,7 +41,7 @@ public interface INavBarEntry : IDisposable
     NavBarIcon Icon { get; set; }
 
     /// <summary>See <see cref="NavBarEntryOptions.Text"/>.</summary>
-    string Text { get; set; }
+    HemisphereText Text { get; set; }
 
     /// <summary>See <see cref="NavBarEntryOptions.ShowWhen"/>.</summary>
     Func<NavBarContext, bool>? ShowWhen { get; set; }

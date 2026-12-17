@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Hemisphere.Helper;
 
 namespace Hemisphere.Plugin.Services;
 
@@ -55,7 +56,7 @@ public sealed class TextInputOptions
     private readonly Action<string>? _onCommitted;
 
     /// <summary>The text above the box. The game adds a line of its own below it that says to use the keyboard.</summary>
-    public required string Title { get; init; }
+    public required HemisphereText Title { get; init; }
 
     /// <summary>What the box starts with. Empty by default.</summary>
     public string Text { get; init; } = "";
@@ -97,7 +98,7 @@ public sealed class HelpModal
 {
     /// <summary>The modal's name, shown as the header of every page that has no <see cref="HelpModalPage.Header"/> of
     /// its own.</summary>
-    public required string Header
+    public required HemisphereText Header
     {
         get;
         init => field = value ?? throw new ArgumentNullException(nameof(value));
@@ -129,10 +130,10 @@ public sealed class HelpModal
 public sealed class HelpModalPage
 {
     /// <summary>A header for this page instead of the modal's <see cref="HelpModal.Header"/>.</summary>
-    public string? Header { get; init; }
+    public HemisphereText? Header { get; init; }
 
     /// <summary>The page's text.</summary>
-    public required string Description
+    public required HemisphereText Description
     {
         get;
         init => field = value ?? throw new ArgumentNullException(nameof(value));
@@ -148,10 +149,10 @@ public sealed class HelpModalPage
 public sealed class ModalChoiceOptions
 {
     /// <summary>The message. The box grows to fit it.</summary>
-    public required string Text { get; init; }
+    public required HemisphereText Text { get; init; }
 
     /// <summary>The options, left to right; at least one. The box grows to fit them.</summary>
-    public required IReadOnlyList<string> Options { get; init; }
+    public required IReadOnlyList<HemisphereText> Options { get; init; }
 
     /// <summary>The option the cursor starts on. 0 by default.</summary>
     public int DefaultOption { get; init; }

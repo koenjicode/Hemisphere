@@ -1,4 +1,5 @@
 ﻿using System.Runtime.InteropServices;
+using Hemisphere.Data;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
@@ -19,7 +20,7 @@ namespace Hemisphere.Host.Hooking;
 /// online items instead, which shows the "Online Mode" message and offers to log in.</item>
 /// <item>After every cursor move the game updates the description line. That call tells which item the cursor is on;
 /// when it arrives on one of Hemisphere's, the next engine tick raises <see cref="IMainMenuItem.OnHovered"/>.</item>
-/// <item>Plugin tabs (<see cref="IMainMenu.AddTab(string)"/>) are added the same way, as a menu node plus their id at the
+/// <item>Plugin tabs (<see cref="IMainMenu.AddTab(Hemisphere.Helper.HemisphereText)"/>) are added the same way, as a menu node plus their id at the
 /// end of the controller's tab list, in creation order and only while an entry is in them: the game expects every
 /// tab to have items.</item>
 /// <item>Bottom bar buttons (<see cref="IMainMenu.AddShortcut"/>, the game's "shortcuts") are items too: their id goes
@@ -753,12 +754,12 @@ internal sealed unsafe class MainMenuHooks
                     tab = _tabs.GetValueOrDefault(tabId);
                 }
 
-                value = tab?.Title ?? "";
+                value = tab?.Title.Resolve() ?? "";
             }
             else
             {
                 var entry = Find(itemId);
-                value = entry is null ? "" : isDescription ? entry.Description ?? "" : entry.Label;
+                value = entry is null ? "" : isDescription ? entry.Description.Resolve() ?? "" : entry.Label.Resolve();
             }
 
             SetText(text, value);

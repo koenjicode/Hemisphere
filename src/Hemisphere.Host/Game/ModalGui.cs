@@ -70,7 +70,7 @@ internal sealed class ModalGui : IModalGui, IDisposable
     public async Task<string?> ShowTextInput(TextInputOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentException.ThrowIfNullOrEmpty(options.Title, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.Title, nameof(options));
         ArgumentNullException.ThrowIfNull(options.Text, nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MinLength, 1, nameof(options.MinLength));
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxLength, options.MinLength, nameof(options.MaxLength));

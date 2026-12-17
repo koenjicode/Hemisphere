@@ -1,3 +1,5 @@
+using Hemisphere.Helper;
+
 namespace Hemisphere.Plugin.Services;
 
 /// <summary>Adds entries to the menu of Practice mode, just before its last entry, Return to Main Menu.</summary>
@@ -22,10 +24,10 @@ public interface IPracticeMenu : IHemisphereService
 public sealed class PracticeMenuEntryOptions
 {
     /// <summary>Text shown on the entry.</summary>
-    public required string Label { get; init; }
+    public required HemisphereText Label { get; init; }
 
     /// <summary>Text shown while the cursor is on the entry. Empty when not set.</summary>
-    public string? Description { get; init; }
+    public HemisphereText? Description { get; init; }
 
     /// <summary>When false, the entry is greyed out and the cursor skips it.</summary>
     public bool Enabled { get; init; } = true;
@@ -52,10 +54,10 @@ public abstract class PracticeMenuSubEntryOptions
     }
 
     /// <summary>Text shown on the sub entry.</summary>
-    public required string Label { get; init; }
+    public required HemisphereText Label { get; init; }
 
     /// <summary>Text shown while the cursor is on the sub entry. Empty when not set.</summary>
-    public string? Description { get; init; }
+    public HemisphereText? Description { get; init; }
 
     /// <summary>When false, the sub entry is greyed out and the cursor skips it.</summary>
     public bool Enabled { get; init; } = true;
@@ -94,7 +96,7 @@ public sealed class PracticeMenuActionOptions : PracticeMenuSubEntryOptions
 /// <summary>What a new option of a selection looks like.</summary>
 /// <param name="Label">Text shown on the option, and on the sub entry while the option is selected.</param>
 /// <param name="Description">Text shown while the cursor is on the option. Empty when not set.</param>
-public sealed record PracticeMenuOption(string Label, string? Description = null)
+public sealed record PracticeMenuOption(HemisphereText Label, HemisphereText? Description = null)
 {
     /// <summary>When false, the option is left out of the list.</summary>
     public bool Visible { get; init; } = true;
@@ -104,10 +106,10 @@ public sealed record PracticeMenuOption(string Label, string? Description = null
 public interface IPracticeMenuEntry : IDisposable
 {
     /// <summary>Text shown on the entry. Takes effect the next time the game draws it.</summary>
-    string Label { get; set; }
+    HemisphereText Label { get; set; }
 
     /// <summary>Text shown while the cursor is on the entry. Takes effect the next time the game draws it.</summary>
-    string? Description { get; set; }
+    HemisphereText? Description { get; set; }
 
     /// <summary>See <see cref="PracticeMenuEntryOptions.Enabled"/>. Takes effect the next time the menu opens.</summary>
     bool Enabled { get; set; }
@@ -156,10 +158,10 @@ public interface IPracticeMenuSubEntries : IReadOnlyList<IPracticeMenuSubEntry>
 public interface IPracticeMenuSubEntry : IDisposable
 {
     /// <summary>Text shown on the sub entry.</summary>
-    string Label { get; set; }
+    HemisphereText Label { get; set; }
 
     /// <summary>Text shown while the cursor is on the sub entry.</summary>
-    string? Description { get; set; }
+    HemisphereText? Description { get; set; }
 
     /// <summary>See <see cref="PracticeMenuSubEntryOptions.Enabled"/>.</summary>
     bool Enabled { get; set; }
@@ -206,10 +208,10 @@ public interface IPracticeMenuSelection : IPracticeMenuSubEntry
 public interface IPracticeMenuOption
 {
     /// <summary>Text shown on the option, and on the sub entry while the option is selected.</summary>
-    string Label { get; set; }
+    HemisphereText Label { get; set; }
 
     /// <summary>Text shown while the cursor is on the option.</summary>
-    string? Description { get; set; }
+    HemisphereText? Description { get; set; }
 
     /// <summary>When false, the option is left out of the list.</summary>
     bool Visible { get; set; }

@@ -1,3 +1,5 @@
+using Hemisphere.Helper;
+
 namespace Hemisphere.Plugin.Services;
 
 /// <summary>The options the game has for its menu at the end of a match.</summary>
@@ -83,7 +85,7 @@ public sealed class EndMenuOption
     public EndMenuItem? Item { get; }
 
     /// <summary>The text of a plugin's own option; null for one of the game's, which has the game's text.</summary>
-    public string? Text => _own?.Text;
+    public HemisphereText? Text => _own?.Text;
 
     /// <summary>What happens when the player picks it; null for the game's own action.</summary>
     public Func<Task>? OnSelected { get; }
@@ -92,7 +94,7 @@ public sealed class EndMenuOption
 
     public static implicit operator EndMenuOption(SelectableOption option) => new(option);
 
-    public override string ToString() => Text ?? Item.ToString()!;
+    public override string ToString() => Text?.ToString() ?? Item.ToString()!;
 
     /// <summary>Whether both are the same one of the game's options, with any action, or made from the same
     /// <see cref="SelectableOption"/> object.</summary>

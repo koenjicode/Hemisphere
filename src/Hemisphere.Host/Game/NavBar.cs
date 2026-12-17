@@ -1,3 +1,4 @@
+using Hemisphere.Helper;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
@@ -82,7 +83,7 @@ internal sealed class NavBarEntry(NavBar owner, int id, NavBarEntryOptions optio
 
     public NavBarIcon Icon { get; set; } = options.Icon;
 
-    public string Text
+    public HemisphereText Text
     {
         get;
         set => field = value ?? throw new ArgumentNullException(nameof(value));

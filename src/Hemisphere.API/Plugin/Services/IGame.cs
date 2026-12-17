@@ -7,9 +7,9 @@ public interface IGame : IHemisphereService
 {
     /// <summary>The language of the game's texts. It comes from the game's language in Steam each time the game starts.
     /// </summary>
-    GameLanguage TextLanguage { get; }
+    GameLanguage Language { get; }
 
-    /// <summary><see cref="TextLanguage"/> as a culture code, such as <c>en</c>, <c>pt-BR</c> or <c>zh-Hans</c>. Works with
+    /// <summary><see cref="Language"/> as a culture code, such as <c>en</c>, <c>pt-BR</c> or <c>zh-Hans</c>. Works with
     /// <see cref="System.Globalization.CultureInfo.GetCultureInfo(string)"/>. Empty when the language is not known.</summary>
     string LanguageCode { get; }
 

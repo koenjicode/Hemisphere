@@ -1,3 +1,5 @@
+using Hemisphere.Helper;
+
 namespace Hemisphere.Plugin.Services;
 
 /// <summary>The options of the game's Versus pause menu. Each one does what it does in the game unless it has a bind.</summary>
@@ -71,7 +73,7 @@ public sealed class PauseMenuOption
     /// <summary>An option of the plugin's own that does something with the match.</summary>
     /// <param name="text">The text.</param>
     /// <param name="onSelected">Runs on the game thread when the player picks the option, as do its awaits.</param>
-    public PauseMenuOption(string text, Func<PausedMatch, Task> onSelected)
+    public PauseMenuOption(HemisphereText text, Func<PausedMatch, Task> onSelected)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(onSelected);
@@ -79,8 +81,8 @@ public sealed class PauseMenuOption
         OnSelected = onSelected;
     }
 
-    /// <inheritdoc cref="PauseMenuOption(string, Func{PausedMatch, Task})"/>
-    public PauseMenuOption(string text, Action<PausedMatch> onSelected)
+    /// <inheritdoc cref="PauseMenuOption(HemisphereText, Func{PausedMatch, Task})"/>
+    public PauseMenuOption(HemisphereText text, Action<PausedMatch> onSelected)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(onSelected);
@@ -102,7 +104,7 @@ public sealed class PauseMenuOption
     public PauseMenuItem? Item { get; }
 
     /// <summary>The text of a plugin's own option; null for one of the game's, which has the game's text.</summary>
-    public string? Text { get; }
+    public HemisphereText? Text { get; }
 
     /// <summary>What happens when the player picks it; null for the game's own action.</summary>
     public Func<PausedMatch, Task>? OnSelected { get; }
@@ -111,7 +113,7 @@ public sealed class PauseMenuOption
 
     public static implicit operator PauseMenuOption(SelectableOption option) => new(option);
 
-    public override string ToString() => Text ?? Item.ToString()!;
+    public override string ToString() => Text?.ToString() ?? Item.ToString()!;
 
     /// <summary>Whether both are the same one of the game's options, with any action, or made from the same
     /// <see cref="SelectableOption"/> object.</summary>

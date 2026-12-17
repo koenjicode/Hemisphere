@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using Hemisphere.Helper;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
@@ -217,7 +218,7 @@ internal sealed unsafe partial class GameFlowHooks
             _nextEndMenuTextId = 0;
         }
 
-        _endMenuTexts = new OptionTexts(_nextEndMenuTextId, [.. options.Select(static o => o.Text ?? "")]);
+        _endMenuTexts = new OptionTexts(_nextEndMenuTextId, [.. options.Select(static o => o.Text)]);
         for (var i = 0; i < options.Length; i++)
         {
             var textId = Encoding.ASCII.GetBytes($"{EndMenuTextIdPrefix}{_nextEndMenuTextId++}");
@@ -505,7 +506,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         text.AddTextSource(EndMenuTextIdPrefix, id => _endMenuTexts is { } current && id >= current.FirstId
-            && id - current.FirstId < current.Texts.Length ? current.Texts[id - current.FirstId] : null);
+            && id - current.FirstId < current.Texts.Length ? current.Texts[id - current.FirstId].Resolve() : null);
         _endMenuState = state;
     }
 

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using Hemisphere.Helper;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
@@ -75,7 +76,7 @@ internal sealed unsafe partial class GameFlowHooks
     [Function(CallingConventions.Microsoft)]
     public delegate void SetVersionVisibilityFn(nint widget, byte visible);
 
-    private sealed record StageText(int Id, string Text);
+    private sealed record StageText(int Id, HemisphereText Text);
 
     // The wait function of the game's fibers (+1767CF0: fiber, frames); the function the after-battle menus report a choice
     // with (+6037090: choice); the one they restart the match with (+5C7A750: scene, fiber, whether settings changed); the
@@ -195,7 +196,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         _weakGet = (delegate* unmanaged<nint, nint>)weakGet;
-        text.AddTextSource(StageTextIdPrefix, id => _stageText is { } current && current.Id == id ? current.Text : null);
+        text.AddTextSource(StageTextIdPrefix, id => _stageText is { } current && current.Id == id ? current.Text.Resolve() : null);
         _createHudHook = new Hook<CreateHudFn>((nint)createHud, OnCreateHud);
         _createHudHook.Enable();
     }
@@ -549,7 +550,7 @@ internal sealed unsafe partial class GameFlowHooks
 
         var weak = _newHudWidget;
         _newHudWidget = 0;
-        if (_session?.Current is not ModeStep.Battle { Setup.StageText: { Length: > 0 } text })
+        if (_session?.Current is not ModeStep.Battle { Setup.StageText: { Entries.Count: > 0 } text })
         {
             return;
         }

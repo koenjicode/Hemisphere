@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Hemisphere.Data;
+using Hemisphere.Helper;
 
 namespace Hemisphere.Plugin.Services;
 
@@ -159,7 +160,7 @@ public sealed record BattleSetup
     public bool TournamentModeEnabled { get; init; }
 
     /// <summary>Text for the spot where Arcade shows "Stage 1" or "Final Stage"; null shows nothing.</summary>
-    public string? StageText { get; init; }
+    public HemisphereText? StageText { get; init; }
 
     /// <summary>
     /// Runs when the match is decided, before its post menu. The handler can end the match itself, such as with
@@ -195,11 +196,11 @@ public sealed record BattleSetup
 /// <summary>An option of a menu: a text, and what happens when the player picks it.</summary>
 /// <param name="Text">The text.</param>
 /// <param name="OnSelected">Runs on the game thread when the player picks the option, as do its awaits.</param>
-public sealed record SelectableOption(string Text, Func<Task> OnSelected)
+public sealed record SelectableOption(HemisphereText Text, Func<Task> OnSelected)
 {
     /// <param name="text">The text.</param>
     /// <param name="onSelected">Runs on the game thread when the player picks the option.</param>
-    public SelectableOption(string text, Action onSelected)
+    public SelectableOption(HemisphereText text, Action onSelected)
         : this(text, () =>
         {
             onSelected();

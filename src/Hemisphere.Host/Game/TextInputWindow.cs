@@ -80,7 +80,7 @@ internal sealed unsafe class TextInputWindow
     {
         _options = options;
         _text = text;
-        text.ReplaceText(TitleTextId, options.Title);
+        text.ReplaceText(TitleTextId, options.Title.Resolve());
         text.ReplaceText(WarningTextId, options.MinLength == options.MaxLength
             ? $"Enter {options.MinLength} characters."
             : $"Enter {options.MinLength}-{options.MaxLength} characters.");

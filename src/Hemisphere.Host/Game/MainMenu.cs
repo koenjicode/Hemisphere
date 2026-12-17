@@ -1,4 +1,6 @@
 using System.Collections;
+using Hemisphere.Data;
+using Hemisphere.Helper;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
@@ -58,6 +60,7 @@ internal sealed class MainMenu : IMainMenu, IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            log.Info($"Adding menu entry '{options.Label}' to menu '{menuId}'.");
             var entry = new MainMenuEntry(this, parent, hooks.AllocateItemId(), menuId, options, log);
             _entries.Add(entry);
             hooks.Add(entry);
@@ -101,8 +104,8 @@ internal sealed class MainMenu : IMainMenu, IDisposable
 
         return AddItem(subMenuId, options, parent);
     }
-
-    public IMainMenuTab AddTab(string title) => AddTab(new MainMenuTabOptions { Title = title });
+    
+    public IMainMenuTab AddTab(HemisphereText title) => AddTab(new MainMenuTabOptions { Title = title });
 
     public IMainMenuTab AddTab(MainMenuTabOptions options)
     {
@@ -170,7 +173,7 @@ internal sealed class MainMenuTab(MainMenu owner, int menuId, MainMenuTabOptions
 
     public int MenuId { get; } = menuId;
 
-    public string Title
+    public HemisphereText Title
     {
         get;
         set => field = value ?? throw new ArgumentNullException(nameof(value));
@@ -253,13 +256,13 @@ internal sealed class MainMenuEntry : IMainMenuEntry
     /// <summary>The owning plugin's log.</summary>
     public IPluginLog Log { get; }
 
-    public string Label
+    public HemisphereText Label
     {
         get;
         set => field = value ?? throw new ArgumentNullException(nameof(value));
     }
 
-    public string? Description { get; set; }
+    public HemisphereText? Description { get; set; }
 
     public bool Enabled { get; set; }
 

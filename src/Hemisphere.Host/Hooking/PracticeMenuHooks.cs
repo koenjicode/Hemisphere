@@ -300,10 +300,10 @@ internal sealed unsafe class PracticeMenuHooks
             return;
         }
 
-        text.AddTextSource(TextIdPrefix, id => Find(id)?.Label);
-        text.AddTextSource(DescriptionIdPrefix, id => Find(id)?.Description);
-        text.AddTextSource(OptionTextIdPrefix, id => FindOption(id)?.Label);
-        text.AddTextSource(OptionDescriptionIdPrefix, id => FindOption(id)?.Description);
+        text.AddTextSource(TextIdPrefix, id => Find(id)?.Label.Resolve());
+        text.AddTextSource(DescriptionIdPrefix, id => Find(id)?.Description.Resolve());
+        text.AddTextSource(OptionTextIdPrefix, id => FindOption(id)?.Label.Resolve());
+        text.AddTextSource(OptionDescriptionIdPrefix, id => FindOption(id)?.Description.Resolve());
         framework.Update += OnTick;
         var showWindow = slots[VtShowWindow / 8];
         if (scanner.Contains(showWindow) && Matches(showWindow, ShowWindowCode))

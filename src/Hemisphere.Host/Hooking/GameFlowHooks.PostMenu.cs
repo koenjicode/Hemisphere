@@ -1,4 +1,5 @@
 using System.Text;
+using Hemisphere.Helper;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Plugin.Services;
@@ -15,9 +16,9 @@ internal sealed unsafe partial class GameFlowHooks
 {
     private const string OptionTextIdPrefix = "HEMI_OPTION_";
 
-    private sealed class PostMenu(string[] texts, int cursor)
+    private sealed class PostMenu(HemisphereText[] texts, int cursor)
     {
-        public string[] Texts { get; } = texts;
+        public HemisphereText[] Texts { get; } = texts;
 
         public int Cursor { get; } = cursor;
 
@@ -29,7 +30,7 @@ internal sealed unsafe partial class GameFlowHooks
     }
 
     /// <summary>The texts of the last menu; the text ID of each is <see cref="FirstId"/> plus its index.</summary>
-    private sealed record OptionTexts(int FirstId, string[] Texts);
+    private sealed record OptionTexts(int FirstId, HemisphereText?[] Texts);
 
     private PostMenu? _postMenu;
     private int _nextOptionTextId;
@@ -44,7 +45,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         text.AddTextSource(OptionTextIdPrefix, id => _optionTexts is { } current && id >= current.FirstId
-            && id - current.FirstId < current.Texts.Length ? current.Texts[id - current.FirstId] : null);
+            && id - current.FirstId < current.Texts.Length ? current.Texts[id - current.FirstId].Resolve() : null);
     }
 
     /// <summary>Shows a menu. The result is the index of the picked option, or -1 when the menu could not be shown or was

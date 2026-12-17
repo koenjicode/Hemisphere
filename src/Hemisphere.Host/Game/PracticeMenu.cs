@@ -1,4 +1,5 @@
 using System.Collections;
+using Hemisphere.Helper;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
@@ -108,7 +109,7 @@ internal sealed class PracticeMenu : IPracticeMenu, IDisposable
 /// <summary>What entries and sub entries of <see cref="PracticeMenu"/> have in common. <see cref="PracticeMenuHooks"/> reads their
 /// state and raises their events.</summary>
 internal abstract class PracticeMenuItem(
-    PracticeMenu owner, string label, string? description, bool enabled, bool visible, Action? hovered, IPluginLog log) : IDisposable
+    PracticeMenu owner, HemisphereText label, HemisphereText? description, bool enabled, bool visible, Action? hovered, IPluginLog log) : IDisposable
 {
     private Action? _hovered = hovered;
 
@@ -121,7 +122,7 @@ internal abstract class PracticeMenuItem(
     /// <summary>ID in the game's menu; set by <see cref="PracticeMenuHooks.Add"/>.</summary>
     public int ItemId { get; set; }
 
-    public string Label
+    public HemisphereText Label
     {
         get;
         set
@@ -131,7 +132,7 @@ internal abstract class PracticeMenuItem(
         }
     } = label;
 
-    public string? Description
+    public HemisphereText? Description
     {
         get;
         set
@@ -505,7 +506,7 @@ internal sealed class PracticeMenuSelection : PracticeMenuSubEntry, IPracticeMen
         /// <summary>Number in the option's text IDs; set by <see cref="PracticeMenuHooks.Add"/>.</summary>
         public int Id { get; set; }
 
-        public string Label
+        public HemisphereText Label
         {
             get;
             set
@@ -515,7 +516,7 @@ internal sealed class PracticeMenuSelection : PracticeMenuSubEntry, IPracticeMen
             }
         } = options.Label ?? throw new ArgumentNullException(nameof(options), "An option needs a label.");
 
-        public string? Description
+        public HemisphereText? Description
         {
             get;
             set

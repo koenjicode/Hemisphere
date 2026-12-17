@@ -103,6 +103,9 @@ public static class EntryPoint
 
         InitializePolarisStructs(hemisphereDirectory, moduleBase, moduleSize);
 
+        // Before the first hook, so every hook copies its code into memory within reach of the game.
+        NearHookBuffer.Reserve(moduleBase, moduleSize);
+
         _framework = new Framework.Framework();
         _engineHooks = new EngineHooks(_framework, addresses);
         _engineHooks.Install();

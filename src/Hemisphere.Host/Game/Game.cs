@@ -18,13 +18,16 @@ internal sealed unsafe class Game : IGame
     [ServiceConstructor]
     public Game(MainMenuHooks mainMenu) => _mainMenu = mainMenu;
 
-    public GameLanguage TextLanguage => Read().Language;
+    public GameLanguage Language => Read().Language;
 
     public string LanguageCode => Read().Code;
 
     public bool IsOnline => _mainMenu.IsOnline();
 
     public string Version => ExeVersion.Value;
+
+    /// <summary>The game's language right now, for code without an <see cref="IGame"/>, such as hooks.</summary>
+    internal static GameLanguage CurrentLanguage => Read().Language;
 
     private static (GameLanguage Language, string Code) Read()
     {
@@ -33,21 +36,21 @@ internal sealed unsafe class Game : IGame
             ? (GameLanguage.Unknown, string.Empty)
             : save->TextLanguage switch
             {
-                PolarisStructs.Tekken.Data.TextLanguage.Arabic => (GameLanguage.Arabic, "ar"),
-                PolarisStructs.Tekken.Data.TextLanguage.German => (GameLanguage.German, "de"),
-                PolarisStructs.Tekken.Data.TextLanguage.English => (GameLanguage.English, "en"),
-                PolarisStructs.Tekken.Data.TextLanguage.Spanish => (GameLanguage.Spanish, "es"),
-                PolarisStructs.Tekken.Data.TextLanguage.SpanishLatinAmerica => (GameLanguage.SpanishLatinAmerica, "es-419"),
-                PolarisStructs.Tekken.Data.TextLanguage.French => (GameLanguage.French, "fr"),
-                PolarisStructs.Tekken.Data.TextLanguage.Italian => (GameLanguage.Italian, "it"),
-                PolarisStructs.Tekken.Data.TextLanguage.Japanese => (GameLanguage.Japanese, "ja"),
-                PolarisStructs.Tekken.Data.TextLanguage.Korean => (GameLanguage.Korean, "ko"),
-                PolarisStructs.Tekken.Data.TextLanguage.Polish => (GameLanguage.Polish, "pl"),
-                PolarisStructs.Tekken.Data.TextLanguage.PortugueseBrazil => (GameLanguage.PortugueseBrazil, "pt-BR"),
-                PolarisStructs.Tekken.Data.TextLanguage.Russian => (GameLanguage.Russian, "ru"),
-                PolarisStructs.Tekken.Data.TextLanguage.Thai => (GameLanguage.Thai, "th"),
-                PolarisStructs.Tekken.Data.TextLanguage.ChineseSimplified => (GameLanguage.ChineseSimplified, "zh-Hans"),
-                PolarisStructs.Tekken.Data.TextLanguage.ChineseTraditional => (GameLanguage.ChineseTraditional, "zh-Hant"),
+                TextLanguage.Arabic => (GameLanguage.Arabic, "ar"),
+                TextLanguage.German => (GameLanguage.German, "de"),
+                TextLanguage.English => (GameLanguage.English, "en"),
+                TextLanguage.Spanish => (GameLanguage.Spanish, "es"),
+                TextLanguage.SpanishLatinAmerica => (GameLanguage.SpanishLatinAmerica, "es-419"),
+                TextLanguage.French => (GameLanguage.French, "fr"),
+                TextLanguage.Italian => (GameLanguage.Italian, "it"),
+                TextLanguage.Japanese => (GameLanguage.Japanese, "ja"),
+                TextLanguage.Korean => (GameLanguage.Korean, "ko"),
+                TextLanguage.Polish => (GameLanguage.Polish, "pl"),
+                TextLanguage.PortugueseBrazil => (GameLanguage.PortugueseBrazil, "pt-BR"),
+                TextLanguage.Russian => (GameLanguage.Russian, "ru"),
+                TextLanguage.Thai => (GameLanguage.Thai, "th"),
+                TextLanguage.ChineseSimplified => (GameLanguage.ChineseSimplified, "zh-Hans"),
+                TextLanguage.ChineseTraditional => (GameLanguage.ChineseTraditional, "zh-Hant"),
                 _ => (GameLanguage.Unknown, string.Empty),
             };
     }
