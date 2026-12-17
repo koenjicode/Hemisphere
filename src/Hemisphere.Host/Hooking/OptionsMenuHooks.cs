@@ -1020,7 +1020,15 @@ internal sealed unsafe class OptionsMenuHooks
         Task task;
         try
         {
-            task = pressed() ?? Task.CompletedTask;
+            _modal!.CallingScreenFiber = session.Fiber; // a modal from the handler holds the page still
+            try
+            {
+                task = pressed() ?? Task.CompletedTask;
+            }
+            finally
+            {
+                _modal.CallingScreenFiber = 0;
+            }
         }
         catch (Exception ex)
         {

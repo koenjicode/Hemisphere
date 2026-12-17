@@ -305,7 +305,7 @@ internal sealed unsafe class ModalHooks
             return 0;
         }
 
-        var current = CurrentFiber;
+        var current = CallingScreenFiber != 0 ? CallingScreenFiber : CurrentFiber;
         if (current == _mainFiber)
         {
             return 0;
@@ -314,6 +314,17 @@ internal sealed unsafe class ModalHooks
         Block(current);
         return current;
     }
+
+    /// <summary>Set by a menu that runs a plugin handler on the next tick rather than inside its own fiber (the Options rows),
+    /// around the call: modals the handler asks for, also after an await, hold that screen's fiber still, as from a menu action.
+    /// Flows with the handler's async calls.</summary>
+    public nint CallingScreenFiber
+    {
+        get => _callingScreenFiber.Value;
+        set => _callingScreenFiber.Value = value;
+    }
+
+    private readonly AsyncLocal<nint> _callingScreenFiber = new();
 
     public void Unblock(nint fiber)
     {
