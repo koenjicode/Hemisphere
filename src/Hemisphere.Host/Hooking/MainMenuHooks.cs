@@ -184,6 +184,8 @@ internal sealed unsafe class MainMenuHooks
 
     public void Install(GameAddresses addresses, Framework.Framework framework)
     {
+        GameText.Install(addresses);
+
         if (addresses.TryGet(GameAddress.TextLookup, out var textLookup)
             && addresses.TryGet(GameAddress.TextFromString, out var textFromString))
         {

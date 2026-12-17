@@ -89,6 +89,22 @@ internal sealed class GameAddresses : IGameAddresses
             "E8 ?? ?? ?? ?? C7 85 A0 00 00 00 04 00 00 00 48 8B 08 48 89 8D B0 00 00 00 48 8B 48 08 48 89 8D B8 00 00 00 48 85 C9 74 04 F0 FF 41 08 8B 40 10 48 8D 15 ?? ?? ?? ?? 48 8D 4D 90",
             static (s, match) => s.ResolveRelative(match, 1, 5)),
 
+        // Text_FindString at +5BCC980 (3.03.05): copies the key, hashes it, calls Text_Lookup on the global text
+        // manager and turns the result into an FString (or "[[>>>>> ERROR: key <<<<<]]").
+        new(GameAddress.TextFindString,
+            "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 20 57 41 56 41 57 48 83 EC 50 49 8B D8 48 8B F2 48 8D 4C 24 38 E8 ?? ?? ?? ?? 90 48 8B 2D ?? ?? ?? ?? E8",
+            static (_, match) => match),
+
+        // The global text manager Text_FindString passes to Text_Lookup: `mov rbp, [manager]` in it.
+        new(GameAddress.TextManager,
+            "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 20 57 41 56 41 57 48 83 EC 50 49 8B D8 48 8B F2 48 8D 4C 24 38 E8 ?? ?? ?? ?? 90 48 8B 2D ?? ?? ?? ?? E8",
+            static (s, match) => s.ResolveRelative(match + 0x29, 3, 7)),
+
+        // FMemory_Free at +2F20A60 (3.03.05): `if (p) GMalloc->Free(p)`, creating GMalloc first when needed.
+        new(GameAddress.MemoryFree,
+            "48 85 C9 74 2E 53 48 83 EC 20 48 8B D9 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 0C E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 8B 01 48 8B D3 FF 50 40",
+            static (_, match) => match),
+
         // FWeakObjectPtr_Get at +31DA4B0: index/serial check against GUObjectArray.
         new(GameAddress.WeakObjectPtrGet,
             "44 8B 49 04 45 85 C9 74 44 8B 01 85 C0 78 3E 3B 05 ?? ?? ?? ??",

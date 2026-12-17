@@ -8,14 +8,6 @@ internal static class HemisphereTextExtensions
 {
     /// <summary>The text in the game's current language; null when <paramref name="text"/> is null.</summary>
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(text))]
-    public static string? Resolve(this HemisphereText? text)
-    {
-        if (text is null)
-        {
-            return null;
-        }
-
-        // GetText throws on an empty text; show nothing rather than break the game's draw.
-        return text.Entries.Count == 0 ? "" : text.GetText(Game.CurrentLanguage);
-    }
+    public static string? Resolve(this HemisphereText? text) =>
+        text?.Resolve(Game.CurrentLanguage, GameText.Find);
 }

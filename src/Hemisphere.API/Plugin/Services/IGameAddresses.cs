@@ -66,6 +66,17 @@ public static class GameAddress
     /// <summary><c>FText* FText_FromString(FText* out, const FString* text)</c>.</summary>
     public const string TextFromString = "FText.FromString";
 
+    /// <summary><c>FString* Text_FindString(void* unused, FString* out, const FString* key)</c>: the game's text for
+    /// a key in the current language, or <c>[[&gt;&gt;&gt;&gt;&gt; ERROR: key &lt;&lt;&lt;&lt;&lt;]]</c>. Needs
+    /// <see cref="TextManager"/> to be set.</summary>
+    public const string TextFindString = "Text.FindString";
+
+    /// <summary>The global text manager pointer (<c>void**</c>); null until the game has loaded its text.</summary>
+    public const string TextManager = "Text.Manager";
+
+    /// <summary><c>void FMemory_Free(void* p)</c>: frees memory from the engine's allocator (FString data and so on).</summary>
+    public const string MemoryFree = "FMemory.Free";
+
     /// <summary><c>UObject* FWeakObjectPtr_Get(const FWeakObjectPtr*)</c>: the object, or null when it is gone.</summary>
     public const string WeakObjectPtrGet = "FWeakObjectPtr.Get";
 
