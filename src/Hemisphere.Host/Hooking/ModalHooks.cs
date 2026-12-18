@@ -256,6 +256,9 @@ internal sealed unsafe class ModalHooks
     [DllImport("kernel32.dll")]
     private static extern nint VirtualAlloc(nint address, nuint size, uint type, uint protect);
 
+    /// <summary>The thread's main fiber, where the engine tick and Hemisphere's own per-frame work run (0 until known).</summary>
+    public nint MainFiber => _mainFiber;
+
     /// <summary>The fiber the game thread is running now (0 when unknown).</summary>
     public nint CurrentFiber => _currentFiber == null ? 0 : _currentFiber();
 
