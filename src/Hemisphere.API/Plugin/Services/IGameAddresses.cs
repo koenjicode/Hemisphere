@@ -74,6 +74,10 @@ public static class GameAddress
     /// <summary>The global text manager pointer (<c>void**</c>); null until the game has loaded its text.</summary>
     public const string TextManager = "Text.Manager";
 
+    /// <summary><c>void SaveData_ApplyLanguage(SaveData* save)</c>: switches the game to the text language in the save
+    /// data: the Unreal culture, then the text manager's tables and the text widgets on screen.</summary>
+    public const string ApplyLanguage = "SaveData.ApplyLanguage";
+
     /// <summary><c>void FMemory_Free(void* p)</c>: frees memory from the engine's allocator (FString data and so on).</summary>
     public const string MemoryFree = "FMemory.Free";
 

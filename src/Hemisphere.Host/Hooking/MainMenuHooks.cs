@@ -184,7 +184,9 @@ internal sealed unsafe class MainMenuHooks
 
     public void Install(GameAddresses addresses, Framework.Framework framework)
     {
+        _framework = framework;
         GameText.Install(addresses);
+        GameLanguageSwitch.Install(addresses);
 
         if (addresses.TryGet(GameAddress.TextLookup, out var textLookup)
             && addresses.TryGet(GameAddress.TextFromString, out var textFromString))
@@ -671,6 +673,8 @@ internal sealed unsafe class MainMenuHooks
         return true;
     }
 
+    private Framework.Framework? _framework;
+
     /// <summary>Runs when an entry's item is chosen. 1 when that is all; 0 to go on to the game's online action.</summary>
     private byte OnItemAction(nint item)
     {
@@ -685,7 +689,8 @@ internal sealed unsafe class MainMenuHooks
 
             if (IsOnline() || !NeedsInternet(entry))
             {
-                entry.RaiseTriggered();
+                // This runs in the menu's fiber, where plugin code isn't safe: the handlers run on the next frame.
+                _framework!.RunOnGameThread(entry.RaiseTriggered);
                 return 1;
             }
 

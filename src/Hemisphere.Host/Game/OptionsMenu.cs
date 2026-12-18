@@ -12,6 +12,7 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
     private readonly OptionsMenuHooks _hooks;
     private readonly IPluginLog _log;
     private readonly List<IDisposable> _owned = [];
+    private readonly Dictionary<string, Action?> _closed = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
     private bool _disposed;
     private bool _warned;
@@ -21,6 +22,7 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
     {
         _hooks = hooks;
         _log = log;
+        _hooks.PageClosed += OnPageClosed;
     }
 
     public IOptionPage Page(string titleKey)
@@ -76,6 +78,46 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
         }
     }
 
+    internal void AddClosed(string pageKey, Action? handler)
+    {
+        lock (_gate)
+        {
+            _closed[pageKey] = (Action?)Delegate.Combine(_closed.GetValueOrDefault(pageKey), handler);
+        }
+    }
+
+    internal void RemoveClosed(string pageKey, Action? handler)
+    {
+        lock (_gate)
+        {
+            _closed[pageKey] = (Action?)Delegate.Remove(_closed.GetValueOrDefault(pageKey), handler);
+        }
+    }
+
+    private void OnPageClosed(string pageKey)
+    {
+        Action? handlers;
+        lock (_gate)
+        {
+            if (_disposed || !_closed.TryGetValue(pageKey, out handlers) || handlers is null)
+            {
+                return;
+            }
+        }
+
+        foreach (var handler in handlers.GetInvocationList().Cast<Action>())
+        {
+            try
+            {
+                handler();
+            }
+            catch (Exception ex)
+            {
+                _log.Error($"A handler for the Options page {pageKey} closing failed.", ex);
+            }
+        }
+    }
+
     internal void Forget(IDisposable owned)
     {
         lock (_gate)
@@ -106,7 +148,10 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
             _disposed = true;
             owned = [.. _owned];
             _owned.Clear();
+            _closed.Clear();
         }
+
+        _hooks.PageClosed -= OnPageClosed;
 
         foreach (var item in owned)
         {
@@ -121,6 +166,12 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
         public IOptionRow Add(OptionRowOptions options) => menu.Add(key, options);
 
         public IDisposable Hide(string rowKey) => menu.Hide(key, rowKey);
+
+        public event Action? Closed
+        {
+            add => menu.AddClosed(key, value);
+            remove => menu.RemoveClosed(key, value);
+        }
     }
 
     private sealed class OptionRow(OptionsMenu menu, OptionsMenuHooks hooks, OptionsMenuHooks.Row row) : IOptionRow

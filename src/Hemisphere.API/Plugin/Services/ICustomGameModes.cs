@@ -96,11 +96,12 @@ public abstract class ModeContext
     /// <param name="propertyId">What to do, such as <see cref="ExtraPropertyId.Heal"/>. Other IDs can be passed as numbers;
     /// they must be 0x8000 or more.</param>
     /// <param name="value">The property's parameter, such as the health to heal.</param>
-    /// <returns>True when the property was handed to the game. False when no battle of this mode is running, the fighter is
-    /// not in it, or the player is in an online match (nothing is done online).</returns>
-    /// <remarks>Game thread only, while one of this mode's battles runs. Health changes (damage, healing) are applied by the
-    /// game on the next battle frame, so they wait while the game is paused. Some properties have conditions of their own in
-    /// the game, such as being skipped for certain fighters or modes.</remarks>
+    /// <returns>True when the property was queued. False when no battle of this mode is running, the fighter is not in it, or
+    /// the player is in an online match (nothing is done online).</returns>
+    /// <remarks>Game thread only, while one of this mode's battles runs. The property runs at the start of the next battle
+    /// frame, inside the game's battle update, so a call made while the game is paused waits until it is unpaused. It is
+    /// dropped if the battle ends first. Some properties have conditions of their own in the game, such as being skipped for
+    /// certain fighters or modes, or only working while a hit is being processed.</remarks>
     /// <example><code>
     /// ctx.ApplyExtraProperty(player, ExtraPropertyId.Heal, 20);
     /// ctx.ApplyExtraProperty(player.Opponent!, ExtraPropertyId.Weaken, 1);

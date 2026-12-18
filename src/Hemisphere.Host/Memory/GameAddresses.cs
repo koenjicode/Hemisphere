@@ -100,6 +100,13 @@ internal sealed class GameAddresses : IGameAddresses
             "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 20 57 41 56 41 57 48 83 EC 50 49 8B D8 48 8B F2 48 8D 4C 24 38 E8 ?? ?? ?? ?? 90 48 8B 2D ?? ?? ?? ?? E8",
             static (s, match) => s.ResolveRelative(match + 0x29, 3, 7)),
 
+        // SaveData_ApplyLanguage at +5A72A00 (3.03.05; +5A69DE0 in 3.03): reads SaveData +0x134304, sets the Unreal
+        // culture, then calls the text manager's language setter (+5BD6ED0), which swaps the text tables and refreshes
+        // the text widgets on screen.
+        new(GameAddress.ApplyLanguage,
+            "40 53 48 83 EC 30 48 63 99 04 43 13 00 48 8D 15 ?? ?? ?? ?? 48 8D 4C 24 20 E8",
+            static (_, match) => match),
+
         // FMemory_Free at +2F20A60 (3.03.05): `if (p) GMalloc->Free(p)`, creating GMalloc first when needed.
         new(GameAddress.MemoryFree,
             "48 85 C9 74 2E 53 48 83 EC 20 48 8B D9 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 0C E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 8B 01 48 8B D3 FF 50 40",

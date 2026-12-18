@@ -7,3 +7,6 @@ native/**/build/
 .idea/
 *.user
 build/
+
+# Plugins are kept apart from the Hemisphere repo.
+/plugins/

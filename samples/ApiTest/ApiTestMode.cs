@@ -135,8 +135,8 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
         return pauseMenu;
     }
 
-    // Each option fires one extra property on the fighter you control (or its opponent) and resumes, so the effect shows. Health
-    // changes land on the next battle frame. Check by eye: the health bars, grey health, the weakened effect and HUD icon, and
+    // Each option queues one extra property on the fighter you control (or its opponent) and resumes; it runs on the first battle
+    // frame after the unpause. Check by eye: the health bars, grey health, the weakened effect and HUD icon, and
     // Heihachi's Warrior Instinct and stocks (Eddy, Lidia, Heihachi, Clive). The log has the values before and after.
     private void AddExtraPropertyTests(ModeContext ctx, PauseMenu menu)
     {
@@ -164,7 +164,7 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
 
             log.Info($"Props: before 0x{id:X} ({value}) on {target}: {Describe(target)}.");
             var applied = ctx.ApplyExtraProperty(target, id, value);
-            log.Info($"Props: applied {applied}; right after: {Describe(target)}.");
+            log.Info($"Props: queued {applied}.");
             match.Resume();
         }));
     }

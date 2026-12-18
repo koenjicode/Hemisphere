@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Hemisphere.Host.Logging;
 using Hemisphere.Plugin.Services;
 
@@ -9,8 +10,13 @@ namespace Hemisphere.Host.Framework;
 /// Owns the game-thread side of Hemisphere: the work queue and the list of frame handlers of every plugin.
 /// The engine hooks call <see cref="OnEngineTick"/> and the battle methods; plugins see it through
 /// <see cref="PluginFramework"/>.
+/// <para>
+/// The game also runs code on fibers of its own, on the game thread but on other stacks. .NET doesn't know those stacks, so
+/// anything that checks how much stack is left (records, Regex, JSON and more) throws there. Work only runs straight away
+/// on the game thread's own stack (<see cref="IsOnGameStack"/>); inside a fiber it waits for the next frame.
+/// </para>
 /// </summary>
-internal sealed class Framework
+internal sealed unsafe partial class Framework
 {
     private readonly ConcurrentQueue<Action> _queue = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -21,6 +27,10 @@ internal sealed class Framework
     private readonly GameThreadContext _context;
     private volatile int _gameThreadId;
 
+    // The game thread's own stack, noted on the first engine tick.
+    private nuint _stackLow;
+    private nuint _stackHigh;
+
     public Framework() => _context = new GameThreadContext(this);
 
     /// <summary>Work waiting for a frame number and a time.</summary>
@@ -30,6 +40,22 @@ internal sealed class Framework
     public bool HasGameThread => _gameThreadId != 0;
 
     public bool IsGameThread => Environment.CurrentManagedThreadId == _gameThreadId;
+
+    /// <summary>On the game thread and on its own stack, not on one of the game's fibers.</summary>
+    public bool IsOnGameStack
+    {
+        get
+        {
+            if (!IsGameThread)
+            {
+                return false;
+            }
+
+            byte here;
+            var address = (nuint)(&here);
+            return address >= _stackLow && address < _stackHigh;
+        }
+    }
 
     /// <summary>Every plugin's frame handlers, each wrapped by its plugin's <see cref="ScopedEvent{T}"/> so
     /// exceptions are already handled.</summary>
@@ -42,9 +68,11 @@ internal sealed class Framework
             return true;
         });
 
+    /// <summary>Runs <paramref name="func"/> now when on the game thread's own stack, otherwise at the start of the next
+    /// frame.</summary>
     public Task<T> RunOnGameThread<T>(Func<T> func)
     {
-        if (IsGameThread)
+        if (IsOnGameStack)
         {
             try
             {
@@ -159,6 +187,9 @@ internal sealed class Framework
     {
         if (_gameThreadId == 0)
         {
+            GetCurrentThreadStackLimits(out var low, out var high);
+            _stackLow = low;
+            _stackHigh = high;
             _gameThreadId = Environment.CurrentManagedThreadId;
             Logger.Info($"First engine tick; game thread is managed thread {_gameThreadId}.");
         }
@@ -240,6 +271,9 @@ internal sealed class Framework
             Logger.Error("Game-thread work threw.", ex);
         }
     }
+
+    [LibraryImport("kernel32.dll")]
+    private static partial void GetCurrentThreadStackLimits(out nuint lowLimit, out nuint highLimit);
 
     /// <summary>Sends <c>await</c> continuations back to the game thread, through the work queue.</summary>
     private sealed class GameThreadContext(Framework core) : SynchronizationContext

@@ -193,6 +193,10 @@ internal sealed unsafe class OptionsMenuHooks
 
     public bool IsInstalled { get; private set; }
 
+    /// <summary>An Options page closed, by its title key. Raised on the game thread, on the update after the game
+    /// destroyed the page.</summary>
+    public event Action<string>? PageClosed;
+
     public void Install(GameAddresses addresses, MainMenuHooks text, ModalHooks modal, PadReader pad, WidgetStore widgets, Framework.Framework framework)
     {
         string[] needed =
@@ -566,7 +570,11 @@ internal sealed unsafe class OptionsMenuHooks
     {
         try
         {
-            Forget(page);
+            // Runs inside the game's code: only note the page here, and tell plugins on the next update.
+            if (Forget(page) is { TitleKey.Length: > 0 } closed)
+            {
+                _actions.Enqueue(() => PageClosed?.Invoke(closed.TitleKey));
+            }
         }
         catch (Exception ex)
         {
@@ -576,16 +584,21 @@ internal sealed unsafe class OptionsMenuHooks
         return _destroy!.Original(page, flags);
     }
 
-    private void Forget(nint page)
+    /// <summary>Drops the page's session; returns it, or null when the page had none.</summary>
+    private Session? Forget(nint page)
     {
-        if (_byPage.Remove(page, out var old))
+        if (!_byPage.Remove(page, out var old))
         {
-            _stack.Remove(old);
-            if (old.Widget != 0 && _byWidget.TryGetValue(old.Widget, out var byWidget) && byWidget == old)
-            {
-                _byWidget.Remove(old.Widget);
-            }
+            return null;
         }
+
+        _stack.Remove(old);
+        if (old.Widget != 0 && _byWidget.TryGetValue(old.Widget, out var byWidget) && byWidget == old)
+        {
+            _byWidget.Remove(old.Widget);
+        }
+
+        return old;
     }
 
     // ---- Page to widget: game position to widget position ----

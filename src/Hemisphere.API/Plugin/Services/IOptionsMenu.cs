@@ -32,6 +32,10 @@ public interface IOptionPage
     /// <summary>Leaves one of the game's rows out of the page until the returned handle is disposed.</summary>
     /// <param name="rowKey">An <see cref="OptionRowKey"/>, or the row's text key.</param>
     IDisposable Hide(string rowKey);
+
+    /// <summary>Raised on the game thread when the player leaves the page (any of its versions), on the frame after the
+    /// game closed it. Handlers are removed when the plugin unloads.</summary>
+    event Action? Closed;
 }
 
 /// <summary>A plugin's row on an Options page.</summary>
@@ -160,4 +164,10 @@ public static class OptionRowKey
 
     /// <summary>"Hide Other Player Names" (Screen Settings).</summary>
     public const string HideOtherPlayerNames = "TEXT_011_UI_STREAMERSETTINGS_001";
+
+    /// <summary>"Change Player Name", the first row of Player Settings.</summary>
+    public const string ChangePlayerName = "TEXT_000_UI_GAMEOPTIONS_242";
+
+    /// <summary>"Display Opponent's Special Style UI", the row after Change Player Name (Player Settings).</summary>
+    public const string DisplayOpponentSpecialStyle = "TEXT_010_UI_GAMEOPTIONS_006";
 }

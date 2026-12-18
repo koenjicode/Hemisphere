@@ -103,8 +103,15 @@ internal sealed partial class Battle : IBattle, IDisposable
 
     public static void RaiseKo(BattlePlayer player) => KoHandlers?.Invoke(player);
 
+    /// <summary>Host work that must run inside the battle update, before plugins' pre-frame handlers. Game thread.</summary>
+    public static event Action? HostPreBattleFrame;
+
     /// <summary>Called by the battle frame hook before the game simulates the frame.</summary>
-    public static void OnPreBattleFrame(BattleFrameUpdate update) => PreBattleFrameHandlers?.Invoke(update);
+    public static void OnPreBattleFrame(BattleFrameUpdate update)
+    {
+        HostPreBattleFrame?.Invoke();
+        PreBattleFrameHandlers?.Invoke(update);
+    }
 
     /// <summary>Called by the battle frame hook after the game simulated the frame.</summary>
     public static void OnPostBattleFrame(BattleFrameUpdate update) => PostBattleFrameHandlers?.Invoke(update);
