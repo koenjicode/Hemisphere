@@ -59,7 +59,7 @@ add_custom_target(HemisphereManaged ALL
 add_dependencies(HemisphereManaged HemisphereBuildInfo)
 
 if(HEMISPHERE_BUILD_SAMPLES)
-    set(HEMISPHERE_SAMPLE_PLUGINS HelloWorld BattleInfo SuperSurvival ApiTest)
+    set(HEMISPHERE_SAMPLE_PLUGINS HelloWorld SuperSurvival ApiTest)
     set(_previous_sample HemisphereManaged)
     foreach(plugin IN LISTS HEMISPHERE_SAMPLE_PLUGINS)
         add_custom_target(HemisphereSample${plugin} ALL
