@@ -807,6 +807,9 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             }
 
             Log.Info($"Battle: {Side(i)} is {player.Fighter?.Name ?? "unknown"}, health {player.Health:0} of {player.MaxHealth:0}.");
+
+            // Check by eye: Kuma and Panda are bears, Jack-8 and Fahkumram are big, Panda is female, Jack-8 and Azazel are None.
+            Log.Info($"Battle: {Side(i)} gender {player.Gender}, big {player.IsBig}, bear {player.IsBear}.");
             Check($"Players[{i}] has its own index, a fighter and an address", player.Index == i && player.Fighter is not null && player.Address != 0);
 
             Check($"Players[{i}] has health", player.Health > 0 && player.Health <= player.MaxHealth);

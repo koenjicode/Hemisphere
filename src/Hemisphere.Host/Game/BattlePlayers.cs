@@ -110,7 +110,40 @@ internal sealed unsafe class BattlePlayers : IReadOnlyList<BattlePlayer?>
             }
         }
 
+        public override FighterGender Gender
+        {
+            get
+            {
+                var player = owner.Find(index);
+                if (player == null)
+                {
+                    return FighterGender.None;
+                }
+
+                return FighterTraits.IsFemale(player->FighterId) ? FighterGender.Female
+                    : FighterTraits.IsMale(player->FighterId) ? FighterGender.Male
+                    : FighterGender.None;
+            }
+        }
+
+        public override bool IsBig => Check(MovesetRequirement.SelfIsBig);
+
+        public override bool IsBear => Check(MovesetRequirement.SelfIsBear);
+
         public override BattlePlayer? Opponent => owner[1 - index];
+
+        /// <summary>Asks the game's moveset requirement check about this fighter, with a one-entry requirement.</summary>
+        private bool Check(uint requirementId)
+        {
+            var player = owner.Find(index);
+            if (player == null)
+            {
+                return false;
+            }
+
+            var requirement = new MovesetRequirement { Id = requirementId };
+            return MovesetRequirement.Check(&requirement, player, player->Opponent);
+        }
 
         public override nint Address => (nint)owner.Find(index);
     }

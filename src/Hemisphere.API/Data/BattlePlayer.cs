@@ -34,6 +34,21 @@ public abstract class BattlePlayer
     /// <summary>The health of a full bar, with the bonus some fighters have.</summary>
     public abstract float MaxHealth { get; }
 
+    /// <summary>The fighter's gender, asked from the same game code the movesets use, so it follows new fighters.
+    /// <see cref="FighterGender.None"/> when the battle is over.</summary>
+    /// <remarks>This is the game's own rule, which can differ from the story: Panda and Roger Jr. are female, Kuma is male,
+    /// and Jack-8 and Azazel are neither.</remarks>
+    public abstract FighterGender Gender { get; }
+
+    /// <summary>Whether the game counts the fighter as a big character, asked from the moveset rule for it. False when the
+    /// battle is over.</summary>
+    /// <remarks>In 3.03.05 that is Jack-8 and Fahkumram (and some story-only fighters); Kuma, Panda and Azazel are not.</remarks>
+    public abstract bool IsBig { get; }
+
+    /// <summary>Whether the fighter is a bear (Kuma or Panda), asked from the moveset rule for it. False when the battle is
+    /// over.</summary>
+    public abstract bool IsBear { get; }
+
     /// <summary>The fighter on the other side, or null when there is none.</summary>
     public abstract BattlePlayer? Opponent { get; }
 
