@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Packs Hemisphere.Plugin.Sdk, the MSBuild SDK plugins are built with: <Project Sdk="Hemisphere.Plugin.Sdk/x.y.z">.
+       It holds the SDK files (Sdk/, targets/) and Hemisphere.API, PolarisStructs and InteropGenerator.Runtime to compile
+       against (reference/), so a plugin needs neither repo checked out. CMake packs it into dist/packages. -->
+
+  <PropertyGroup>
+    <PackageId>Hemisphere.Plugin.Sdk</PackageId>
+    <Description>MSBuild SDK for Hemisphere plugins (TEKKEN 8): the plugin defaults, Hemisphere.API and PolarisStructs to compile against, and copying the build into the game.</Description>
+    <PackageType>MSBuildSdk</PackageType>
+    <PackageTags>hemisphere;tekken8;plugin;msbuildsdk</PackageTags>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <NoWarn>$(NoWarn);NU5100;NU5128</NoWarn>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);HemisphereSdkPackageFiles</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Built so their outputs land in this project's output folder; not a package dependency. -->
+    <ProjectReference Include="..\..\src\Hemisphere.API\Hemisphere.API.csproj" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Sdk\**" Pack="true" PackagePath="Sdk\" />
+    <None Include="targets\**" Pack="true" PackagePath="targets\" />
+  </ItemGroup>
+
+  <Target Name="HemisphereSdkPackageFiles">
+    <ItemGroup>
+      <_HemisphereReference Include="$(OutDir)Hemisphere.API.dll;$(OutDir)Hemisphere.API.xml;$(OutDir)PolarisStructs.dll;$(OutDir)PolarisStructs.xml;$(OutDir)InteropGenerator.Runtime.dll;$(OutDir)InteropGenerator.Runtime.xml" />
+      <TfmSpecificPackageFile Include="@(_HemisphereReference)" Condition="Exists('%(FullPath)')" PackagePath="reference\" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(OutDir)Hemisphere.API.dll') or !Exists('$(OutDir)PolarisStructs.dll')"
+           Text="Hemisphere.API.dll or PolarisStructs.dll is missing from $(OutDir)." />
+  </Target>
+
+</Project>

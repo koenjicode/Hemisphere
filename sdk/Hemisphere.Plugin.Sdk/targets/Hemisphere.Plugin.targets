@@ -1,0 +1,60 @@
+<Project>
+  <!-- References and deployment for a Hemisphere plugin.
+
+       Properties a plugin can set (in its project file, or as environment variables):
+         HemisphereGameDir     The TEKKEN 8 folder, for example C:\Program Files (x86)\Steam\steamapps\common\TEKKEN 8.
+                               When set, each build copies the plugin to <game>\Polaris\Binaries\Win64\Hemisphere\plugins\<AssemblyName>.
+         HemispherePluginsDir  The plugins folder itself, when Hemisphere is installed somewhere else. Wins over HemisphereGameDir.
+         HemisphereDeploy      false to build without copying. -->
+
+  <PropertyGroup>
+    <HemisphereReferenceDir Condition="'$(HemisphereReferenceDir)' == ''">$(MSBuildThisFileDirectory)..\reference\</HemisphereReferenceDir>
+    <HemispherePluginsDir Condition="'$(HemispherePluginsDir)' == '' and '$(HemisphereGameDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(HemisphereGameDir)'))Polaris\Binaries\Win64\Hemisphere\plugins\</HemispherePluginsDir>
+    <HemispherePluginsDir Condition="'$(HemispherePluginsDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(HemispherePluginsDir)'))</HemispherePluginsDir>
+    <HemisphereDeploy Condition="'$(HemisphereDeploy)' == ''">true</HemisphereDeploy>
+  </PropertyGroup>
+
+  <!-- Compile against Hemisphere.API and PolarisStructs, but never ship them: plugins always get the host's copies (see
+       PluginLoadContext). A plugin's own PolarisStructs would have unresolved game addresses. -->
+  <ItemGroup Condition="'$(HemisphereUseProjectReferences)' != 'true'">
+    <Reference Include="Hemisphere.API" HintPath="$(HemisphereReferenceDir)Hemisphere.API.dll" Private="false" />
+    <Reference Include="PolarisStructs" HintPath="$(HemisphereReferenceDir)PolarisStructs.dll" Private="false" />
+    <Reference Include="InteropGenerator.Runtime" HintPath="$(HemisphereReferenceDir)InteropGenerator.Runtime.dll" Private="false" />
+  </ItemGroup>
+
+  <!-- In the Hemisphere repo the samples build against the source projects instead (samples/Directory.Build.props). -->
+  <ItemGroup Condition="'$(HemisphereUseProjectReferences)' == 'true'">
+    <ProjectReference Include="$(HemisphereApiProject)" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="$(PolarisStructsProject)" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <Target Name="HemisphereRemoveHostAssemblies" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
+                               Condition="'%(Filename)' == 'Hemisphere.API' Or '%(Filename)' == 'PolarisStructs' Or '%(Filename)' == 'InteropGenerator.Runtime'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Hemisphere loads plugins/<Name>/<Name>.dll, so the folder is named after the assembly. Files already in the folder
+       that the build does not make, such as the plugin's keys.json, are left alone. -->
+  <Target Name="HemisphereDeployPlugin" AfterTargets="Build"
+          Condition="'$(HemispherePluginsDir)' != '' and '$(HemisphereDeploy)' == 'true'">
+    <PropertyGroup>
+      <_HemispherePluginTarget>$(HemispherePluginsDir)$(AssemblyName)\</_HemispherePluginTarget>
+    </PropertyGroup>
+    <ItemGroup>
+      <_HemisphereDeployFile Include="$(TargetDir)**\*" />
+    </ItemGroup>
+
+    <Copy SourceFiles="@(_HemisphereDeployFile)"
+          DestinationFiles="@(_HemisphereDeployFile->'$(_HemispherePluginTarget)%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" Retries="0" ContinueOnError="true" />
+    <PropertyGroup>
+      <_HemisphereDeployed>$(MSBuildLastTaskResult)</_HemisphereDeployed>
+    </PropertyGroup>
+    <Warning Condition="'$(_HemisphereDeployed)' == 'false'"
+             Text="Hemisphere: could not copy $(AssemblyName) to $(_HemispherePluginTarget). If TEKKEN 8 is running, close it and build again: plugins are loaded when the game starts." />
+    <Message Condition="'$(_HemisphereDeployed)' != 'false'" Importance="high"
+             Text="Hemisphere: $(AssemblyName) -> $(_HemispherePluginTarget)" />
+  </Target>
+</Project>

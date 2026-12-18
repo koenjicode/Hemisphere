@@ -1,0 +1,11 @@
+<Project>
+  <!-- Entry point of the Hemisphere.Plugin.Sdk MSBuild SDK: <Project Sdk="Hemisphere.Plugin.Sdk/x.y.z">.
+       Wraps Microsoft.NET.Sdk and adds the plugin defaults. They come first so Microsoft.NET.Sdk does not set its own
+       (AllowUnsafeBlocks=false, for one); a Directory.Build.props or the project file can still change them. -->
+  <PropertyGroup>
+    <UsingHemispherePluginSdk>true</UsingHemispherePluginSdk>
+  </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)..\targets\Hemisphere.Plugin.props" />
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+</Project>

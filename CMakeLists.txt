@@ -4,6 +4,7 @@
 #   dist/Hemisphere.asi
 #   dist/Hemisphere/Hemisphere.Host.dll (+ runtimeconfig, deps, Hemisphere.API, Reloaded.Hooks)
 #   dist/Hemisphere/plugins/<Name>/<Name>.dll
+#   dist/packages/Hemisphere.Plugin.Sdk.<version>.nupkg, Hemisphere.Templates.<version>.nupkg (for plugin creators)
 #
 #   cmake --preset default
 #   cmake --build --preset release
@@ -24,6 +25,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
 endif()
 
 option(HEMISPHERE_BUILD_SAMPLES "Build the sample plugins into dist/" ON)
+option(HEMISPHERE_BUILD_PACKAGES "Pack the plugin SDK and dotnet new templates into dist/packages" ON)
 set(HEMISPHERE_DIST_DIR "${CMAKE_SOURCE_DIR}/dist" CACHE PATH "Where the installable layout is written")
 
 find_program(DOTNET_EXECUTABLE dotnet REQUIRED)
@@ -70,4 +72,27 @@ if(HEMISPHERE_BUILD_SAMPLES)
         add_dependencies(HemisphereSample${plugin} ${_previous_sample})
         set(_previous_sample HemisphereSample${plugin})
     endforeach()
+endif()
+
+# ---- Packages for plugin creators ---------------------------------------------------------------------------
+# Hemisphere.Plugin.Sdk (what a plugin's <Project Sdk="..."> names) and Hemisphere.Templates (dotnet new hemisphere-plugin).
+if(HEMISPHERE_BUILD_PACKAGES)
+    set(_packages_dir "${HEMISPHERE_DIST_DIR}/packages")
+    add_custom_target(HemispherePackages ALL
+        COMMAND "${DOTNET_EXECUTABLE}" pack "${CMAKE_SOURCE_DIR}/sdk/Hemisphere.Plugin.Sdk/Hemisphere.Plugin.Sdk.csproj"
+                ${_dotnet_args} -o "${_packages_dir}"
+        COMMAND "${DOTNET_EXECUTABLE}" pack "${CMAKE_SOURCE_DIR}/templates/Hemisphere.Templates/Hemisphere.Templates.csproj"
+                ${_dotnet_args} -o "${_packages_dir}"
+        # NuGet never re-reads a version it has cached, so drop this version's cached copy: plugins built on this
+        # machine then pick up the package just packed.
+        COMMAND ${CMAKE_COMMAND} -DPACKAGE=hemisphere.plugin.sdk -DVERSION=${HEMISPHERE_VERSION}
+                -P "${CMAKE_SOURCE_DIR}/cmake/ClearPackageCache.cmake"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        COMMENT "Packing Hemisphere.Plugin.Sdk and Hemisphere.Templates to dist/packages"
+        VERBATIM)
+    if(HEMISPHERE_BUILD_SAMPLES)
+        add_dependencies(HemispherePackages ${_previous_sample})
+    else()
+        add_dependencies(HemispherePackages HemisphereManaged)
+    endif()
 endif()
