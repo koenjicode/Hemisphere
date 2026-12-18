@@ -1,3 +1,4 @@
+using Hemisphere.Data;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
@@ -192,6 +193,18 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
         {
             ArgumentNullException.ThrowIfNull(options);
             return Request(new ModeStep.Battle(options, setup ?? new BattleSetup()));
+        }
+
+        public override bool ApplyExtraProperty(BattlePlayer player, int propertyId, int value = 0)
+        {
+            ArgumentNullException.ThrowIfNull(player);
+            if (owner._framework.HasGameThread && !owner._framework.IsGameThread)
+            {
+                throw new InvalidOperationException(
+                    "Extra properties can only be applied on the game thread. Use IFramework.RunOnGameThread.");
+            }
+
+            return owner._hooks.ApplyExtraProperty(session, player, propertyId, value, owner._log);
         }
 
         private Task<T> Request<T>(ModeStep<T> step) =>

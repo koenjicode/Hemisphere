@@ -113,6 +113,17 @@ internal sealed unsafe partial class GameFlowHooks
     private MainMenuHooks? _mainMenu;
     private GameData? _gameData;
     private SceneId _lastScene;
+    private delegate* unmanaged<int*> _onlineMatchState;
+
+    // Online sequences (GameSequence.Mode) and the spectating scene; see TrackOnline.
+    private const int ModeWatching = 0x0E;
+    private const int ModePlayerMatchRoom = 0x12;
+    private const int ModeOnlineMatch = 0x13;
+    private const int ModePlayerMatch = 0x14;
+    private const uint SceneWatchingBattle = 0x0FC8A48B;
+
+    // Second int of the online match state: how matching started (2 normal, 3 group matching in the lobby).
+    private const int MatchStartGroup = 3;
 
     // A match made here wrote the health settings.
     private bool _healthWritten;
@@ -125,6 +136,11 @@ internal sealed unsafe partial class GameFlowHooks
 
     /// <summary>Raised on the game thread (from the framework queue, outside the game's fibers).</summary>
     public event Action<GameScreen>? ScreenChanged;
+
+    public OnlineState Online { get; private set; }
+
+    /// <summary>Raised on the game thread (from the framework queue, outside the game's fibers).</summary>
+    public event Action<OnlineState>? OnlineStateChanged;
 
     public void Install(Framework.Framework framework, MainMenuHooks mainMenu, GameData gameData, WidgetStore widgets, SigScanner scanner, GameAddresses addresses)
     {
@@ -142,6 +158,16 @@ internal sealed unsafe partial class GameFlowHooks
         _gameData = gameData;
         _mainMenu = mainMenu;
         _widgets = widgets;
+        if (addresses.TryGet(GameAddress.OnlineMatchState, out var onlineMatchState))
+        {
+            _onlineMatchState = (delegate* unmanaged<int*>)onlineMatchState;
+        }
+        else
+        {
+            Logger.Warning("No online match state on this game version: IGameFlow.OnlineMatch reports Ranked, Quick "
+                + "and Group matches as Other.");
+        }
+
         var updateScene = GameSequence.Addresses.UpdateScene.Value;
         if (updateScene == 0)
         {
@@ -895,8 +921,15 @@ internal sealed unsafe partial class GameFlowHooks
 
     private void Track(GameSequence* sequence)
     {
-        CurrentMode = (int)sequence->Mode;
+        var mode = (int)sequence->Mode;
+        var modeChanged = mode != CurrentMode;
+        CurrentMode = mode;
         var scene = sequence->CurrentScene;
+        if (modeChanged || scene != _lastScene)
+        {
+            TrackOnline(mode, scene);
+        }
+
         if (scene == _lastScene)
         {
             return;
@@ -913,6 +946,59 @@ internal sealed unsafe partial class GameFlowHooks
         CurrentScreen = screen;
         Logger.Info($"Game flow: mode 0x{CurrentMode:X}, screen {screen} (scene 0x{(uint)scene:X8}).");
         _framework?.RunOnGameThread(() => ScreenChanged?.Invoke(screen));
+    }
+
+    /// <summary>
+    /// Online matches run in sequences of their own (found from the sequence factory at +5D419E0 and the online lobby
+    /// menu's mode changes at +5CD6E60, 3.03): <see cref="ModeOnlineMatch"/> for matches made in the lobby (Ranked,
+    /// Quick, Group), <see cref="ModePlayerMatchRoom"/> and <see cref="ModePlayerMatch"/> for Player Match, and
+    /// <see cref="ModeWatching"/> for spectating (its sequence ends with WatchingEndScene). Ranked and Quick while
+    /// waiting for a match run Practice (mode 0x1E) with the match type already set, so the type alone is not enough.
+    /// </summary>
+    private void TrackOnline(int mode, SceneId scene)
+    {
+        var match = mode switch
+        {
+            ModePlayerMatchRoom or ModePlayerMatch => OnlineMatchType.Player,
+            ModeOnlineMatch => ReadMatchType(),
+            _ => OnlineMatchType.None,
+        };
+        var state = new OnlineState(match, mode == ModeWatching || (uint)scene == SceneWatchingBattle);
+        if (state == Online)
+        {
+            return;
+        }
+
+        Online = state;
+        Logger.Info($"Online: {state.Match}, spectating {state.IsSpectating} (mode 0x{mode:X}).");
+        _framework?.RunOnGameThread(() => OnlineStateChanged?.Invoke(state));
+    }
+
+    private OnlineMatchType ReadMatchType()
+    {
+        if (_onlineMatchState == null)
+        {
+            return OnlineMatchType.Other;
+        }
+
+        var state = _onlineMatchState();
+        if (state == null)
+        {
+            return OnlineMatchType.Other;
+        }
+
+        if (state[1] == MatchStartGroup)
+        {
+            return OnlineMatchType.Group;
+        }
+
+        return state[0] switch
+        {
+            1 => OnlineMatchType.Ranked,
+            2 => OnlineMatchType.Quick,
+            3 => OnlineMatchType.Player,
+            _ => OnlineMatchType.Other,
+        };
     }
 
     private static GameScreen ToScreen(SceneId scene) => scene switch

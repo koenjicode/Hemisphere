@@ -11,6 +11,7 @@ internal sealed class GameFlow : IGameFlow, IDisposable
     private readonly GameFlowHooks _hooks;
     private readonly IPluginLog _log;
     private readonly ScopedEvent<GameScreen> _screenChanged;
+    private readonly ScopedEvent<OnlineState> _onlineStateChanged;
 
     [ServiceConstructor]
     public GameFlow(GameFlowHooks hooks, IPluginLog log)
@@ -18,6 +19,8 @@ internal sealed class GameFlow : IGameFlow, IDisposable
         _hooks = hooks;
         _log = log;
         _screenChanged = new(h => hooks.ScreenChanged += h, h => hooks.ScreenChanged -= h, nameof(ScreenChanged), log);
+        _onlineStateChanged = new(
+            h => hooks.OnlineStateChanged += h, h => hooks.OnlineStateChanged -= h, nameof(OnlineStateChanged), log);
     }
 
     public int CurrentMode => _hooks.CurrentMode;
@@ -30,6 +33,16 @@ internal sealed class GameFlow : IGameFlow, IDisposable
         remove => _screenChanged.Remove(value);
     }
 
+    public OnlineMatchType OnlineMatch => _hooks.Online.Match;
+
+    public bool IsSpectating => _hooks.Online.IsSpectating;
+
+    public event Action<OnlineState>? OnlineStateChanged
+    {
+        add => _onlineStateChanged.Add(value);
+        remove => _onlineStateChanged.Remove(value);
+    }
+
     public Task<bool> OpenCharacterSelect(CharacterSelectOptions? options = null) =>
         _hooks.OpenCharacterSelect(options ?? new CharacterSelectOptions(), _log);
 
@@ -39,5 +52,9 @@ internal sealed class GameFlow : IGameFlow, IDisposable
         return _hooks.CreateBattle(options, _log);
     }
 
-    public void Dispose() => _screenChanged.Dispose();
+    public void Dispose()
+    {
+        _screenChanged.Dispose();
+        _onlineStateChanged.Dispose();
+    }
 }

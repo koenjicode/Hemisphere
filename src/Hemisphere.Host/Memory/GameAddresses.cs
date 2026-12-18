@@ -272,6 +272,13 @@ internal sealed class GameAddresses : IGameAddresses
         new(GameAddress.OptionsDescriptionBar,
             "48 89 5C 24 08 57 48 83 EC 20 48 8B 19 48 8B F9 FF 93 90 00 00 00 8B D0 48 8B CF FF 93 A0 00 00 00 48 85 C0 74 29",
             static (s, match) => s.ResolveRelative(match + 0x26, 3, 7)),
+
+        // OnlineMatchState at +58C6BB0 (3.03.05; +58BDDC0 in 3.03), through IsQuickMatch (+5CCAC40):
+        // `return *OnlineMatchState() == 2;`. The game names the types in a table (+798270): 1 "RankMatch2",
+        // 2 "QuickMatch", 3 "PlayerMatch". Lobby group matching (+5CBF7A0) writes 3 into the second int, 2 otherwise.
+        new(GameAddress.OnlineMatchState,
+            "48 83 EC 28 E8 ?? ?? ?? ?? 83 38 02 0F 94 C0 48 83 C4 28 C3",
+            static (s, match) => s.ResolveRelative(match + 4, 1, 5)),
     ];
 
     private readonly Dictionary<string, nint> _resolved = new(StringComparer.Ordinal);

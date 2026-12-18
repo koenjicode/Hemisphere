@@ -15,7 +15,7 @@ public interface IGame : IHemisphereService
 
     /// <summary>The game is connected to its online service, so the main menu's online entries can be used. This does not
     /// mean that an online match is running.</summary>
-    bool IsOnline { get; }
+    bool IsConnectedOnline { get; }
 
     /// <summary>The game's version, such as <c>3.03</c>. Empty when it can't be read.</summary>
     string Version { get; }

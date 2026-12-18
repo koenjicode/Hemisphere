@@ -166,6 +166,35 @@ public enum GameScreen
     Battle,
 }
 
+/// <summary>The kind of online match the player is in, from <see cref="IGameFlow.OnlineMatch"/>.</summary>
+public enum OnlineMatchType
+{
+    /// <summary>Not in an online match: offline, in the online lobby, or waiting for a match (Practice while
+    /// matching counts as Practice).</summary>
+    None,
+
+    /// <summary>Ranked Match.</summary>
+    Ranked,
+
+    /// <summary>Quick Match.</summary>
+    Quick,
+
+    /// <summary>Player Match: in a player match room or one of its battles.</summary>
+    Player,
+
+    /// <summary>Group Match: a match found through group matching in the online lobby.</summary>
+    Group,
+
+    /// <summary>An online match of a kind Hemisphere doesn't tell apart yet.</summary>
+    Other,
+}
+
+/// <summary>What <see cref="IGameFlow.OnlineStateChanged"/> reports: the online match and whether the player is
+/// spectating.</summary>
+/// <param name="Match">The online match the player is in.</param>
+/// <param name="IsSpectating">The player is watching someone else's match.</param>
+public readonly record struct OnlineState(OnlineMatchType Match, bool IsSpectating);
+
 /// <summary>
 /// The game's flow between screens: which mode and screen are running, and a call that opens character select for
 /// Versus, Tekken Ball or Practice.
@@ -190,6 +219,19 @@ public interface IGameFlow : IHemisphereService
 
     /// <summary>Raised on the game thread when <see cref="CurrentScreen"/> changes.</summary>
     event Action<GameScreen>? ScreenChanged;
+
+    /// <summary>
+    /// The online match the player is in: <see cref="OnlineMatchType.None"/> offline and in the online lobby, the kind
+    /// of match from when the game moves to it until the player is back in the lobby or the menus. Read from the
+    /// game's own matching state, so it covers the match's loading screen, battles and rematches.
+    /// </summary>
+    OnlineMatchType OnlineMatch { get; }
+
+    /// <summary>The player is watching someone else's online match (spectating), not playing in it.</summary>
+    bool IsSpectating { get; }
+
+    /// <summary>Raised on the game thread when <see cref="OnlineMatch"/> or <see cref="IsSpectating"/> changes.</summary>
+    event Action<OnlineState>? OnlineStateChanged;
 
     /// <summary>
     /// Opens character select from the main menu: the menu plays its exit, the game switches to the mode

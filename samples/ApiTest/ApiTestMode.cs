@@ -8,7 +8,8 @@ namespace ApiTest;
 /// option for each way to end a match, and for a few versions of the game's own end menu. The pause menu has an option for each
 /// thing a bind can do with the match. Every second match has Arcade's menus, with the pause menu edited instead of
 /// replaced. Both menus can change how the next match handles pausing, the win streak and skipping intros.</summary>
-public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui modal, IPluginLog log) : CustomGameMode
+public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui modal, IBattle battle, IPluginLog log)
+    : CustomGameMode
 {
     // What "Rules of the next match" chose. PauseMenu, StageText and the rest are added for each match.
     private BattleSetup _rules = new();
@@ -52,7 +53,7 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
                     {
                         Menus = number % 2 == 0 ? BattleMenus.Arcade : BattleMenus.Versus,
                         StageText = $"API Test {number}",
-                        PauseMenu = CreatePauseMenu(number % 2 == 0, () => pickAgain = true),
+                        PauseMenu = CreatePauseMenu(ctx, number % 2 == 0, () => pickAgain = true),
                         OnCompleted = match =>
                         {
                             LogResult(match);
@@ -93,7 +94,7 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
         log.Info("Mode: backed out of side select.");
     }
 
-    private PauseMenu CreatePauseMenu(bool edited, Action pickAgain)
+    private PauseMenu CreatePauseMenu(ModeContext ctx, bool edited, Action pickAgain)
     {
         if (edited)
         {
@@ -119,6 +120,7 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
             await ShowModal();
             match.Resume();
         }));
+        AddExtraPropertyTests(ctx, pauseMenu);
         pauseMenu.Add(new PauseMenuOption("Throw an exception", _ => throw new InvalidOperationException("On purpose.")));
         pauseMenu.Add(new PauseMenuOption("Choose how many", _ => ChoosePauseMenuSize(pauseMenu)));
         pauseMenu.Add(new PauseMenuOption("Restart match", match => match.Restart()));
@@ -132,6 +134,44 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
         pauseMenu.Add(PauseMenuItem.MainMenu);
         return pauseMenu;
     }
+
+    // Each option fires one extra property on the fighter you control (or its opponent) and resumes, so the effect shows. Health
+    // changes land on the next battle frame. Check by eye: the health bars, grey health, the weakened effect and HUD icon, and
+    // Heihachi's Warrior Instinct and stocks (Eddy, Lidia, Heihachi, Clive). The log has the values before and after.
+    private void AddExtraPropertyTests(ModeContext ctx, PauseMenu menu)
+    {
+        Add("Props: heal 30", self: true, ExtraPropertyId.Heal, 30);
+        Add("Props: self damage 30", self: true, ExtraPropertyId.SelfDamage, 30);
+        Add("Props: damage opponent 30", self: true, ExtraPropertyId.DamageOpponent, 30);
+        Add("Props: remove own grey health", self: true, ExtraPropertyId.RemoveRecoverableHealth, 200);
+        Add("Props: remove opponent's grey health", self: true, ExtraPropertyId.RemoveOpponentRecoverableHealth, 200);
+        Add("Props: weaken opponent", self: false, ExtraPropertyId.Weaken, 1);
+        Add("Props: remove opponent's weaken", self: false, ExtraPropertyId.Weaken, 0);
+        Add("Props: add a stock", self: true, ExtraPropertyId.AddStocks, 1);
+        Add("Props: Warrior Instinct on", self: true, ExtraPropertyId.WarriorInstinct, 1);
+        Add("Props: Warrior Instinct off", self: true, ExtraPropertyId.WarriorInstinct, 0);
+
+        void Add(string text, bool self, int id, int value) => menu.Add(new PauseMenuOption(text, match =>
+        {
+            var you = battle.LocalPlayer ?? battle.Players[0];
+            var target = self ? you : you?.Opponent;
+            if (target is null)
+            {
+                log.Warning("Props: no fighter to apply it to.");
+                match.Resume();
+                return;
+            }
+
+            log.Info($"Props: before 0x{id:X} ({value}) on {target}: {Describe(target)}.");
+            var applied = ctx.ApplyExtraProperty(target, id, value);
+            log.Info($"Props: applied {applied}; right after: {Describe(target)}.");
+            match.Resume();
+        }));
+    }
+
+    private static string Describe(BattlePlayer player) =>
+        $"health {player.Health:0}/{player.MaxHealth:0}, stocks >= 1 {player.CheckRequirement(RequirementId.StockLevelAtLeast, 1)}, " +
+        $"Warrior Instinct {player.CheckRequirement(RequirementId.WarriorInstinctActive, 1)}";
 
     // Adds options until the pause menu has as many as the player entered. They show the next time the player pauses.
     private Task ChoosePauseMenuSize(PauseMenu menu) => modal.ShowTextInput(new TextInputOptions

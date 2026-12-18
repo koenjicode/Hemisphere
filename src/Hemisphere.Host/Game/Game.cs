@@ -22,7 +22,7 @@ internal sealed unsafe class Game : IGame
 
     public string LanguageCode => Read().Code;
 
-    public bool IsOnline => _mainMenu.IsOnline();
+    public bool IsConnectedOnline => _mainMenu.IsOnline();
 
     public string Version => ExeVersion.Value;
 

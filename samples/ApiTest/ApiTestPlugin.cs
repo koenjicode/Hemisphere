@@ -67,10 +67,11 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Battle.OnHeatStarted += LogHeatStarted;
         Battle.OnHeatEnded += LogHeatEnded;
         GameFlow.ScreenChanged += LogScreen;
+        GameFlow.OnlineStateChanged += LogOnline;
         GameFlow.ScreenChanged += ReleaseMusic;
         Music.OnSongStarted += LogSong;
 
-        _mode = new ApiTestMode(GameData, Unlocks, Modal, Log);
+        _mode = new ApiTestMode(GameData, Unlocks, Modal, Battle, Log);
 
         AddOptionsTests();
 
@@ -656,6 +657,19 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Log.Info($"Camera: {PlayerSettings.Camera}");
         Log.Info($"Player: {PlayerSettings.Player}");
         Log.Info($"Fight Money: {PlayerStats.FightMoney}");
+
+        var highest = PlayerStats.GetHighestRankedFighter();
+        Log.Info($"Highest ranked fighter: {highest?.Fighter.Name ?? "none"}, rank {highest?.HighestRank}");
+        foreach (var fighter in GameData.Fighters)
+        {
+            // Only the fighters the player has played, to keep the log short.
+            if (PlayerStats.GetFighterStats(fighter) is { } stats
+                && stats.RankedMatch.Battles + stats.QuickMatch.Battles + stats.PlayerMatch.Battles + stats.GroupMatch.Battles
+                + stats.ArcadeBattle.Battles + stats.ArcadeQuest.Battles > 0)
+            {
+                Log.Info($"{fighter.Name}: {stats}");
+            }
+        }
     }
 
     /// <summary>A type of the plugin's own, saved as a key.</summary>
@@ -720,7 +734,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     private void TestGame()
     {
         // Check by eye: the version, the Steam language of the game, and the connection.
-        Log.Info($"Version {Game.Version}, texts in {Game.Language} ({Game.LanguageCode}), {(Game.IsOnline ? "online" : "offline")}.");
+        Log.Info($"Version {Game.Version}, texts in {Game.Language} ({Game.LanguageCode}), {(Game.IsConnectedOnline ? "online" : "offline")}.");
         Check("The version is known", Game.Version.Length > 0);
         Check("The language is known", Game.Language != GameLanguage.Unknown && Game.LanguageCode.Length > 0);
     }
@@ -808,8 +822,10 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
             Log.Info($"Battle: {Side(i)} is {player.Fighter?.Name ?? "unknown"}, health {player.Health:0} of {player.MaxHealth:0}.");
 
-            // Check by eye: Kuma and Panda are bears, Jack-8 and Fahkumram are big, Panda is female, Jack-8 and Azazel are None.
-            Log.Info($"Battle: {Side(i)} gender {player.Gender}, big {player.IsBig}, bear {player.IsBear}.");
+            // Check by eye: Kuma and Panda are bears, Jack-8 and Fahkumram are big, Panda is female, Jack-8 and Azazel are neither.
+            Log.Info($"Battle: {Side(i)} male {player.CheckRequirement(RequirementId.IsMale)}, " +
+                     $"female {player.CheckRequirement(RequirementId.IsFemale)}, big {player.CheckRequirement(RequirementId.IsBig)}, " +
+                     $"bear {player.CheckRequirement(RequirementId.IsBear)}, opponent bear {player.CheckRequirement(RequirementId.OpponentIsBear)}.");
             Check($"Players[{i}] has its own index, a fighter and an address", player.Index == i && player.Fighter is not null && player.Address != 0);
 
             Check($"Players[{i}] has health", player.Health > 0 && player.Health <= player.MaxHealth);
@@ -869,6 +885,9 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
         Check("A player kept from the last match is no longer valid", _lastPlayer is { IsValid: false, Health: 0, Fighter: null });
     }
+
+    private void LogOnline(OnlineState state) =>
+        Log.Info($"Online: {state.Match}, spectating {state.IsSpectating} (mode 0x{GameFlow.CurrentMode:X}).");
 
     private void LogScreen(GameScreen screen) => Log.Info($"Screen: {screen} (mode {GameFlow.CurrentMode}).");
 
@@ -999,6 +1018,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Battle.OnHeatStarted -= LogHeatStarted;
         Battle.OnHeatEnded -= LogHeatEnded;
         GameFlow.ScreenChanged -= LogScreen;
+        GameFlow.OnlineStateChanged -= LogOnline;
         GameFlow.ScreenChanged -= ReleaseMusic;
         Music.OnSongStarted -= LogSong;
 

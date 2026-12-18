@@ -186,4 +186,8 @@ public static class GameAddress
 
     /// <summary>The pointer variable of the description bar at the bottom of the Options pages.</summary>
     public const string OptionsDescriptionBar = "Options.DescriptionBar";
+
+    /// <summary><c>int* OnlineMatchState()</c>: the online matching state (a lazily built static). Its first int is the
+    /// match type (1 Ranked, 2 Quick, 3 Player), the second how matching started (3 for group matching).</summary>
+    public const string OnlineMatchState = "Online.MatchState";
 }

@@ -88,6 +88,24 @@ public abstract class ModeContext
     /// Arcade's win window (<see cref="BattleMenus.Arcade"/>). A rematch plays the same match again first. Every other way out,
     /// such as Main menu on the pause menu, ends the mode: the task is then cancelled, see <see cref="CustomGameMode.RunAsync"/>.</returns>
     public abstract Task Battle(BattleOptions options, BattleSetup? setup = null);
+
+    /// <summary>Fires a moveset extra property on a fighter, through the same game code a move uses: healing, damage, stocks,
+    /// statuses and the rest.</summary>
+    /// <param name="player">The fighter the property runs on. Properties that affect "the opponent" affect the other
+    /// fighter.</param>
+    /// <param name="propertyId">What to do, such as <see cref="ExtraPropertyId.Heal"/>. Other IDs can be passed as numbers;
+    /// they must be 0x8000 or more.</param>
+    /// <param name="value">The property's parameter, such as the health to heal.</param>
+    /// <returns>True when the property was handed to the game. False when no battle of this mode is running, the fighter is
+    /// not in it, or the player is in an online match (nothing is done online).</returns>
+    /// <remarks>Game thread only, while one of this mode's battles runs. Health changes (damage, healing) are applied by the
+    /// game on the next battle frame, so they wait while the game is paused. Some properties have conditions of their own in
+    /// the game, such as being skipped for certain fighters or modes.</remarks>
+    /// <example><code>
+    /// ctx.ApplyExtraProperty(player, ExtraPropertyId.Heal, 20);
+    /// ctx.ApplyExtraProperty(player.Opponent!, ExtraPropertyId.Weaken, 1);
+    /// </code></example>
+    public abstract bool ApplyExtraProperty(BattlePlayer player, int propertyId, int value = 0);
 }
 
 /// <summary>The menus and HUD of one match in a <see cref="CustomGameMode"/>, and what happens when it is
