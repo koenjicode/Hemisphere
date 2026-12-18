@@ -46,6 +46,7 @@ internal sealed unsafe class OptionsMenuHooks
     private const int PageUsesOtherSource = 0x0C; // bool: rows come from somewhere else than the table lookup
     private const int PageDecideHandler = 0x50; // std::function impl pointer, called (impl, const int* index)
     private const int PageSelectHandler = 0x90;
+    private const int ValueChangeSound = 0x111; // what the Options screens play on left/right (and on cursor moves)
     private const int PageRows = 0x158;         // std::vector of table rows (OptionsItemRow, 0x68 bytes)
     private const int RowSize = 0x68;
     private const int StdFunctionCall = 0x10;   // vtable slot of std::function's impl: call(impl, args...)
@@ -141,6 +142,7 @@ internal sealed unsafe class OptionsMenuHooks
         public bool InZone { get; set; }
         public int ZoneIndex { get; set; } = -1;
         public bool Busy { get; set; }
+        public bool Started { get; set; } // the screen has placed its cursor once
         public nint Fiber { get; set; } // the screen's, seen when it moves the cursor; 0 until then
         public long RestorePressedTick { get; set; } = -1;
 
@@ -636,7 +638,8 @@ internal sealed unsafe class OptionsMenuHooks
 
         session.LastGameIndex = index;
         var fiber = _modal!.CurrentFiber;
-        if (session.Fiber != fiber)
+        // Only the screen's own calls tell its fiber: Hemisphere's own Select calls (Leave) run on the main fiber.
+        if (fiber != 0 && fiber != _modal.MainFiber && session.Fiber != fiber)
         {
             session.Fiber = fiber;
             if (session.HasPluginRows || session.Hides.Count != 0)
@@ -653,9 +656,43 @@ internal sealed unsafe class OptionsMenuHooks
             return;
         }
 
+        if (!session.Started)
+        {
+            session.Started = true;
+            if (StartsOnPluginRow(session, target) is { } first)
+            {
+                // Plugin rows above the screen's first row: the page opens on the topmost one, as the game's pages open on
+                // their first row. The screen keeps its cursor on its own row underneath, as whenever a plugin row is chosen.
+                session.InZone = true;
+                session.ZoneIndex = 0;
+                _select!.Original(widget, 0);
+                _actions.Enqueue(() => Enter(session, first, 0)); // the description, outside the screen's fiber
+                return;
+            }
+        }
+
         session.InZone = false;
         session.ZoneIndex = -1;
         _select!.Original(widget, target);
+    }
+
+    /// <summary>The topmost row, when the screen's first cursor lands on its first row and only plugin rows are above it.</summary>
+    private static Row? StartsOnPluginRow(Session session, int target)
+    {
+        if (target <= 0 || target >= session.Slots.Count)
+        {
+            return null;
+        }
+
+        for (var i = 0; i < target; i++)
+        {
+            if (session.Slots[i].Row is not { Removed: false })
+            {
+                return null;
+            }
+        }
+
+        return session.Slots[0].Row;
     }
 
     private void OnSetInvalid(nint widget, int index, byte invalid)
@@ -999,12 +1036,14 @@ internal sealed unsafe class OptionsMenuHooks
             row.Value = value;
         }
 
+        MusicPlayer.PlaySoundEffect(ValueChangeSound); // the game's screens play it themselves for their own rows
         ShowValue(session, row, widgetIndex);
-        Raise(row, value);
+        Raise(session, row, value);
     }
 
-    private void Raise(Row row, int value)
+    private void Raise(Session session, Row row, int value)
     {
+        _modal!.CallingScreenFiber = session.Fiber; // a modal from the handler holds the page still, as for buttons
         try
         {
             switch (row.Options)
@@ -1020,6 +1059,10 @@ internal sealed unsafe class OptionsMenuHooks
         catch (Exception ex)
         {
             row.Log.Error($"Options row '{row.Options.Text}' change handler failed.", ex);
+        }
+        finally
+        {
+            _modal.CallingScreenFiber = 0;
         }
     }
 
@@ -1098,7 +1141,7 @@ internal sealed unsafe class OptionsMenuHooks
             }
 
             ShowValue(row);
-            Raise(row, value);
+            Raise(session, row, value);
         }
     }
 
