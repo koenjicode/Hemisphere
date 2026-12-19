@@ -262,6 +262,9 @@ internal sealed unsafe class ModalHooks
     /// <summary>The fiber the game thread is running now (0 when unknown).</summary>
     public nint CurrentFiber => _currentFiber == null ? 0 : _currentFiber();
 
+    /// <summary>Whether the fiber running now is held by a modal (its menu pad reads are blanked). Game thread.</summary>
+    public bool IsCurrentFiberBlocked => _blocked.Count != 0 && _blocked.ContainsKey(CurrentFiber);
+
     /// <summary>Whether menu pad reads go through <see cref="MenuPadFilter"/>.</summary>
     public bool IsMenuPadHooked { get; private set; }
 

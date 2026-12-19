@@ -191,6 +191,11 @@ public static class GameAddress
     /// <summary>The pointer variable of the description bar at the bottom of the Options pages.</summary>
     public const string OptionsDescriptionBar = "Options.DescriptionBar";
 
+    /// <summary><c>void SoundScreen_Update(screen*, void*, bool* moved, bool* changed, bool* decided, bool* closed)</c>: the
+    /// per-frame input step of the Sound Settings screens. It reads the menu buttons straight from <see cref="PadManager"/>
+    /// (menu slot pressed bits, +0x604) rather than through the menu pad, and moves its own cursor (+0x40, 0 to 6).</summary>
+    public const string OptionsSoundScreenUpdate = "OptionsMenu.SoundScreenUpdate";
+
     /// <summary><c>int* OnlineMatchState()</c>: the online matching state (a lazily built static). Its first int is the
     /// match type (1 Ranked, 2 Quick, 3 Player), the second how matching started (3 for group matching).</summary>
     public const string OnlineMatchState = "Online.MatchState";

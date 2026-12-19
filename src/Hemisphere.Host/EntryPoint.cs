@@ -132,6 +132,7 @@ public static class EntryPoint
 
         _modalHooks = new ModalHooks();
         _modalHooks.Install(addresses, _mainMenuHooks, _framework);
+        _mainMenuHooks.Modals = _modalHooks; // entry handlers' modals hold the menu
 
         var widgets = new WidgetStore(_framework);
         _gameFlowHooks = new GameFlowHooks();

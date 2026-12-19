@@ -280,6 +280,12 @@ internal sealed class GameAddresses : IGameAddresses
             "48 89 5C 24 08 57 48 83 EC 20 48 8B 19 48 8B F9 FF 93 90 00 00 00 8B D0 48 8B CF FF 93 A0 00 00 00 48 85 C0 74 29",
             static (s, match) => s.ResolveRelative(match + 0x26, 3, 7)),
 
+        // SoundScreen_Update at +60067A0 (3.03.05; +5FF9620 in 3.03): vtable +0x40 of the Sound Settings screen classes. Starts
+        // with `call GetPadManager; mov eax, [rax+0x604]`.
+        new(GameAddress.OptionsSoundScreenUpdate,
+            "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 30 49 8B F1 49 8B F8 48 8B D9 E8 ?? ?? ?? ?? 8B 80 04 06 00 00",
+            static (_, match) => match),
+
         // OnlineMatchState at +58C6BB0 (3.03.05; +58BDDC0 in 3.03), through IsQuickMatch (+5CCAC40):
         // `return *OnlineMatchState() == 2;`. The game names the types in a table (+798270): 1 "RankMatch2",
         // 2 "QuickMatch", 3 "PlayerMatch". Lobby group matching (+5CBF7A0) writes 3 into the second int, 2 otherwise.

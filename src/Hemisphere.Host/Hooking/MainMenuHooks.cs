@@ -675,6 +675,9 @@ internal sealed unsafe class MainMenuHooks
 
     private Framework.Framework? _framework;
 
+    /// <summary>Set after the modal hooks are installed, so a modal from an entry's handler holds the menu still.</summary>
+    public ModalHooks? Modals { get; set; }
+
     /// <summary>Runs when an entry's item is chosen. 1 when that is all; 0 to go on to the game's online action.</summary>
     private byte OnItemAction(nint item)
     {
@@ -689,8 +692,28 @@ internal sealed unsafe class MainMenuHooks
 
             if (IsOnline() || !NeedsInternet(entry))
             {
-                // This runs in the menu's fiber, where plugin code isn't safe: the handlers run on the next frame.
-                _framework!.RunOnGameThread(entry.RaiseTriggered);
+                // This runs in the menu's fiber, where plugin code isn't safe: the handlers run on the next frame. Modals they
+                // ask for (also after an await) still hold this menu's fiber, as from a menu action.
+                var menuFiber = Modals?.CurrentFiber ?? 0;
+                _framework!.RunOnGameThread(() =>
+                {
+                    if (Modals is { } modals && menuFiber != 0 && menuFiber != modals.MainFiber)
+                    {
+                        modals.CallingScreenFiber = menuFiber;
+                        try
+                        {
+                            entry.RaiseTriggered();
+                        }
+                        finally
+                        {
+                            modals.CallingScreenFiber = 0;
+                        }
+                    }
+                    else
+                    {
+                        entry.RaiseTriggered();
+                    }
+                });
                 return 1;
             }
 

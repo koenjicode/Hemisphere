@@ -89,6 +89,12 @@ internal sealed unsafe class OptionsMenuHooks
     [Function(CallingConventions.Microsoft)]
     public delegate nint AllowFn(nint closure, int* index, int* step);
 
+    [Function(CallingConventions.Microsoft)]
+    public delegate void SoundScreenUpdateFn(nint screen, nint context, nint moved, nint changed, nint decided, nint closed);
+
+    // Pad manager: the menu slot's pressed bits (slot 3 of 0xC4 bytes from +0x3B0, pressed at +8 in a slot).
+    private const int MenuPressedBits = 0x3B8 + 3 * 0xC4;
+
     /// <summary>A plugin row, host side.</summary>
     internal sealed class Row
     {
@@ -184,6 +190,8 @@ internal sealed unsafe class OptionsMenuHooks
     private Hook<ForwardFn>? _decideForward;
     private Hook<ForwardFn>? _selectForward;
     private Hook<AllowFn>? _allowForward;
+    private Hook<SoundScreenUpdateFn>? _soundScreenUpdate;
+    private nint _padManager; // address of the pad manager pointer variable
     private delegate* unmanaged<nint, int, void> _pageSelect;
     private nint _descriptionBar; // address of the bar's pointer variable
     private PadReader? _pad;
@@ -248,6 +256,20 @@ internal sealed unsafe class OptionsMenuHooks
         _decideForward.Enable();
         _selectForward.Enable();
         _allowForward.Enable();
+
+        // The Sound Settings screens read the pad themselves, past the menu pad reads that FilterMenuPad sees.
+        if (addresses.TryGet(GameAddress.OptionsSoundScreenUpdate, out var soundScreenUpdate)
+            && addresses.TryGet(GameAddress.PadManager, out var padManager))
+        {
+            _padManager = padManager;
+            _soundScreenUpdate = new Hook<SoundScreenUpdateFn>(soundScreenUpdate, OnSoundScreenUpdate);
+            _soundScreenUpdate.Enable();
+        }
+        else
+        {
+            Logger.Warning($"No {GameAddress.OptionsSoundScreenUpdate} on this game version: plugin rows on Sound Settings "
+                + "can only be reached with the mouse, and modals do not hold that page.");
+        }
 
         _widgets = widgets;
         modal.MenuPadFilter = FilterMenuPad;
@@ -841,6 +863,69 @@ internal sealed unsafe class OptionsMenuHooks
         catch (Exception ex)
         {
             Logger.Error("Options menu pad filter failed.", ex);
+            return bits;
+        }
+    }
+
+    /// <summary>The Sound Settings screens' input step, which reads the menu slot's pressed bits from the pad manager directly:
+    /// they get the same treatment as a menu pad read (<see cref="FilterMenuPad"/>), and nothing while a modal holds the page.
+    /// The bits are put back right after.</summary>
+    private void OnSoundScreenUpdate(nint screen, nint context, nint moved, nint changed, nint decided, nint closed)
+    {
+        var manager = _padManager == 0 ? 0 : *(nint*)_padManager;
+        if (manager == 0)
+        {
+            _soundScreenUpdate!.Original(screen, context, moved, changed, decided, closed);
+            return;
+        }
+
+        var word = (uint*)(manager + MenuPressedBits);
+        var saved = *word;
+        var bits = SoundScreenBits(saved);
+        if (bits == saved)
+        {
+            _soundScreenUpdate!.Original(screen, context, moved, changed, decided, closed);
+            return;
+        }
+
+        *word = bits;
+        try
+        {
+            _soundScreenUpdate!.Original(screen, context, moved, changed, decided, closed);
+        }
+        finally
+        {
+            *word = saved;
+        }
+    }
+
+    private uint SoundScreenBits(uint bits)
+    {
+        try
+        {
+            if (_modal!.IsCurrentFiberBlocked)
+            {
+                return 0;
+            }
+
+            var session = Top;
+            if (session is null || session.TitleKey != OptionPageKey.SoundSettings
+                || (!session.HasPluginRows && session.Hides.Count == 0))
+            {
+                return bits;
+            }
+
+            if (_decidedTick != _tick)
+            {
+                _decidedTick = _tick;
+                Decide(session);
+            }
+
+            return (bits & ~_strip) | _inject;
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Sound Settings pad filter failed.", ex);
             return bits;
         }
     }
