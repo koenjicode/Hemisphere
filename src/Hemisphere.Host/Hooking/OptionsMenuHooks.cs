@@ -784,7 +784,7 @@ internal sealed unsafe class OptionsMenuHooks
 
             session.InZone = true;
             session.ZoneIndex = widgetIndex;
-            _actions.Enqueue(() => Enter(session, row, widgetIndex));
+            _actions.Enqueue(() => Enter(session, row, widgetIndex, playSound: true));
             return 0;
         }
 
@@ -967,7 +967,7 @@ internal sealed unsafe class OptionsMenuHooks
                 if (session.Slots[next].Row is { } nextRow)
                 {
                     session.ZoneIndex = next;
-                    _actions.Enqueue(() => Enter(session, nextRow, next));
+                    _actions.Enqueue(() => Enter(session, nextRow, next, playSound: true));
                 }
                 else
                 {
@@ -1003,7 +1003,7 @@ internal sealed unsafe class OptionsMenuHooks
             _strip = up | down;
             session.InZone = true;
             session.ZoneIndex = target;
-            _actions.Enqueue(() => Enter(session, targetRow, target));
+            _actions.Enqueue(() => Enter(session, targetRow, target, playSound: true));
         }
     }
 
@@ -1054,7 +1054,9 @@ internal sealed unsafe class OptionsMenuHooks
 
     private bool IsOpen(Session session) => _byPage.TryGetValue(session.Page, out var open) && open == session && session.Widget != 0;
 
-    private void Enter(Session session, Row row, int widgetIndex)
+    /// <summary>Puts the widget's cursor on a plugin row and shows its description. <paramref name="playSound"/> plays the
+    /// cursor sound, as the game's screens do when their cursor moves (not when a page opens on a row).</summary>
+    private void Enter(Session session, Row row, int widgetIndex, bool playSound = false)
     {
         if (!IsOpen(session))
         {
@@ -1063,6 +1065,10 @@ internal sealed unsafe class OptionsMenuHooks
 
         _select!.Original(session.Widget, widgetIndex);
         ShowDescription(row);
+        if (playSound)
+        {
+            MusicPlayer.PlaySoundEffect(ValueChangeSound); // the screens play the same sound for value changes and cursor moves
+        }
     }
 
     private void Leave(Session session, int gameIndex)
