@@ -168,6 +168,9 @@ public static class OptionRowKey
     /// <summary>"Change Player Name", the first row of Player Settings.</summary>
     public const string ChangePlayerName = "TEXT_000_UI_GAMEOPTIONS_242";
 
+    /// <summary>"Subtitles" (Sound Settings), the row before Restore Default Settings.</summary>
+    public const string Subtitles = "TEXT_000_UI_GAMEOPTIONS_056";
+
     /// <summary>"Display Opponent's Special Style UI", the row after Change Player Name (Player Settings).</summary>
     public const string DisplayOpponentSpecialStyle = "TEXT_010_UI_GAMEOPTIONS_006";
 }
