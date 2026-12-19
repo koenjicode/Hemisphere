@@ -286,6 +286,27 @@ internal sealed class GameAddresses : IGameAddresses
             "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 30 49 8B F1 49 8B F8 48 8B D9 E8 ?? ?? ?? ?? 8B 80 04 06 00 00",
             static (_, match) => match),
 
+        // OptionsTopList_Build at +5F12D30 (3.03.05; +5F05F20 in 3.03): gets table 0x42 right after the prologue.
+        new(GameAddress.OptionsTopListBuild,
+            "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57 48 8D AC 24 10 FF FF FF 48 81 EC F0 01 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 E0 00 00 00 4C 8B F9 BA 42 00 00 00",
+            static (_, match) => match),
+
+        // In the Options scene state (+5CD9EA0 in 3.03): the default of the switch on the picked entry,
+        // `mov [rbx+2Ch], 30h; jmp check`, at +5CE5333 (3.03.05; +5CDA143 in 3.03), and the two cases after it.
+        new(GameAddress.OptionsSceneUnknownEntry,
+            "C7 43 2C 30 00 00 00 EB 10 C7 43 2C 38 00 00 00 EB 07 C7 43 2C 3B 00 00 00 39 6B 2C 75 32",
+            static (_, match) => match),
+
+        // OptionsPage_Construct at +5F0AB60 (3.03.05; +5EFDDD0 in 3.03), called by the factory +6024400 after GameAlloc(0x1C0).
+        new(GameAddress.OptionsPageConstruct,
+            "48 89 5C 24 18 48 89 74 24 20 48 89 4C 24 08 57 48 83 EC 20 48 8B D9 33 F6 89 71 08 40 88 71 0C 89 71 10 48 89 71 50 48 89 B1 90 00 00 00",
+            static (_, match) => match),
+
+        // Fiber_Wait at +1768100 (3.03.05; +1767CF0 in 3.03).
+        new(GameAddress.FiberWait,
+            "40 53 48 83 EC 20 48 8B D9 48 8B 49 20 89 51 18",
+            static (_, match) => match),
+
         // OnlineMatchState at +58C6BB0 (3.03.05; +58BDDC0 in 3.03), through IsQuickMatch (+5CCAC40):
         // `return *OnlineMatchState() == 2;`. The game names the types in a table (+798270): 1 "RankMatch2",
         // 2 "QuickMatch", 3 "PlayerMatch". Lobby group matching (+5CBF7A0) writes 3 into the second int, 2 otherwise.

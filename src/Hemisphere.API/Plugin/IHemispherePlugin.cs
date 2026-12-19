@@ -6,7 +6,9 @@ namespace Hemisphere.Plugin;
 /// <summary>
 /// Entry point of a plugin. Hemisphere creates one instance of each public, non-abstract class that implements
 /// this interface, fills its services, calls <see cref="Initialize"/> on the game thread, and calls
-/// <see cref="IDisposable.Dispose"/> when the plugin is unloaded.
+/// <see cref="IDisposable.Dispose"/> when the plugin is unloaded. A plugin that needs the game further along (its texts
+/// loaded, the main menu, an online login) marks its class with <see cref="LoadWhenAttribute"/>, and Initialize runs once
+/// the game gets there.
 /// </summary>
 /// <remarks>
 /// <para>Services (interfaces that extend <see cref="IHemisphereService"/>) reach a plugin through
@@ -21,7 +23,8 @@ public interface IHemispherePlugin : IDisposable
     /// <summary>Display name used in logs.</summary>
     string Name { get; }
 
-    /// <summary>Called once after construction and service injection, on the game thread.</summary>
+    /// <summary>Called once after construction and service injection, on the game thread: on the first engine tick, or
+    /// later when the class has <see cref="LoadWhenAttribute"/>s.</summary>
     /// <param name="pluginInterface">The plugin's name and folder.</param>
     void Initialize(IHemispherePluginInterface pluginInterface);
 }

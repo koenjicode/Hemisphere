@@ -7,6 +7,7 @@ namespace PluginNamespaceName;
 
 /// <summary>The plugin. Hemisphere finds it because it implements <see cref="IHemispherePlugin"/>, fills the
 /// <see cref="PluginServiceAttribute"/> properties, then calls <see cref="Initialize"/>.</summary>
+// To start later, once the game is further along, add for example [LoadWhen(GameState.MainMenuReached)].
 public sealed class PluginClassName : IHemispherePlugin
 {
     [PluginService] private IPluginLog Log { get; set; } = null!;

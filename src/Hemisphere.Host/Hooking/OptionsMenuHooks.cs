@@ -35,7 +35,7 @@ namespace Hemisphere.Host.Hooking;
 /// </list>
 /// Layouts are from static analysis of the 3.03 build, checked against the build with PE timestamp 1794591136.
 /// </summary>
-internal sealed unsafe class OptionsMenuHooks
+internal sealed unsafe partial class OptionsMenuHooks
 {
     private const string TextIdPrefix = "HEMI_OPT_";
     private const int OptionsTableId = 0x42;
@@ -139,6 +139,12 @@ internal sealed unsafe class OptionsMenuHooks
     {
         public required nint Page { get; init; }
         public required string TitleKey { get; init; }
+
+        /// <summary>For a plugin page (opened from the top list), the page; its rows are all plugin rows.</summary>
+        public PluginPage? PluginPage { get; init; }
+
+        /// <summary>A plugin page has been shown its first row, button help and Opened event.</summary>
+        public bool PluginPageStarted { get; set; }
         public nint Widget { get; set; }
         public List<Row> Rows { get; } = [];
         public List<Hidden> Hides { get; } = [];
@@ -277,6 +283,7 @@ internal sealed unsafe class OptionsMenuHooks
         modal.HideMenu = HideTopPage;
         framework.Update += OnUpdate;
         IsInstalled = true;
+        InstallPages(addresses);
     }
 
     // ---- Registry (any thread) ----
@@ -391,14 +398,18 @@ internal sealed unsafe class OptionsMenuHooks
             Logger.Error("Preparing an Options page failed.", ex);
         }
 
-        _building = session;
-        try
+        // A plugin page builds from Hemisphere's record; its rows go in below, like rows at the end of a game page.
+        if (!BuildPluginPage(pageImpl, session))
         {
-            _build!.Original(pageImpl);
-        }
-        finally
-        {
-            _building = null;
+            _building = session;
+            try
+            {
+                _build!.Original(pageImpl);
+            }
+            finally
+            {
+                _building = null;
+            }
         }
 
         if (session is null)
@@ -424,9 +435,11 @@ internal sealed unsafe class OptionsMenuHooks
             return null;
         }
 
-        var titleKey = *(byte*)(page + PageUsesOtherSource) == 0 ? FindTitleKey(*(uint*)(page + PagePageId)) : null;
+        var plugin = *(byte*)(page + PageUsesOtherSource) == 0 ? FindPage(*(uint*)(page + PagePageId)) : null;
+        var titleKey = plugin?.Key
+            ?? (*(byte*)(page + PageUsesOtherSource) == 0 ? FindTitleKey(*(uint*)(page + PagePageId)) : null);
         Forget(page);
-        var session = new Session { Page = page, TitleKey = titleKey ?? "" };
+        var session = new Session { Page = page, TitleKey = titleKey ?? "", PluginPage = plugin };
         List<Row> rows;
         List<Hidden> hides;
         lock (_gate)
@@ -869,7 +882,7 @@ internal sealed unsafe class OptionsMenuHooks
         try
         {
             var session = Top;
-            if (session is null || (!session.HasPluginRows && session.Hides.Count == 0)
+            if (session is null || session.PluginPage is not null || (!session.HasPluginRows && session.Hides.Count == 0)
                 || session.Fiber == 0 || _modal!.CurrentFiber != session.Fiber)
             {
                 return bits;
@@ -1078,6 +1091,15 @@ internal sealed unsafe class OptionsMenuHooks
             {
                 Logger.Error("Options menu action failed.", ex);
             }
+        }
+
+        try
+        {
+            DrivePluginPage();
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Options plugin page update failed.", ex);
         }
     }
 

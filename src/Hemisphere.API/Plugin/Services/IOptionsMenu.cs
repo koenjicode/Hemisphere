@@ -2,7 +2,8 @@ using Hemisphere.Helper;
 
 namespace Hemisphere.Plugin.Services;
 
-/// <summary>Adds rows to the pages of the game's Options menu, and hides the game's own rows.</summary>
+/// <summary>Adds rows to the pages of the game's Options menu, hides the game's own rows, and adds pages of the plugin's own to
+/// the top Options list.</summary>
 /// <remarks>
 /// Pages and rows are known by their text keys, which do not change with the language: <see cref="OptionPageKey"/> and
 /// <see cref="OptionRowKey"/> name the common ones. The game keeps several versions of most pages (by platform, and by
@@ -17,6 +18,33 @@ public interface IOptionsMenu : IHemisphereService
     /// <summary>A page of the Options menu, by the text key of its title.</summary>
     /// <param name="titleKey">An <see cref="OptionPageKey"/>, or the title's text key from the game's text tables.</param>
     IOptionPage Page(string titleKey);
+
+    /// <summary>Adds an entry to the top Options list (beside Game Option Settings, Player Settings, ...) that opens a page of the
+    /// plugin's own. The page looks like the game's settings pages and takes the same rows; Cancel goes back to the list.</summary>
+    /// <remarks>The entry shows the next time the list opens, and is removed when the page is disposed or the plugin unloads.
+    /// A page that is open then closes. Plugin pages are used with the pad or keyboard.</remarks>
+    IOptionPluginPage AddPage(OptionPageOptions options);
+}
+
+/// <summary>A plugin's own page, opened from its entry in the top Options list.</summary>
+public interface IOptionPluginPage : IOptionPage, IDisposable
+{
+    /// <summary>Raised on the game thread when the page has opened.</summary>
+    event Action? Opened;
+}
+
+/// <summary>A plugin page and its entry in the top Options list.</summary>
+public sealed class OptionPageOptions
+{
+    /// <summary>Text of the entry in the list, also the page's title.</summary>
+    public required HemisphereText Title { get; init; }
+
+    /// <summary>Text shown at the bottom while the cursor is on the entry. Empty when not set.</summary>
+    public HemisphereText? Description { get; init; }
+
+    /// <summary>The entry of the list this one goes just before, by its text key (<see cref="OptionTopKey"/>). When that entry is
+    /// not in the list, the entry goes at the end. Entries that go before the same one keep the order they were added in.</summary>
+    public string InsertBefore { get; init; } = OptionTopKey.EndUserLicense;
 }
 
 /// <summary>One page of the Options menu, in all its versions.</summary>
@@ -141,6 +169,52 @@ public static class OptionPageKey
 
     /// <summary>"Player Settings".</summary>
     public const string PlayerSettings = "TEXT_000_UI_GAMEOPTIONS_199";
+}
+
+/// <summary>Text keys of the entries of the top Options list.</summary>
+public static class OptionTopKey
+{
+    /// <summary>"Game Option Settings".</summary>
+    public const string GameOptions = "TEXT_000_UI_GAMEOPTIONS_000";
+
+    /// <summary>"Sound Settings".</summary>
+    public const string SoundSettings = "TEXT_000_UI_GAMEOPTIONS_001";
+
+    /// <summary>"Controller Setup".</summary>
+    public const string ControllerSetup = "TEXT_000_UI_GAMEOPTIONS_002";
+
+    /// <summary>"Camera Settings".</summary>
+    public const string CameraSettings = "TEXT_006_UI_GAMEOPTIONS_001";
+
+    /// <summary>"Button Mapping".</summary>
+    public const string ButtonMapping = "TEXT_000_UI_GAMEOPTIONS_005";
+
+    /// <summary>"Screen Settings".</summary>
+    public const string ScreenSettings = "TEXT_000_UI_GAMEOPTIONS_004";
+
+    /// <summary>"Graphics Settings".</summary>
+    public const string GraphicsSettings = "TEXT_000_UI_GAMEOPTIONS_006";
+
+    /// <summary>"Player Settings".</summary>
+    public const string PlayerSettings = "TEXT_000_UI_GAMEOPTIONS_199";
+
+    /// <summary>"End User License", the first entry after the settings.</summary>
+    public const string EndUserLicense = "TEXT_000_UI_GAMEOPTIONS_153";
+
+    /// <summary>"Privacy Policy".</summary>
+    public const string PrivacyPolicy = "TEXT_000_UI_GAMEOPTIONS_154";
+
+    /// <summary>"Handling of User Data".</summary>
+    public const string HandlingOfUserData = "TEXT_000_UI_GAMEOPTIONS_155";
+
+    /// <summary>"Copyrights".</summary>
+    public const string Copyrights = "TEXT_000_UI_GAMEOPTIONS_008";
+
+    /// <summary>"Credits".</summary>
+    public const string Credits = "TEXT_000_UI_GAMEOPTIONS_009";
+
+    /// <summary>"Exit Game", the last entry.</summary>
+    public const string ExitGame = "TEXT_000_UI_GAMEOPTIONS_156";
 }
 
 /// <summary>Text keys of some of the game's Options rows.</summary>

@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using Hemisphere.Data;
-using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
 using Hemisphere.Host.Logging;
+using Hemisphere.Plugin;
 using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Data;
 
@@ -14,24 +14,61 @@ internal sealed unsafe class Game : IGame, IDisposable
 {
     private static readonly Lazy<string> ExeVersion = new(ReadVersion);
 
-    private readonly MainMenuHooks _mainMenu;
     private readonly IFramework _framework;
+    private readonly GameStates _states;
+    private readonly ScopedEvent _onLogin;
+    private readonly ScopedEvent _onDisconnected;
+    private readonly CancellationTokenSource _lifetime = new();
     private readonly Lock _gate = new();
     private GameLanguage? _pendingLanguage;
     private bool _waiting;
 
     [ServiceConstructor]
-    public Game(MainMenuHooks mainMenu, IFramework framework)
+    public Game(IFramework framework, GameStates states, IPluginLog log)
     {
-        _mainMenu = mainMenu;
         _framework = framework;
+        _states = states;
+        _onLogin = new(h => states.LoggedIn += h, h => states.LoggedIn -= h, nameof(OnLogin), log);
+        _onDisconnected = new(h => states.Disconnected += h, h => states.Disconnected -= h, nameof(OnDisconnected), log);
     }
 
     public GameLanguage Language => Read().Language;
 
     public string LanguageCode => Read().Code;
 
-    public bool IsConnectedOnline => _mainMenu.IsOnline();
+    public bool IsLoggedIn => _states.IsLoggedIn;
+
+    [Obsolete("Use IsLoggedIn.")]
+    public bool IsConnectedOnline => IsLoggedIn;
+
+    public event Action? OnLogin
+    {
+        add => _onLogin.Add(value);
+        remove => _onLogin.Remove(value);
+    }
+
+    public event Action? OnDisconnected
+    {
+        add => _onDisconnected.Add(value);
+        remove => _onDisconnected.Remove(value);
+    }
+
+    public bool HasReached(GameState state) => _states.HasReached(state);
+
+    public Task WhenReached(GameState state, CancellationToken cancellationToken = default)
+    {
+        if (!cancellationToken.CanBeCanceled)
+        {
+            return _states.WhenReached(state, _lifetime.Token);
+        }
+
+        // Also cancelled when this plugin unloads.
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+        var task = _states.WhenReached(state, linked.Token);
+        task.ContinueWith(static (_, l) => ((CancellationTokenSource)l!).Dispose(), linked,
+            CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return task;
+    }
 
     public string Version => ExeVersion.Value;
 
@@ -64,7 +101,16 @@ internal sealed unsafe class Game : IGame, IDisposable
         }
     }
 
-    public void Dispose() => _framework.Update -= ApplyPending;
+    public void Dispose()
+    {
+        _framework.Update -= ApplyPending;
+        _onLogin.Dispose();
+        _onDisconnected.Dispose();
+        if (!_lifetime.IsCancellationRequested)
+        {
+            _lifetime.Cancel();
+        }
+    }
 
     private void ApplyPending(FrameworkUpdate _)
     {

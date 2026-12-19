@@ -196,6 +196,23 @@ public static class GameAddress
     /// (menu slot pressed bits, +0x604) rather than through the menu pad, and moves its own cursor (+0x40, 0 to 6).</summary>
     public const string OptionsSoundScreenUpdate = "OptionsMenu.SoundScreenUpdate";
 
+    /// <summary><c>void OptionsTopList_Build(list*)</c>: fills the top Options list from table 0x42's top rows (a copy in the
+    /// list, +0x38, rows of 0x58) and adds each one to the widget.</summary>
+    public const string OptionsTopListBuild = "OptionsTopList.Build";
+
+    /// <summary>In the Options scene's loop, the branch that sends a picked top list entry the scene does not know to Game Option
+    /// Settings: <c>mov dword [rbx+2Ch], 30h; jmp</c> (9 bytes), with the scene in rbx, its fiber in rsi and the entry's id in
+    /// edi. The scene's check of its result (<c>cmp [rbx+2Ch], ebp</c>, 0 = show the list again) is 0x19 bytes on.</summary>
+    public const string OptionsSceneUnknownEntry = "OptionsScene.UnknownEntry";
+
+    /// <summary><c>OptionsPage* OptionsPage_Construct(void* memory)</c>: the constructor of the page window every settings
+    /// screen uses (0x1C0 bytes, from <see cref="GameAlloc"/>). Vtable: +0x00 scalar deleting destructor, +0x10 open(fiber),
+    /// +0x20 set page(id, 0), +0x30 frame in(fiber, bool with the title), +0x38 frame out(fiber, bool with the title).</summary>
+    public const string OptionsPageConstruct = "OptionsPage.Construct";
+
+    /// <summary><c>void Fiber_Wait(fiber*, int frames)</c>: what the game's screens call to wait inside their fiber.</summary>
+    public const string FiberWait = "Fiber.Wait";
+
     /// <summary><c>int* OnlineMatchState()</c>: the online matching state (a lazily built static). Its first int is the
     /// match type (1 Ranked, 2 Quick, 3 Player), the second how matching started (3 for group matching).</summary>
     public const string OnlineMatchState = "Online.MatchState";

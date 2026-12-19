@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Hooking;
+using Hemisphere.Host.Internal;
 using Hemisphere.Host.Interop;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
@@ -147,8 +148,10 @@ public static class EntryPoint
 
         _optionsMenuHooks = new OptionsMenuHooks();
         _optionsMenuHooks.Install(addresses, _mainMenuHooks, _modalHooks, _padReader, widgets, _framework);
+        HemisphereSettings.Install(_optionsMenuHooks, hemisphereDirectory);
 
         var battleState = new BattleState(_framework, _gameFlowHooks);
+        var gameStates = new GameStates(_framework, _gameFlowHooks, _mainMenuHooks);
         var battlePlayers = new BattlePlayers(battleState, _gameData);
         BattleWatcher.Fighters = battlePlayers;
 
@@ -157,9 +160,9 @@ public static class EntryPoint
 
         // Host-wide objects the per-plugin services are built from; the scanner and addresses are also shared
         // with every plugin as services.
-        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _music, songList, quickSelectLists, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, _optionsMenuHooks, battleState, battlePlayers, widgets);
+        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _music, songList, quickSelectLists, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, _optionsMenuHooks, battleState, battlePlayers, widgets, gameStates);
         Logger.Info($"Plugin services: {string.Join(", ", services.ServiceTypes.Select(static t => t.Name))}.");
-        _plugins = new PluginManager(Path.Combine(hemisphereDirectory, "plugins"), services);
+        _plugins = new PluginManager(Path.Combine(hemisphereDirectory, "plugins"), services, gameStates);
 
         // Plugins initialise on the game thread so they can touch game state straight away. Without the tick
         // hook (unknown game version) there is no game thread to wait for, so load them here instead.

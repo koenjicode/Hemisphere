@@ -78,3 +78,73 @@ internal sealed class ScopedEvent<T>(
         }
     }
 }
+
+/// <summary><see cref="ScopedEvent{T}"/> for events without arguments.</summary>
+internal sealed class ScopedEvent(Action<Action> subscribe, Action<Action> unsubscribe, string eventName, IPluginLog log)
+    : IDisposable
+{
+    private readonly List<(Action Handler, Action Wrapper)> _handlers = [];
+    private readonly Lock _gate = new();
+    private bool _disposed;
+
+    public void Add(Action? handler)
+    {
+        if (handler is null)
+        {
+            return;
+        }
+
+        void Wrapper()
+        {
+            try
+            {
+                handler();
+            }
+            catch (Exception ex)
+            {
+                log.Error($"{eventName} handler threw.", ex);
+            }
+        }
+
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _handlers.Add((handler, Wrapper));
+            subscribe(Wrapper);
+        }
+    }
+
+    public void Remove(Action? handler)
+    {
+        if (handler is null)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            var index = _handlers.FindLastIndex(h => h.Handler == handler);
+            if (index < 0)
+            {
+                return;
+            }
+
+            unsubscribe(_handlers[index].Wrapper);
+            _handlers.RemoveAt(index);
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+            foreach (var (_, wrapper) in _handlers)
+            {
+                unsubscribe(wrapper);
+            }
+
+            _handlers.Clear();
+        }
+    }
+}

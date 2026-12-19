@@ -734,7 +734,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     private void TestGame()
     {
         // Check by eye: the version, the Steam language of the game, and the connection.
-        Log.Info($"Version {Game.Version}, texts in {Game.Language} ({Game.LanguageCode}), {(Game.IsConnectedOnline ? "online" : "offline")}.");
+        Log.Info($"Version {Game.Version}, texts in {Game.Language} ({Game.LanguageCode}), {(Game.IsLoggedIn ? "logged in" : "not logged in")}.");
         Check("The version is known", Game.Version.Length > 0);
         Check("The language is known", Game.Language != GameLanguage.Unknown && Game.LanguageCode.Length > 0);
     }
@@ -905,7 +905,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
     /// <summary>A menu handler that runs a test on the game thread and logs its start, its end and any error.</summary>
     /// <summary>Rows on the game's Options pages: one of each kind on Game Option Settings (before Restore Default Settings), a
-    /// gauge before Hide Other Player Names on Screen Settings, and Notification Settings hidden. Values are kept with keys.</summary>
+    /// gauge before Hide Other Player Names on Screen Settings, Notification Settings hidden, and a plugin page from the top Options
+    /// list. Values are kept with keys.</summary>
     private void AddOptionsTests()
     {
         var game = OptionsMenu.Page(OptionPageKey.GameOptions);
@@ -956,6 +957,52 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             },
         });
         game.Hide(OptionRowKey.NotificationSettings);
+
+        // A page of the plugin's own, from an entry in the top Options list (before End User License).
+        var page = OptionsMenu.AddPage(new OptionPageOptions
+        {
+            Title = "API Test Settings",
+            Description = "A plugin page with one row of each kind.",
+        });
+        page.Opened += () => Log.Info("Options: plugin page opened.");
+        page.Closed += () => Log.Info("Options: plugin page closed.");
+        page.Add(new OptionSelectionOptions
+        {
+            Text = "Page selection",
+            Description = "A selection on the plugin's own page.",
+            Values = ["Off", "On"],
+            Value = Plugin.GetKey("options-page-selection", 0),
+            OnChanged = value =>
+            {
+                Plugin.SetKey("options-page-selection", value);
+                Log.Info($"Options: page selection changed to {value}.");
+            },
+        });
+        page.Add(new OptionGaugeOptions
+        {
+            Text = "Page gauge",
+            Description = "A gauge on the plugin's own page, 0 to 10.",
+            Value = Plugin.GetKey("options-page-gauge", 3),
+            OnChanged = value =>
+            {
+                Plugin.SetKey("options-page-gauge", value);
+                Log.Info($"Options: page gauge changed to {value}.");
+            },
+        });
+        page.Add(new OptionButtonOptions
+        {
+            Text = "Page button",
+            Description = "Opens a modal over the plugin's own page.",
+            OnPressed = async () =>
+            {
+                var answer = await Modal.ShowChoice(new ModalChoiceOptions
+                {
+                    Text = "Plugin page button pressed.",
+                    Options = ["OK"],
+                });
+                Log.Info($"Options: page modal closed with {answer}.");
+            },
+        });
 
         OptionsMenu.Page(OptionPageKey.ScreenSettings).Add(new OptionGaugeOptions
         {

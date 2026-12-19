@@ -1,0 +1,670 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using Hemisphere.Host.Framework;
+using Hemisphere.Host.Logging;
+using Hemisphere.Host.Memory;
+using Hemisphere.Plugin.Services;
+using PolarisStructs.Tekken.Data;
+using PolarisStructs.Unreal.CoreUObject;
+using Reloaded.Hooks.Definitions.X64;
+
+namespace Hemisphere.Host.Hooking;
+
+/// <summary>
+/// Plugin pages opened from entries of the top Options list (<see cref="IOptionsMenu.AddPage"/>).
+/// <list type="bullet">
+/// <item>The list copies table 0x42's top rows into a vector of its own when it is built. While the builder runs, the table's
+/// top rows point at a Hemisphere copy that also holds the plugin entries, so they scroll, highlight and describe themselves
+/// like the game's. The table itself is never changed.</item>
+/// <item>The Options scene sends an entry it does not know to Game Option Settings. That branch is patched to jump to a native
+/// stub: for an entry of Hemisphere's (ids <see cref="FirstPageId"/> and up) it remembers the entry for the cursor, runs the
+/// plugin page in the scene's fiber, and leaves the scene's result at 0, so the scene shows the list again, as the game does
+/// after Exit Game's "No".</item>
+/// <item>The page is the game's own page window (create, set page, frame in; frame out with the title wipe), built from a page record
+/// Hemisphere serves for the length of the build. Every row is a plugin row, so Hemisphere moves the cursor and handles the
+/// pad itself, from the engine tick. Cancel tells the stub to close the page.</item>
+/// </list>
+/// Layouts from static analysis of the 3.03 build; the signatures match 3.03 and 3.03.05.
+/// </summary>
+internal sealed unsafe partial class OptionsMenuHooks
+{
+    /// <summary>Ids of plugin entries and pages: this plus 1 to 255 (the stub checks the range). No game id is in it.</summary>
+    private const uint FirstPageId = 0x48454D00; // "HEM"
+    private const int MaxPages = 0xFF;
+
+    private const int TopRowSize = 0x58;
+    private const int PageRecordSize = 0x48;
+    private const uint OtherPlatformFilter = 0x33747215;
+    private const int PageNavBarPreset = -295881789; // the button help of most settings rows (Back, Decide, change value)
+    private const int CancelSound = 0xEF;            // what the top list plays on Cancel
+    private const int PageWidget = 0x38;             // page window impl: TWeakObjectPtr of the widget
+
+    private const int PageStubCode = 0x60;
+    private const int PageStubDispatch = 0x60;
+    private const int PageStubRun = 0xB0;
+    private const int PageStubEnd = 0x19D;
+    private const int PageStubNoPage = 0x1C0;      // bit per entry number: the entry opens no page
+    private const int PageStubSize = 0x1E0;
+    private const int PageStubUnwindInfo = 0x4C;
+    private const int UnknownEntryReturn = 0x19;     // from the patched branch to the scene's check of its result
+
+    private enum PagePhase
+    {
+        Idle,
+        Opening,
+        Open,
+        Closing,
+    }
+
+    /// <summary>What the stub reads and writes; its code comes right after.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = PageStubCode)]
+    private struct PageStubState
+    {
+        [FieldOffset(0x00)] public nint Wait;
+        [FieldOffset(0x08)] public nint Alloc;
+        [FieldOffset(0x10)] public nint Construct;
+
+        /// <summary>Where the stub goes back to in the scene: its check of the result.</summary>
+        [FieldOffset(0x18)] public nint Back;
+
+        /// <summary>The page window while it exists.</summary>
+        [FieldOffset(0x20)] public nint Window;
+
+        /// <summary>The scene's fiber, which the page runs in.</summary>
+        [FieldOffset(0x28)] public nint Fiber;
+
+        [FieldOffset(0x30)] public uint PageId;
+
+        /// <summary>1 while the page should stay open; Hemisphere sets 0 to close it.</summary>
+        [FieldOffset(0x34)] public int Open;
+
+        [FieldOffset(0x38)] public PagePhase Phase;
+
+        [FieldOffset(0x40)] public fixed uint FunctionTable[3];
+        [FieldOffset(PageStubUnwindInfo)] public fixed byte UnwindInfo[0xC];
+    }
+
+    /// <summary>A plugin page and its entry, host side.</summary>
+    internal sealed class PluginPage
+    {
+        public required int Number { get; init; }
+        public required int TextId { get; init; }
+        public required OptionPageOptions Options { get; init; }
+        public required IPluginLog Log { get; init; }
+        public bool Removed { get; set; }
+
+        /// <summary>False for an entry that opens nothing yet: choosing it shows the list again.</summary>
+        public bool OpensPage { get; init; } = true;
+
+        public uint Id => FirstPageId + (uint)Number;
+
+        /// <summary>The title's text key, which is also the page's key for its rows and events.</summary>
+        public string Key => TextIdPrefix + (TextId * 2);
+
+        public string DescriptionKey => TextIdPrefix + (TextId * 2 + 1);
+
+        /// <summary>The page record served while the page window builds; made once, kept for the game's lifetime.</summary>
+        public nint Record { get; set; }
+    }
+
+    [Function(CallingConventions.Microsoft)]
+    public delegate void TopListBuildFn(nint list);
+
+    private List<PluginPage> _pages = [];
+    private bool _topRowsDirty = true;
+    private nint _topRows;        // Hemisphere's copy of the top rows (game thread)
+    private int _topRowCount;
+    private Hook<TopListBuildFn>? _topListBuild;
+    private PageStubState* _pageStub;
+    private nint _buttonHelp;     // address of the button help manager's pointer variable
+    private bool _loggedWindow;
+    private int _strayTicks;
+
+    /// <summary>A plugin page opened, by its key. Raised on the game thread.</summary>
+    public event Action<string>? PageOpened;
+
+    private void InstallPages(GameAddresses addresses)
+    {
+        if (!addresses.TryGet(GameAddress.OptionsTopListBuild, out var build)
+            || !addresses.TryGet(GameAddress.OptionsSceneUnknownEntry, out var unknownEntry)
+            || !addresses.TryGet(GameAddress.OptionsPageConstruct, out var construct)
+            || !addresses.TryGet(GameAddress.FiberWait, out var wait)
+            || !addresses.TryGet(GameAddress.GameAlloc, out var alloc))
+        {
+            Logger.Warning("No Options list hooks on this game version: IOptionsMenu.AddPage will not add entries.");
+            return;
+        }
+
+        addresses.TryGet(GameAddress.ButtonHelpManager, out _buttonHelp);
+
+        ReadOnlySpan<byte> code =
+        [
+            // dispatch: jumped to from the scene's default branch (rbx scene, rsi fiber, edi id of the picked entry)
+            0x8B, 0xC7,                                                  // 060 mov eax, edi
+            0x2D, 0x00, 0x4D, 0x45, 0x48,                                // 062 sub eax, 48454D00h
+            0x3D, 0x00, 0x01, 0x00, 0x00,                                // 067 cmp eax, 100h
+            0x72, 0x0D,                                                  // 06C jb plugin
+            0xC7, 0x43, 0x2C, 0x30, 0x00, 0x00, 0x00,                    // 06E mov dword [rbx+2Ch], 30h
+            0xFF, 0x25, 0x9D, 0xFF, 0xFF, 0xFF,                          // 075 jmp [Back]
+            0x0F, 0xA3, 0x05, 0x3E, 0x01, 0x00, 0x00,                    // 07B bt [NoPage], eax
+            0x48, 0x8B, 0x43, 0x20,                                      // 082 mov rax, [rbx+20h]
+            0x89, 0x78, 0x60,                                            // 086 mov [rax+60h], edi
+            0x72, 0x10,                                                  // 089 jc back
+            0x48, 0x8B, 0xCE,                                            // 08B mov rcx, rsi
+            0x8B, 0xD7,                                                  // 08E mov edx, edi
+            0xFF, 0x35, 0x82, 0xFF, 0xFF, 0xFF,                          // 090 push qword [Back]
+            0xE9, 0x15, 0x00, 0x00, 0x00,                                // 096 jmp run
+            0xFF, 0x25, 0x77, 0xFF, 0xFF, 0xFF,                          // 09B jmp [Back]
+            0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,              // 0A1
+            0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,                    // 0A9
+            // run(fiber, page id)
+            0x53,                                                        // 0B0 push rbx
+            0x56,                                                        // 0B1 push rsi
+            0x57,                                                        // 0B2 push rdi
+            0x48, 0x83, 0xEC, 0x20,                                      // 0B3 sub rsp, 20h
+            0x48, 0x8B, 0xF1,                                            // 0B7 mov rsi, rcx
+            0x8B, 0xFA,                                                  // 0BA mov edi, edx
+            0x48, 0x89, 0x35, 0x65, 0xFF, 0xFF, 0xFF,                    // 0BC mov [Fiber], rsi
+            0x89, 0x3D, 0x67, 0xFF, 0xFF, 0xFF,                          // 0C3 mov [PageId], edi
+            0xC7, 0x05, 0x61, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00,  // 0C9 mov dword [Open], 1
+            0xC7, 0x05, 0x5B, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00,  // 0D3 mov dword [Phase], Opening
+            0xB9, 0xC0, 0x01, 0x00, 0x00,                                // 0DD mov ecx, 1C0h
+            0xFF, 0x15, 0x20, 0xFF, 0xFF, 0xFF,                          // 0E2 call [Alloc]
+            0x48, 0x85, 0xC0,                                            // 0E8 test rax, rax
+            0x0F, 0x84, 0x90, 0x00, 0x00, 0x00,                          // 0EB je done
+            0x48, 0x8B, 0xC8,                                            // 0F1 mov rcx, rax
+            0xFF, 0x15, 0x16, 0xFF, 0xFF, 0xFF,                          // 0F4 call [Construct]
+            0x48, 0x8B, 0xD8,                                            // 0FA mov rbx, rax
+            0x48, 0x89, 0x1D, 0x1C, 0xFF, 0xFF, 0xFF,                    // 0FD mov [Window], rbx
+            0x48, 0x8B, 0xCB,                                            // 104 mov rcx, rbx
+            0x48, 0x8B, 0xD6,                                            // 107 mov rdx, rsi
+            0x48, 0x8B, 0x03,                                            // 10A mov rax, [rbx]
+            0xFF, 0x50, 0x10,                                            // 10D call [rax+10h]  ; open
+            0x48, 0x8B, 0xCB,                                            // 110 mov rcx, rbx
+            0x8B, 0xD7,                                                  // 113 mov edx, edi
+            0x45, 0x33, 0xC0,                                            // 115 xor r8d, r8d
+            0x48, 0x8B, 0x03,                                            // 118 mov rax, [rbx]
+            0xFF, 0x50, 0x20,                                            // 11B call [rax+20h]  ; set page
+            0x48, 0x8B, 0xCB,                                            // 11E mov rcx, rbx
+            0x48, 0x8B, 0xD6,                                            // 121 mov rdx, rsi
+            0x41, 0xB0, 0x01,                                            // 124 mov r8b, 1
+            0x48, 0x8B, 0x03,                                            // 127 mov rax, [rbx]
+            0xFF, 0x50, 0x30,                                            // 12A call [rax+30h]  ; frame in, with the title
+            0xC7, 0x05, 0x01, 0xFF, 0xFF, 0xFF, 0x02, 0x00, 0x00, 0x00,  // 12D mov dword [Phase], Open
+            0x83, 0x3D, 0xF6, 0xFE, 0xFF, 0xFF, 0x00,                    // 137 cmp dword [Open], 0
+            0x74, 0x10,                                                  // 13E je close
+            0x48, 0x8B, 0xCE,                                            // 140 mov rcx, rsi
+            0xBA, 0x01, 0x00, 0x00, 0x00,                                // 143 mov edx, 1
+            0xFF, 0x15, 0xB2, 0xFE, 0xFF, 0xFF,                          // 148 call [Wait]
+            0xEB, 0xE7,                                                  // 14E jmp wait
+            0xC7, 0x05, 0xDE, 0xFE, 0xFF, 0xFF, 0x03, 0x00, 0x00, 0x00,  // 150 mov dword [Phase], Closing
+            0x48, 0x8B, 0xCB,                                            // 15A mov rcx, rbx
+            0x48, 0x8B, 0xD6,                                            // 15D mov rdx, rsi
+            0x41, 0xB0, 0x01,                                            // 160 mov r8b, 1
+            0x48, 0x8B, 0x03,                                            // 163 mov rax, [rbx]
+            0xFF, 0x50, 0x38,                                            // 166 call [rax+38h]  ; frame out, with the title wipe
+            0x48, 0xC7, 0x05, 0xAC, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, // 169 mov qword [Window], 0
+            0x48, 0x8B, 0xCB,                                            // 174 mov rcx, rbx
+            0xBA, 0x01, 0x00, 0x00, 0x00,                                // 177 mov edx, 1
+            0x48, 0x8B, 0x03,                                            // 17C mov rax, [rbx]
+            0xFF, 0x10,                                                  // 17F call [rax]  ; delete
+            0xC7, 0x05, 0xA9, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 181 mov dword [Open], 0
+            0xC7, 0x05, 0xA3, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 18B mov dword [Phase], Idle
+            0x48, 0x83, 0xC4, 0x20,                                      // 195 add rsp, 20h
+            0x5F,                                                        // 199 pop rdi
+            0x5E,                                                        // 19A pop rsi
+            0x5B,                                                        // 19B pop rbx
+            0xC3,                                                        // 19C ret
+        ];
+
+        // The game cancels a fiber by throwing a C++ exception out of the wait, which has to pass through run.
+        ReadOnlySpan<byte> unwind =
+        [
+            0x01, 0x07, 0x04, 0x00, // version 1, 7 bytes of prolog, 4 codes
+            0x07, 0x32,             // sub rsp, 20h
+            0x03, 0x70,             // push rdi
+            0x02, 0x60,             // push rsi
+            0x01, 0x30,             // push rbx
+        ];
+
+        if (PageStubCode + code.Length != PageStubEnd)
+        {
+            Logger.Error("The Options page stub has the wrong size: IOptionsMenu.AddPage will not add entries.");
+            return;
+        }
+
+        var memory = GameFlowHooks.AllocateNear(unknownEntry, PageStubSize);
+        if (memory == 0)
+        {
+            Logger.Warning("Could not allocate the Options page stub: IOptionsMenu.AddPage will not add entries.");
+            return;
+        }
+
+        code.CopyTo(new Span<byte>((void*)(memory + PageStubCode), code.Length));
+        var state = (PageStubState*)memory;
+        state->Wait = wait;
+        state->Alloc = alloc;
+        state->Construct = construct;
+        state->Back = unknownEntry + UnknownEntryReturn;
+        unwind.CopyTo(new Span<byte>(state->UnwindInfo, unwind.Length));
+        state->FunctionTable[0] = PageStubRun;
+        state->FunctionTable[1] = PageStubEnd;
+        state->FunctionTable[2] = PageStubUnwindInfo;
+        if (!GameFlowHooks.RtlAddFunctionTable((nint)state->FunctionTable, 1, (ulong)memory))
+        {
+            Logger.Warning("Could not register the Options page stub: IOptionsMenu.AddPage will not add entries.");
+            return;
+        }
+
+        // jmp dispatch, then nops over the rest of the 9-byte branch.
+        var jump = (int)(memory + PageStubDispatch - (unknownEntry + 5));
+        ReadOnlySpan<byte> patch = [0xE9, (byte)jump, (byte)(jump >> 8), (byte)(jump >> 16), (byte)(jump >> 24), 0x90, 0x90, 0x90, 0x90];
+        _pageStub = state;
+        if (!GameFlowHooks.WriteCode(unknownEntry, patch))
+        {
+            _pageStub = null;
+            Logger.Warning("Could not patch the Options scene: IOptionsMenu.AddPage will not add entries.");
+            return;
+        }
+
+        _topListBuild = new Hook<TopListBuildFn>(build, OnTopListBuild);
+        _topListBuild.Enable();
+    }
+
+    public bool ArePagesInstalled => _topListBuild is not null;
+
+    // ---- Registry (any thread) ----
+
+    public PluginPage? AddPage(OptionPageOptions options, IPluginLog log, bool opensPage = true)
+    {
+        lock (_gate)
+        {
+            var used = _pages.Select(p => p.Number).ToHashSet();
+            var number = Enumerable.Range(1, MaxPages).FirstOrDefault(n => !used.Contains(n));
+            if (number == 0)
+            {
+                return null;
+            }
+
+            var page = new PluginPage { Number = number, TextId = _nextRowId++, Options = options, Log = log, OpensPage = opensPage };
+            _texts[page.TextId * 2] = options.Title;
+            _texts[page.TextId * 2 + 1] = options.Description;
+            _pages = [.. _pages, page];
+            _topRowsDirty = true;
+            return page;
+        }
+    }
+
+    public void RemovePage(PluginPage page)
+    {
+        lock (_gate)
+        {
+            page.Removed = true;
+            _pages = _pages.Where(p => p != page).ToList();
+            _topRowsDirty = true;
+        }
+    }
+
+    private PluginPage? FindPage(uint id)
+    {
+        if (id - FirstPageId is 0 or > MaxPages)
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            return _pages.FirstOrDefault(p => p.Id == id);
+        }
+    }
+
+    // ---- The list ----
+
+    private void OnTopListBuild(nint list)
+    {
+        // Runs inside the scene's fiber: no allocation or throwing here, the copy is made on the engine tick.
+        var table = _topRows == 0 ? null : OptionsTableOrNull();
+        if (table == null)
+        {
+            _topListBuild!.Original(list);
+            return;
+        }
+
+        var saved = table->TopRows;
+        table->TopRows.First = (byte*)_topRows;
+        table->TopRows.Last = (byte*)(_topRows + (nint)_topRowCount * TopRowSize);
+        table->TopRows.End = table->TopRows.Last;
+        try
+        {
+            _topListBuild!.Original(list);
+        }
+        finally
+        {
+            table->TopRows = saved;
+        }
+    }
+
+    private static OptionsTable* OptionsTableOrNull()
+    {
+        var manager = DataTableManager.Instance();
+        return manager == null ? null : (OptionsTable*)manager->GetTable(OptionsTableId);
+    }
+
+    /// <summary>Remakes the copy of the top rows when the plugin entries changed. Game thread, outside the scene's fiber.</summary>
+    private void UpdateTopRows()
+    {
+        if (!_topRowsDirty || !ArePagesInstalled)
+        {
+            return;
+        }
+
+        var table = OptionsTableOrNull();
+        if (table == null)
+        {
+            return; // not loaded yet
+        }
+
+        List<PluginPage> pages;
+        lock (_gate)
+        {
+            pages = _pages;
+            _topRowsDirty = false;
+        }
+
+        // The stub skips the page of entries whose bit is set.
+        var noPage = (byte*)_pageStub + PageStubNoPage;
+        new Span<byte>(noPage, 32).Clear();
+        foreach (var page in pages.Where(p => !p.OpensPage))
+        {
+            noPage[page.Number >> 3] |= (byte)(1 << (page.Number & 7));
+        }
+
+        var old = _topRows;
+        _topRows = 0;
+        _topRowCount = 0;
+        if (old != 0)
+        {
+            NativeMemory.Free((void*)old); // only the list builder reads it, and it is not running now
+        }
+
+        if (pages.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var page in pages)
+        {
+            MakePageRecord(page, table);
+        }
+
+        var game = table->TopRows.As<OptionsTopRow>();
+        var template = game.Length == 0 ? null : (OptionsTopRow*)Unsafe.AsPointer(ref game[0]);
+        var order = new List<(int GameIndex, PluginPage? Page)>();
+        var placed = new HashSet<PluginPage>();
+        for (var i = 0; i < game.Length; i++)
+        {
+            var key = game[i].TextKey.ToString();
+            foreach (var page in pages)
+            {
+                if (!placed.Contains(page) && string.Equals(page.Options.InsertBefore, key, StringComparison.Ordinal))
+                {
+                    placed.Add(page);
+                    order.Add((-1, page));
+                }
+            }
+
+            order.Add((i, null));
+        }
+
+        order.AddRange(pages.Where(p => !placed.Contains(p)).Select(p => ((int)-1, (PluginPage?)p)));
+
+        var rows = (byte*)NativeMemory.AllocZeroed((nuint)(order.Count * TopRowSize));
+        for (var i = 0; i < order.Count; i++)
+        {
+            var row = rows + i * TopRowSize;
+            if (order[i].Page is not { } page)
+            {
+                // The game's row as it is: its strings are only copied from, never freed through this copy.
+                Buffer.MemoryCopy(Unsafe.AsPointer(ref game[order[i].GameIndex]), row, TopRowSize, TopRowSize);
+                continue;
+            }
+
+            var top = (OptionsTopRow*)row;
+            top->Id = page.Id;
+            WriteShortString((byte*)&top->TextKey, page.Key);
+            top->Filter = FirstFilter(game);
+            WriteShortString((byte*)&top->DescriptionKey, page.DescriptionKey);
+            top->NavBarPreset = template == null ? 0 : template->NavBarPreset;
+        }
+
+        _topRows = (nint)rows;
+        _topRowCount = order.Count;
+        Logger.Info($"Options list: {pages.Count} plugin entries, {order.Count} rows in all.");
+    }
+
+    private static uint FirstFilter(Span<OptionsTopRow> game)
+    {
+        foreach (ref var row in game)
+        {
+            if (row.Filter != OtherPlatformFilter)
+            {
+                return row.Filter;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>Writes a short (at most 15 bytes) MSVC std::string in place: inline characters, length, capacity 15.</summary>
+    private static void WriteShortString(byte* target, string text)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        if (bytes.Length > 15)
+        {
+            throw new ArgumentException($"'{text}' is too long for an inline std::string.", nameof(text));
+        }
+
+        new Span<byte>(target, 0x20).Clear();
+        bytes.CopyTo(new Span<byte>(target, 16));
+        *(ulong*)(target + 0x10) = (ulong)bytes.Length;
+        *(ulong*)(target + 0x18) = 15;
+    }
+
+    // ---- The page ----
+
+    /// <summary>Makes the page record served while a plugin page builds, once per page. On the tick, with the entries.</summary>
+    private static void MakePageRecord(PluginPage page, OptionsTable* table)
+    {
+        if (page.Record == 0)
+        {
+            var record = (OptionsPageRow*)NativeMemory.AllocZeroed(PageRecordSize);
+            record->Id = page.Id;
+            WriteShortString((byte*)&record->TitleKey, page.Key);
+            var pages = table->Pages.As<OptionsPageRow>();
+            foreach (ref var game in pages)
+            {
+                if (game.TitleKey.ToString() == OptionPageKey.GameOptions)
+                {
+                    record->Layout = game.Layout; // the plain layout of the settings pages
+                    break;
+                }
+            }
+
+            page.Record = (nint)record;
+        }
+    }
+
+    /// <summary>Builds a plugin page: the page window finds Hemisphere's record (no rows of its own), and the plugin rows are
+    /// added once the widget exists. Returns false when the page is not a plugin page.</summary>
+    private bool BuildPluginPage(nint pageImpl, Session? session)
+    {
+        if (session?.PluginPage is not { } plugin)
+        {
+            return false;
+        }
+
+        var table = OptionsTableOrNull();
+        if (table == null || plugin.Record == 0)
+        {
+            _build!.Original(pageImpl); // finds no page: the window stays empty
+            return true;
+        }
+
+        var record = (OptionsPageRow*)plugin.Record;
+        var saved = table->Pages;
+        table->Pages.First = (byte*)record;
+        table->Pages.Last = (byte*)record + PageRecordSize;
+        table->Pages.End = table->Pages.Last;
+        _building = session;
+        try
+        {
+            _build!.Original(pageImpl);
+        }
+        finally
+        {
+            table->Pages = saved;
+            _building = null;
+        }
+
+        var widget = (nint)((FWeakObjectPtr*)(pageImpl + PageWidget))->Get();
+        if (widget == 0)
+        {
+            return true;
+        }
+
+        session.Widget = widget;
+        _byWidget[widget] = session;
+        session.Fiber = _pageStub == null ? 0 : _pageStub->Fiber;
+        return true;
+    }
+
+    /// <summary>Moves the cursor of an open plugin page with the pad, changes values, presses buttons and closes it on Cancel.
+    /// Each engine tick.</summary>
+    private void DrivePluginPage()
+    {
+        UpdateTopRows();
+        if (_pageStub == null)
+        {
+            return;
+        }
+
+        if (_pageStub->Phase != PagePhase.Open)
+        {
+            _strayTicks = 0;
+            return;
+        }
+
+        var session = _byPage.GetValueOrDefault(_pageStub->Window);
+        if (session is null && !_loggedWindow)
+        {
+            _loggedWindow = true;
+            Logger.Warning($"Options: no page was built for the plugin page window 0x{_pageStub->Window:X}; using the newest page.");
+        }
+
+        session ??= Top;
+        if (session?.PluginPage is not { } page || !IsOpen(session))
+        {
+            // The window shows no plugin page, for example when the entry went away while the list was on screen: close it, or
+            // the scene would wait for it forever.
+            if (++_strayTicks == 3)
+            {
+                Logger.Warning($"Options: the page 0x{_pageStub->PageId:X8} is not a plugin page that exists; closing it.");
+                _pageStub->Open = 0;
+            }
+
+            return;
+        }
+
+        _strayTicks = 0;
+
+        if (!session.PluginPageStarted)
+        {
+            session.PluginPageStarted = true;
+            ShowNavBar();
+            if (session.Slots.Count != 0 && session.Slots[0].Row is { } first)
+            {
+                session.InZone = true;
+                session.ZoneIndex = 0;
+                Enter(session, first, 0);
+            }
+
+            Logger.Info($"Options: opened the plugin page '{page.Options.Title.Resolve()}' ({session.Slots.Count} rows).");
+            PageOpened?.Invoke(page.Key);
+            return;
+        }
+
+        if (page.Removed)
+        {
+            _pageStub->Open = 0; // the plugin let go of its page
+            return;
+        }
+
+        if (_modal!.IsBusy || _modal.IsBlocked(session.Fiber))
+        {
+            return; // a modal of a row has the pad, and keeps it for a moment after it closes
+        }
+
+        var pad = _pad!.ReadNow();
+        var repeat = (uint)pad.Repeated;
+        var pressed = (uint)pad.Pressed;
+        const uint up = (uint)PadButtons.Up, down = (uint)PadButtons.Down, left = (uint)PadButtons.Left, right = (uint)PadButtons.Right;
+        var decide = (uint)_pad.Decide;
+        var cancel = decide == (uint)PadButtons.FaceRight ? (uint)PadButtons.FaceBottom : (uint)PadButtons.FaceRight;
+
+        if ((pressed & cancel) != 0)
+        {
+            if (!session.Busy)
+            {
+                MusicPlayer.PlaySoundEffect(CancelSound);
+                _pageStub->Open = 0;
+            }
+
+            return;
+        }
+
+        if (session.Slots.Count == 0)
+        {
+            return;
+        }
+
+        var at = session.InZone ? session.ZoneIndex : 0;
+        if (session.SlotAt(at) is not { Row: { } row })
+        {
+            return;
+        }
+
+        if ((repeat & (up | down)) != 0)
+        {
+            var next = Step(session, at, (repeat & up) != 0 ? -1 : 1);
+            if (next != at && session.Slots[next].Row is { } nextRow)
+            {
+                session.InZone = true;
+                session.ZoneIndex = next;
+                Enter(session, nextRow, next, playSound: true);
+            }
+        }
+        else if ((repeat & (left | right)) != 0 && row.HasValue)
+        {
+            Change(session, row, at, (repeat & left) != 0 ? -1 : 1);
+        }
+        else if ((pressed & decide) != 0)
+        {
+            Press(session, row, at);
+        }
+    }
+
+    /// <summary>Shows the button help the game's settings rows use, since the page has no game row to set it.</summary>
+    private void ShowNavBar()
+    {
+        var manager = _buttonHelp == 0 ? 0 : *(nint*)_buttonHelp;
+        if (manager == 0)
+        {
+            return;
+        }
+
+        var vtable = *(nint**)manager;
+        ((delegate* unmanaged<nint, int, void>)vtable[0x68 / 8])(manager, PageNavBarPreset);
+        ((delegate* unmanaged<nint, byte, void>)vtable[0x28 / 8])(manager, 1);
+    }
+}

@@ -13,6 +13,7 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
     private readonly IPluginLog _log;
     private readonly List<IDisposable> _owned = [];
     private readonly Dictionary<string, Action?> _closed = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Action?> _opened = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
     private bool _disposed;
     private bool _warned;
@@ -23,12 +24,35 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
         _hooks = hooks;
         _log = log;
         _hooks.PageClosed += OnPageClosed;
+        _hooks.PageOpened += OnPageOpened;
     }
 
     public IOptionPage Page(string titleKey)
     {
         ArgumentException.ThrowIfNullOrEmpty(titleKey);
         return new OptionPage(this, titleKey);
+    }
+
+    public IOptionPluginPage AddPage(OptionPageOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(options.Title);
+        ArgumentNullException.ThrowIfNull(options.InsertBefore);
+        WarnIfMissing();
+        if (_hooks.IsInstalled && !_hooks.ArePagesInstalled)
+        {
+            _log.Warning("The Options list hooks are not available on this game version; the page's entry will not appear.");
+        }
+
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var page = _hooks.AddPage(options, _log)
+                ?? throw new InvalidOperationException("The Options list already has as many plugin pages as it can take (255).");
+            var handle = new PluginPage(this, page);
+            _owned.Add(handle);
+            return handle;
+        }
     }
 
     internal IOptionRow Add(string pageKey, OptionRowOptions options)
@@ -94,12 +118,32 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
         }
     }
 
-    private void OnPageClosed(string pageKey)
+    internal void AddOpened(string pageKey, Action? handler)
+    {
+        lock (_gate)
+        {
+            _opened[pageKey] = (Action?)Delegate.Combine(_opened.GetValueOrDefault(pageKey), handler);
+        }
+    }
+
+    internal void RemoveOpened(string pageKey, Action? handler)
+    {
+        lock (_gate)
+        {
+            _opened[pageKey] = (Action?)Delegate.Remove(_opened.GetValueOrDefault(pageKey), handler);
+        }
+    }
+
+    private void OnPageOpened(string pageKey) => Raise(_opened, pageKey, "opening");
+
+    private void OnPageClosed(string pageKey) => Raise(_closed, pageKey, "closing");
+
+    private void Raise(Dictionary<string, Action?> events, string pageKey, string what)
     {
         Action? handlers;
         lock (_gate)
         {
-            if (_disposed || !_closed.TryGetValue(pageKey, out handlers) || handlers is null)
+            if (_disposed || !events.TryGetValue(pageKey, out handlers) || handlers is null)
             {
                 return;
             }
@@ -113,7 +157,7 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
             }
             catch (Exception ex)
             {
-                _log.Error($"A handler for the Options page {pageKey} closing failed.", ex);
+                _log.Error($"A handler for the Options page {pageKey} {what} failed.", ex);
             }
         }
     }
@@ -149,9 +193,11 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
             owned = [.. _owned];
             _owned.Clear();
             _closed.Clear();
+            _opened.Clear();
         }
 
         _hooks.PageClosed -= OnPageClosed;
+        _hooks.PageOpened -= OnPageOpened;
 
         foreach (var item in owned)
         {
@@ -173,6 +219,45 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
             remove => menu.RemoveClosed(key, value);
         }
     }
+
+    private sealed class PluginPage(OptionsMenu menu, OptionsMenuHooks.PluginPage page) : IOptionPluginPage
+    {
+        private int _disposed;
+
+        public string Key => page.Key;
+
+        public IOptionRow Add(OptionRowOptions options)
+        {
+            ObjectDisposedException.ThrowIf(_disposed != 0, this);
+            return menu.Add(page.Key, options);
+        }
+
+        /// <summary>Does nothing: a plugin page has only the plugin's rows.</summary>
+        public IDisposable Hide(string rowKey) => new Handle(menu, () => { });
+
+        public event Action? Opened
+        {
+            add => menu.AddOpened(page.Key, value);
+            remove => menu.RemoveOpened(page.Key, value);
+        }
+
+        public event Action? Closed
+        {
+            add => menu.AddClosed(page.Key, value);
+            remove => menu.RemoveClosed(page.Key, value);
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                menu.RemovePage(page);
+                menu.Forget(this);
+            }
+        }
+    }
+
+    private void RemovePage(OptionsMenuHooks.PluginPage page) => _hooks.RemovePage(page);
 
     private sealed class OptionRow(OptionsMenu menu, OptionsMenuHooks hooks, OptionsMenuHooks.Row row) : IOptionRow
     {
