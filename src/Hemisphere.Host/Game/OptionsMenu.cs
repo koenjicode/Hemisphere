@@ -188,6 +188,16 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
             }
         }
 
+        public bool Enabled
+        {
+            get => row.Enabled;
+            set
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                hooks.SetEnabled(row, value);
+            }
+        }
+
         public void Dispose()
         {
             if (_disposed)

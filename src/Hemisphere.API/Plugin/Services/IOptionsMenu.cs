@@ -45,6 +45,11 @@ public interface IOptionRow : IDisposable
     /// for a gauge of 10 steps). Setting it shows
     /// at once and does not raise the row's handler. Always 0 for a button.</summary>
     int Value { get; set; }
+
+    /// <summary>Whether the row can be used. A disabled row is greyed out, as the game greys out its own rows: the cursor still
+    /// reaches it and shows its description, but its value cannot be changed and a button cannot be chosen. Shows at once
+    /// when its page is open. True unless set.</summary>
+    bool Enabled { get; set; }
 }
 
 /// <summary>What all kinds of row have in common.</summary>

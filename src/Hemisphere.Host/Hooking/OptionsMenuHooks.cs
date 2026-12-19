@@ -103,6 +103,7 @@ internal sealed unsafe class OptionsMenuHooks
         public required OptionRowOptions Options { get; init; }
         public required IPluginLog Log { get; init; }
         public int Value { get; set; }
+        public bool Enabled { get; set; } = true;
         public bool Removed { get; set; }
 
         /// <summary>Lowest value: 1 for a gauge of 10 steps (shown 1 to 10, as the game's), else 0.</summary>
@@ -331,6 +332,22 @@ internal sealed unsafe class OptionsMenuHooks
         }
     }
 
+    /// <summary>Greys a row out or back in; shows on the next tick when its page is open.</summary>
+    public void SetEnabled(Row row, bool enabled)
+    {
+        lock (_gate)
+        {
+            if (row.Enabled == enabled)
+            {
+                return;
+            }
+
+            row.Enabled = enabled;
+        }
+
+        _framework?.RunOnGameThread(() => ShowEnabled(row));
+    }
+
     /// <summary>Sets a row's value from the plugin; shows on the next tick when its page is open.</summary>
     public void SetValue(Row row, int value)
     {
@@ -437,6 +454,18 @@ internal sealed unsafe class OptionsMenuHooks
             if (!session.Placed.Contains(row))
             {
                 Place(session, row);
+            }
+        }
+
+        // Disabled plugin rows are greyed out with the widget's own flag, as the screens grey out theirs.
+        if (session.Widget != 0)
+        {
+            for (var i = 0; i < session.Slots.Count; i++)
+            {
+                if (session.Slots[i].Row is { Enabled: false })
+                {
+                    _setInvalid!.Original(session.Widget, i, 1);
+                }
             }
         }
 
@@ -1107,7 +1136,7 @@ internal sealed unsafe class OptionsMenuHooks
 
     private void Change(Session session, Row row, int widgetIndex, int delta)
     {
-        if (!IsOpen(session) || row.Removed)
+        if (!IsOpen(session) || row.Removed || !row.Enabled)
         {
             return;
         }
@@ -1159,7 +1188,8 @@ internal sealed unsafe class OptionsMenuHooks
 
     private void Press(Session session, Row row, int widgetIndex)
     {
-        if (!IsOpen(session) || session.Busy || row.Removed || row.Options is not OptionButtonOptions { OnPressed: { } pressed })
+        if (!IsOpen(session) || session.Busy || row.Removed || !row.Enabled
+            || row.Options is not OptionButtonOptions { OnPressed: { } pressed })
         {
             return;
         }
@@ -1233,6 +1263,26 @@ internal sealed unsafe class OptionsMenuHooks
 
             ShowValue(row);
             Raise(session, row, value);
+        }
+    }
+
+    /// <summary>Greys a row out or back in on every open page that has it.</summary>
+    private void ShowEnabled(Row row)
+    {
+        foreach (var session in _stack)
+        {
+            if (!IsOpen(session))
+            {
+                continue;
+            }
+
+            for (var i = 0; i < session.Slots.Count; i++)
+            {
+                if (session.Slots[i].Row == row)
+                {
+                    _setInvalid!.Original(session.Widget, i, row.Enabled ? (byte)0 : (byte)1);
+                }
+            }
         }
     }
 
