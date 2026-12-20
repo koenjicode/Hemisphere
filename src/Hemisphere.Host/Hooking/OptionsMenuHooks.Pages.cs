@@ -43,7 +43,7 @@ internal sealed unsafe partial class OptionsMenuHooks
     private const int PageStubCode = 0x60;
     private const int PageStubDispatch = 0x60;
     private const int PageStubRun = 0xB0;
-    private const int PageStubEnd = 0x19D;
+    private const int PageStubEnd = 0x1B8;
     private const int PageStubNoPage = 0x1C0;      // bit per entry number: the entry opens no page
     private const int PageStubSize = 0x1E0;
     private const int PageStubUnwindInfo = 0x4C;
@@ -81,6 +81,9 @@ internal sealed unsafe partial class OptionsMenuHooks
 
         [FieldOffset(0x38)] public PagePhase Phase;
 
+        /// <summary>A page to open in place of the one closing (a sub page, or its parent on Cancel); 0 goes back to the list.</summary>
+        [FieldOffset(0x3C)] public uint Next;
+
         [FieldOffset(0x40)] public fixed uint FunctionTable[3];
         [FieldOffset(PageStubUnwindInfo)] public fixed byte UnwindInfo[0xC];
     }
@@ -96,6 +99,12 @@ internal sealed unsafe partial class OptionsMenuHooks
 
         /// <summary>False for an entry that opens nothing yet: choosing it shows the list again.</summary>
         public bool OpensPage { get; init; } = true;
+
+        /// <summary>The page this one opens from; null for an entry of the Options list. Cancel goes back to it.</summary>
+        public PluginPage? Parent { get; init; }
+
+        /// <summary>The row the cursor starts on next time the page opens: the row that opened a sub page.</summary>
+        public int ReturnSlot { get; set; }
 
         public uint Id => FirstPageId + (uint)Number;
 
@@ -117,6 +126,7 @@ internal sealed unsafe partial class OptionsMenuHooks
     private int _topRowCount;
     private Hook<TopListBuildFn>? _topListBuild;
     private PageStubState* _pageStub;
+    private (PluginPage Page, Session Session)? _shownPage; // the plugin page being driven (game thread)
     private nint _buttonHelp;     // address of the button help manager's pointer variable
     private bool _loggedWindow;
     private int _strayTicks;
@@ -158,7 +168,7 @@ internal sealed unsafe partial class OptionsMenuHooks
             0xFF, 0x25, 0x77, 0xFF, 0xFF, 0xFF,                          // 09B jmp [Back]
             0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,              // 0A1
             0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,                    // 0A9
-            // run(fiber, page id)
+            // run(fiber, page id); after a page closes it opens [Next] in its place when that is set
             0x53,                                                        // 0B0 push rbx
             0x56,                                                        // 0B1 push rsi
             0x57,                                                        // 0B2 push rdi
@@ -209,13 +219,19 @@ internal sealed unsafe partial class OptionsMenuHooks
             0xBA, 0x01, 0x00, 0x00, 0x00,                                // 177 mov edx, 1
             0x48, 0x8B, 0x03,                                            // 17C mov rax, [rbx]
             0xFF, 0x10,                                                  // 17F call [rax]  ; delete
-            0xC7, 0x05, 0xA9, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 181 mov dword [Open], 0
-            0xC7, 0x05, 0xA3, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 18B mov dword [Phase], Idle
-            0x48, 0x83, 0xC4, 0x20,                                      // 195 add rsp, 20h
-            0x5F,                                                        // 199 pop rdi
-            0x5E,                                                        // 19A pop rsi
-            0x5B,                                                        // 19B pop rbx
-            0xC3,                                                        // 19C ret
+            0x8B, 0x05, 0xB5, 0xFE, 0xFF, 0xFF,                          // 181 mov eax, [Next]
+            0x85, 0xC0,                                                  // 187 test eax, eax
+            0x74, 0x11,                                                  // 189 jz finish
+            0xC7, 0x05, 0xA7, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 18B mov dword [Next], 0
+            0x8B, 0xF8,                                                  // 195 mov edi, eax
+            0xE9, 0x20, 0xFF, 0xFF, 0xFF,                                // 197 jmp reopen
+            0xC7, 0x05, 0x8E, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 19C mov dword [Open], 0
+            0xC7, 0x05, 0x88, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 1A6 mov dword [Phase], Idle
+            0x48, 0x83, 0xC4, 0x20,                                      // 1B0 add rsp, 20h
+            0x5F,                                                        // 1B4 pop rdi
+            0x5E,                                                        // 1B5 pop rsi
+            0x5B,                                                        // 1B6 pop rbx
+            0xC3,                                                        // 1B7 ret
         ];
 
         // The game cancels a fiber by throwing a C++ exception out of the wait, which has to pass through run.
@@ -276,7 +292,7 @@ internal sealed unsafe partial class OptionsMenuHooks
 
     // ---- Registry (any thread) ----
 
-    public PluginPage? AddPage(OptionPageOptions options, IPluginLog log, bool opensPage = true)
+    public PluginPage? AddPage(OptionPageOptions options, IPluginLog log, bool opensPage = true, PluginPage? parent = null)
     {
         lock (_gate)
         {
@@ -287,7 +303,7 @@ internal sealed unsafe partial class OptionsMenuHooks
                 return null;
             }
 
-            var page = new PluginPage { Number = number, TextId = _nextRowId++, Options = options, Log = log, OpensPage = opensPage };
+            var page = new PluginPage { Number = number, TextId = _nextRowId++, Options = options, Log = log, OpensPage = opensPage, Parent = parent };
             _texts[page.TextId * 2] = options.Title;
             _texts[page.TextId * 2 + 1] = options.Description;
             _pages = [.. _pages, page];
@@ -397,6 +413,8 @@ internal sealed unsafe partial class OptionsMenuHooks
         {
             MakePageRecord(page, table);
         }
+
+        pages = pages.Where(static p => p.Parent is null).ToList(); // sub pages open from their parent, not the list
 
         var game = table->TopRows.As<OptionsTopRow>();
         var template = game.Length == 0 ? null : (OptionsTopRow*)Unsafe.AsPointer(ref game[0]);
@@ -551,6 +569,7 @@ internal sealed unsafe partial class OptionsMenuHooks
 
         if (_pageStub->Phase != PagePhase.Open)
         {
+            _shownPage = null;
             _strayTicks = 0;
             return;
         }
@@ -582,11 +601,13 @@ internal sealed unsafe partial class OptionsMenuHooks
         {
             session.PluginPageStarted = true;
             ShowNavBar();
-            if (session.Slots.Count != 0 && session.Slots[0].Row is { } first)
+            var start = page.ReturnSlot < session.Slots.Count ? page.ReturnSlot : 0;
+            page.ReturnSlot = 0;
+            if (session.Slots.Count != 0 && session.Slots[start].Row is { } first)
             {
                 session.InZone = true;
-                session.ZoneIndex = 0;
-                Enter(session, first, 0);
+                session.ZoneIndex = start;
+                Enter(session, first, start);
             }
 
             Logger.Info($"Options: opened the plugin page '{page.Options.Title.Resolve()}' ({session.Slots.Count} rows).");
@@ -594,6 +615,7 @@ internal sealed unsafe partial class OptionsMenuHooks
             return;
         }
 
+        _shownPage = (page, session);
         if (page.Removed)
         {
             _pageStub->Open = 0; // the plugin let go of its page
@@ -617,6 +639,11 @@ internal sealed unsafe partial class OptionsMenuHooks
             if (!session.Busy)
             {
                 MusicPlayer.PlaySoundEffect(CancelSound);
+                if (page.Parent is { Removed: false } parent)
+                {
+                    _pageStub->Next = parent.Id;
+                }
+
                 _pageStub->Open = 0;
             }
 
@@ -652,6 +679,22 @@ internal sealed unsafe partial class OptionsMenuHooks
         {
             Press(session, row, at);
         }
+    }
+
+    /// <summary>
+    /// Closes the plugin page on screen and opens <paramref name="target"/> in its place; Cancel there comes back to the row
+    /// that opened it. Game thread, from a row of the page on screen.
+    /// </summary>
+    public void OpenSubPage(PluginPage target)
+    {
+        if (_pageStub == null || _pageStub->Phase != PagePhase.Open || _shownPage is not { } shown || target.Removed)
+        {
+            return;
+        }
+
+        shown.Page.ReturnSlot = shown.Session.InZone ? shown.Session.ZoneIndex : 0;
+        _pageStub->Next = target.Id;
+        _pageStub->Open = 0;
     }
 
     /// <summary>Shows the button help the game's settings rows use, since the page has no game row to set it.</summary>
