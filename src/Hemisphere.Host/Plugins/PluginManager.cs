@@ -36,6 +36,7 @@ internal sealed class PluginManager(
     private readonly HashSet<string> _pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _pendingGate = new();
     private readonly Dictionary<string, int> _debounce = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (DateTime, long, DateTime, long)> _loadedStamps = new(StringComparer.OrdinalIgnoreCase);
     private FileSystemWatcher? _watcher;
     private bool _holdLogged;
     private int _generation;
@@ -128,8 +129,17 @@ internal sealed class PluginManager(
         var name = parts[0];
         var isFolder = parts.Length == 1;
         var file = parts[^1];
-        if (!isFolder && !file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) &&
-            !file.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase))
+        if (isFolder)
+        {
+            // A folder's own Changed event fires whenever a file inside it is written, such as the plugin saving its
+            // keys.json; only a folder appearing or going away matters.
+            if (e.ChangeType is not (WatcherChangeTypes.Created or WatcherChangeTypes.Deleted or WatcherChangeTypes.Renamed))
+            {
+                return;
+            }
+        }
+        else if (!file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) &&
+                 !file.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
@@ -183,6 +193,10 @@ internal sealed class PluginManager(
         {
             var loaded = _plugins.Any(p => string.Equals(p.Folder, name, StringComparison.OrdinalIgnoreCase));
             var onDisk = File.Exists(AssemblyPath(name));
+            if (loaded && onDisk && _loadedStamps.TryGetValue(name, out var stamp) && stamp == Stamp(name))
+            {
+                continue; // nothing that matters changed (the event was for another file of the folder)
+            }
             if (loaded)
             {
                 Unload(name, checkMemory: true);
@@ -197,6 +211,16 @@ internal sealed class PluginManager(
     }
 
     private string AssemblyPath(string name) => Path.Combine(pluginsDirectory, name, name + ".dll");
+
+    /// <summary>The plugin DLL's write time and size, and the same for its deps file: a reload only happens when
+    /// one of them differs from what was loaded.</summary>
+    private (DateTime, long, DateTime, long) Stamp(string name)
+    {
+        var dll = new FileInfo(AssemblyPath(name));
+        var deps = new FileInfo(Path.Combine(pluginsDirectory, name, name + ".deps.json"));
+        return (dll.Exists ? dll.LastWriteTimeUtc : default, dll.Exists ? dll.Length : -1,
+                deps.Exists ? deps.LastWriteTimeUtc : default, deps.Exists ? deps.Length : -1);
+    }
 
     /// <summary>
     /// Unloads every plugin class of the folder (each plugin's Dispose, then its services newest first), then its
@@ -282,6 +306,7 @@ internal sealed class PluginManager(
             return;
         }
 
+        _loadedStamps[name] = Stamp(name);
         PluginLoadContext loadContext;
         Assembly assembly;
         try
