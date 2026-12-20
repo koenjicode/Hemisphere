@@ -15,6 +15,9 @@ namespace Hemisphere.Plugin.Services;
 /// </remarks>
 public interface INavBar : IHemisphereService
 {
+    /// <summary>Removes every nav bar button this plugin added. The service stays usable.</summary>
+    void RemoveAll();
+
     /// <summary>Adds a prompt to the navigation bar.</summary>
     INavBarEntry AddEntry(NavBarEntryOptions options);
 }

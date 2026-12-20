@@ -27,4 +27,7 @@ public interface IHookService : IHemisphereService
 
     /// <summary>Hooks a named address from <see cref="IGameAddresses"/>.</summary>
     IHook<TDelegate> Create<TDelegate>(string addressName, TDelegate detour) where TDelegate : Delegate;
+
+    /// <summary>Disables and drops every hook this plugin created. New hooks can be created afterwards.</summary>
+    void DisposeAll();
 }

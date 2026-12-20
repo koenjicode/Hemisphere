@@ -17,6 +17,10 @@ public readonly record struct BattleFrameUpdate(bool Flag, float StepTime);
 /// twice is not checked yet.</remarks>
 public interface IBattle : IHemisphereService
 {
+    /// <summary>Removes every handler this plugin added to this service's events. The events keep working, so handlers
+    /// can be added again afterwards.</summary>
+    void UnbindAll();
+
     /// <summary>The mode the battle is in. Null outside battle. A custom game mode counts as the mode it is based on. Use it
     /// on the game thread.</summary>
     GameMode? GameMode { get; }

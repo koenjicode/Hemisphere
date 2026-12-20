@@ -1,3 +1,4 @@
+using Hemisphere.Host.Plugins;
 using System.Diagnostics.CodeAnalysis;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin;
@@ -43,4 +44,19 @@ internal sealed class PluginInterface : IHemispherePluginInterface
     /// <summary>Returns the plugin's instance of <paramref name="serviceType"/>, or null when it is not a Hemisphere
     /// service (an interface extending <see cref="IHemisphereService"/>) or not one this version provides.</summary>
     public object? GetService(Type serviceType) => scope.TryGet(serviceType);
+
+    public void RemoveAll()
+    {
+        foreach (var service in scope.OwnedServices.OfType<IPluginCleanup>())
+        {
+            try
+            {
+                service.CleanUp();
+            }
+            catch (Exception ex)
+            {
+                Logging.Logger.Error($"{InternalName}: RemoveAll could not clean up {service.GetType().Name}.", ex);
+            }
+        }
+    }
 }

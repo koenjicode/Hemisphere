@@ -211,6 +211,10 @@ public readonly record struct OnlineState(OnlineMatchType Match, bool IsSpectati
 /// </remarks>
 public interface IGameFlow : IHemisphereService
 {
+    /// <summary>Removes every handler this plugin added to this service's events. The events keep working, so handlers
+    /// can be added again afterwards.</summary>
+    void UnbindAll();
+
     /// <summary>The game mode running now, as the game's mode ID (0 before the first update).</summary>
     int CurrentMode { get; }
 

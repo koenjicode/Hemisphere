@@ -1,3 +1,4 @@
+using Hemisphere.Host.Plugins;
 using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
@@ -9,8 +10,21 @@ namespace Hemisphere.Host.Framework;
 /// the plugin left behind.
 /// </summary>
 internal sealed class ScopedEvent<T>(
-    Action<Action<T>> subscribe, Action<Action<T>> unsubscribe, string eventName, IPluginLog log) : IDisposable
+    Action<Action<T>> subscribe, Action<Action<T>> unsubscribe, string eventName, IPluginLog log) : IDisposable, IScopedEvent
 {
+    public string EventName => eventName;
+
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _handlers.Count;
+            }
+        }
+    }
+
     // A handler added twice is wrapped twice, like a normal event; remove takes the most recent one.
     private readonly List<(Action<T> Handler, Action<T> Wrapper)> _handlers = [];
     private readonly Lock _gate = new();
@@ -69,6 +83,15 @@ internal sealed class ScopedEvent<T>(
         lock (_gate)
         {
             _disposed = true;
+            Clear();
+        }
+    }
+
+    /// <summary>Removes every handler, leaving the event usable (<c>UnbindAll</c>).</summary>
+    public void Clear()
+    {
+        lock (_gate)
+        {
             foreach (var (_, wrapper) in _handlers)
             {
                 unsubscribe(wrapper);
@@ -81,8 +104,21 @@ internal sealed class ScopedEvent<T>(
 
 /// <summary><see cref="ScopedEvent{T}"/> for events without arguments.</summary>
 internal sealed class ScopedEvent(Action<Action> subscribe, Action<Action> unsubscribe, string eventName, IPluginLog log)
-    : IDisposable
+    : IDisposable, IScopedEvent
 {
+    public string EventName => eventName;
+
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _handlers.Count;
+            }
+        }
+    }
+
     private readonly List<(Action Handler, Action Wrapper)> _handlers = [];
     private readonly Lock _gate = new();
     private bool _disposed;
@@ -139,6 +175,15 @@ internal sealed class ScopedEvent(Action<Action> subscribe, Action<Action> unsub
         lock (_gate)
         {
             _disposed = true;
+            Clear();
+        }
+    }
+
+    /// <summary>Removes every handler, leaving the event usable (<c>UnbindAll</c>).</summary>
+    public void Clear()
+    {
+        lock (_gate)
+        {
             foreach (var (_, wrapper) in _handlers)
             {
                 unsubscribe(wrapper);

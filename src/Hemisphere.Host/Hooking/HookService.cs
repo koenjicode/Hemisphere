@@ -1,13 +1,16 @@
 using Hemisphere.Plugin.Services;
 using Hemisphere.Host.IoC;
+using Hemisphere.Host.Plugins;
 using Reloaded.Hooks;
 
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>One plugin's hooks. Disposing the service disables every hook the plugin created.</summary>
 [ScopedService(typeof(IHookService))]
-internal sealed class HookService : IHookService, IDisposable
+internal sealed class HookService : IHookService, IDisposable, IOwnedReport, IPluginCleanup
 {
+    void IPluginCleanup.CleanUp() => DisposeAll();
+
     private readonly IGameAddresses addresses;
 
     [ServiceConstructor]
@@ -16,6 +19,15 @@ internal sealed class HookService : IHookService, IDisposable
     private readonly List<IDisposable> _hooks = [];
     private readonly Lock _gate = new();
     private bool _disposed;
+    private int _stillEnabled; // hooks still enabled after Dispose; should stay 0
+
+    public void Report(OwnedReport report)
+    {
+        lock (_gate)
+        {
+            report.Add("hook", _disposed ? _stillEnabled : _hooks.Count);
+        }
+    }
 
     public IHook<TDelegate> Create<TDelegate>(nint address, TDelegate detour) where TDelegate : Delegate
     {
@@ -37,11 +49,10 @@ internal sealed class HookService : IHookService, IDisposable
     public IHook<TDelegate> Create<TDelegate>(string addressName, TDelegate detour) where TDelegate : Delegate =>
         Create(addresses[addressName], detour);
 
-    public void Dispose()
+    public void DisposeAll()
     {
         lock (_gate)
         {
-            _disposed = true;
             foreach (var hook in _hooks)
             {
                 hook.Dispose();
@@ -50,10 +61,33 @@ internal sealed class HookService : IHookService, IDisposable
             _hooks.Clear();
         }
     }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+            foreach (var hook in _hooks)
+            {
+                hook.Dispose();
+                if (hook is IHookState { IsEnabled: true })
+                {
+                    _stillEnabled++;
+                }
+            }
+
+            _hooks.Clear();
+        }
+    }
 }
 
 /// <summary>Wraps a Reloaded.Hooks hook. Keeps the detour delegate alive for as long as the hook exists.</summary>
-internal sealed class Hook<TDelegate> : IHook<TDelegate> where TDelegate : Delegate
+internal interface IHookState
+{
+    bool IsEnabled { get; }
+}
+
+internal sealed class Hook<TDelegate> : IHook<TDelegate>, IHookState where TDelegate : Delegate
 {
     private readonly Reloaded.Hooks.Definitions.IHook<TDelegate> _hook;
 

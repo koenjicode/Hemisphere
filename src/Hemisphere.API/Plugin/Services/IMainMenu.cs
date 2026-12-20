@@ -15,6 +15,9 @@ namespace Hemisphere.Plugin.Services;
 /// </remarks>
 public interface IMainMenu : IHemisphereService
 {
+    /// <summary>Removes every entry, sub entry, shortcut and tab this plugin added to the main menu. The service stays usable.</summary>
+    void RemoveAll();
+
     /// <summary>Adds an entry to a main menu.</summary>
     /// <param name="menuId">The game's id of the menu to add the entry to.</param>
     /// <param name="options">Label and initial state of the entry.</param>

@@ -1,3 +1,4 @@
+using Hemisphere.Host.Plugins;
 using System.Reflection;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.IoC;
@@ -506,10 +507,10 @@ internal sealed class PluginManager(
                 return;
             }
 
-            var flow = (IGameFlow)Scope.Get(typeof(IGameFlow), "screen methods");
+            var flow = (Framework.GameFlow)Scope.Get(typeof(IGameFlow), "screen methods");
             var log = (IPluginLog)Scope.Get(typeof(IPluginLog), "screen methods");
             var last = flow.CurrentScreen;
-            flow.ScreenChanged += screen =>
+            flow.AddScreenMethods(screen =>
             {
                 var previous = last;
                 last = screen;
@@ -533,7 +534,7 @@ internal sealed class PluginManager(
                         method.Invoke(Instance, screen, log);
                     }
                 }
-            };
+            });
 
             foreach (var method in screenMethods)
             {
@@ -547,11 +548,21 @@ internal sealed class PluginManager(
         public void Unload()
         {
             var name = State == PluginState.Running ? Instance.Name : Type.FullName;
+
+            // Counted before the plugin's own Dispose (which may already remove some of it) and again after the
+            // services are disposed, where every count should be zero.
+            var services = Scope.OwnedServices;
+            var had = OwnedReport.Of(services);
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             SafeDispose(Instance, Scope);
             State = PluginState.Unloaded;
             var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
-            Logger.Info($"Unloaded plugin '{name}' ({elapsed.TotalMilliseconds:F0} ms).");
+            var left = OwnedReport.Of(services);
+            Logger.Info($"Unloaded plugin '{name}' ({elapsed.TotalMilliseconds:F0} ms), removed {had}.");
+            if (left.Total > 0)
+            {
+                Logger.Warning($"Plugin '{name}' still has {left} registered after unloading; Hemisphere could not remove them.");
+            }
         }
     }
 }

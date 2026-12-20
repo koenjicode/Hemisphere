@@ -1,5 +1,6 @@
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
+using Hemisphere.Host.Plugins;
 using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
@@ -7,8 +8,23 @@ namespace Hemisphere.Host.Framework;
 /// <summary>One plugin's <see cref="IOptionsMenu"/>. Disposing it removes every row the plugin added and shows the rows it
 /// hid again.</summary>
 [ScopedService(typeof(IOptionsMenu))]
-internal sealed class OptionsMenu : IOptionsMenu, IDisposable
+internal sealed class OptionsMenu : IOptionsMenu, IDisposable, IOwnedReport, IPluginCleanup
 {
+    void IPluginCleanup.CleanUp() => RemoveAll();
+
+    public void Report(OwnedReport report)
+    {
+        // Rows from the host's own list, so a row left there after unloading shows up.
+        report.Add("option row", _hooks.CountRows(_owner));
+        lock (_gate)
+        {
+            report.Add("hidden game row", _owned.Count(static o => o is Handle));
+            report.Add("options page", _owned.Count(static o => o is PluginPage));
+            report.Add("page Opened handler", _opened.Values.Sum(static h => h?.GetInvocationList().Length ?? 0));
+            report.Add("page Closed handler", _closed.Values.Sum(static h => h?.GetInvocationList().Length ?? 0));
+        }
+    }
+
     private readonly OptionsMenuHooks _hooks;
     private readonly IPluginLog _log;
     private readonly string _owner;
@@ -181,9 +197,28 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
         }
     }
 
-    public void Dispose()
+    public void RemoveAll()
     {
         List<IDisposable> owned;
+        lock (_gate)
+        {
+            owned = [.. _owned];
+            _owned.Clear();
+            _closed.Clear();
+            _opened.Clear();
+        }
+
+        foreach (var item in owned)
+        {
+            item.Dispose();
+        }
+
+        // Its rows on a page that is open now stay there greyed out (and skipped) until the page is reopened.
+        _hooks.OwnerUnloaded(_owner);
+    }
+
+    public void Dispose()
+    {
         lock (_gate)
         {
             if (_disposed)
@@ -192,22 +227,11 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
             }
 
             _disposed = true;
-            owned = [.. _owned];
-            _owned.Clear();
-            _closed.Clear();
-            _opened.Clear();
         }
 
         _hooks.PageClosed -= OnPageClosed;
         _hooks.PageOpened -= OnPageOpened;
-
-        foreach (var item in owned)
-        {
-            item.Dispose();
-        }
-
-        // The plugin is unloading: its rows on a page that is open now stay there greyed out until it is reopened.
-        _hooks.OwnerUnloaded(_owner);
+        RemoveAll();
     }
 
     private sealed class OptionPage(OptionsMenu menu, string key) : IOptionPage

@@ -216,6 +216,9 @@ internal sealed unsafe class WidgetStore(Framework framework)
     }
 
     /// <summary>Resets every widget that <paramref name="owner"/> was the last to change.</summary>
+    /// <summary>How many widgets <paramref name="owner"/> has changed and not reset.</summary>
+    public int CountOwnedBy(object owner) => _changes.Values.Count(c => c.Owner == owner);
+
     public void ResetAll(object owner)
     {
         foreach (var change in _changes.Values.Where(c => c.Owner == owner).ToArray())

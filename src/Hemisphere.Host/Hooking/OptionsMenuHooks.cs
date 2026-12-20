@@ -377,6 +377,15 @@ internal sealed unsafe partial class OptionsMenuHooks
         }
     }
 
+    /// <summary>How many rows of <paramref name="owner"/> are registered.</summary>
+    public int CountRows(string owner)
+    {
+        lock (_gate)
+        {
+            return _rows.Count(r => r.Owner == owner);
+        }
+    }
+
     public Hidden AddHide(string pageKey, string rowKey)
     {
         lock (_gate)

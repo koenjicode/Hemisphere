@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text;
 using Hemisphere.Host.IoC;
+using Hemisphere.Host.Plugins;
 using Hemisphere.Plugin.Services;
 using PolarisStructs.Unreal.CoreUObject;
 
@@ -9,8 +10,12 @@ namespace Hemisphere.Host.Framework;
 /// <summary>One plugin's <see cref="IWidgets"/>, over the host-wide <see cref="WidgetStore"/>. Disposing it undoes the plugin's
 /// changes.</summary>
 [ScopedService(typeof(IWidgets))]
-internal sealed class Widgets : IWidgets, IDisposable
+internal sealed class Widgets : IWidgets, IDisposable, IOwnedReport, IPluginCleanup
 {
+    void IPluginCleanup.CleanUp() => ResetAll();
+
+    public void Report(OwnedReport report) => report.Add("widget change", _store.CountOwnedBy(this));
+
     private readonly WidgetStore _store;
     private readonly Framework _framework;
     private readonly IPluginLog _log;
@@ -45,7 +50,9 @@ internal sealed class Widgets : IWidgets, IDisposable
         _log.Info(text.ToString());
     }
 
-    public void Dispose() => _ = _framework.RunOnGameThread(() => _store.ResetAll(this));
+    public void ResetAll() => _ = _framework.RunOnGameThread(() => _store.ResetAll(this));
+
+    public void Dispose() => ResetAll();
 
     private Widget Wrap(WidgetStore.Ref widget) => new(this, widget);
 

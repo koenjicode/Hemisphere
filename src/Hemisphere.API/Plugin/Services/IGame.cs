@@ -5,6 +5,10 @@ namespace Hemisphere.Plugin.Services;
 /// <summary>The game itself: its language, version and connection. Can be used from any thread.</summary>
 public interface IGame : IHemisphereService
 {
+    /// <summary>Removes every handler this plugin added to this service's events. The events keep working, so handlers
+    /// can be added again afterwards.</summary>
+    void UnbindAll();
+
     /// <summary>The language of the game's texts. It comes from the game's language in Steam each time the game starts.
     /// </summary>
     GameLanguage Language { get; }

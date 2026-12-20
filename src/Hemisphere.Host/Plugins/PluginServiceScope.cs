@@ -132,6 +132,18 @@ internal sealed class PluginServiceScope(string pluginName) : IDisposable
         }
     }
 
+    /// <summary>The plugin's own services (not the shared ones), for <see cref="OwnedReport"/>. Empty once disposed.</summary>
+    public object[] OwnedServices
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _owned];
+            }
+        }
+    }
+
     /// <summary>Disposes the plugin's scoped services, newest first. Safe to call more than once.</summary>
     public void Dispose()
     {

@@ -1,14 +1,25 @@
 using Hemisphere.Helper;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
+using Hemisphere.Host.Plugins;
 using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
 
 /// <summary>One plugin's <see cref="INavBar"/>. Disposing it removes every entry the plugin added.</summary>
 [ScopedService(typeof(INavBar))]
-internal sealed class NavBar : INavBar, IDisposable
+internal sealed class NavBar : INavBar, IDisposable, IOwnedReport, IPluginCleanup
 {
+    void IPluginCleanup.CleanUp() => RemoveAll();
+
+    public void Report(OwnedReport report)
+    {
+        lock (_gate)
+        {
+            report.Add("nav bar button", _entries.Count);
+        }
+    }
+
     private readonly NavBarHooks hooks;
     private readonly IPluginLog log;
     private readonly List<NavBarEntry> _entries = [];
@@ -56,10 +67,19 @@ internal sealed class NavBar : INavBar, IDisposable
 
     public void Dispose()
     {
-        NavBarEntry[] entries;
         lock (_gate)
         {
             _disposed = true;
+        }
+
+        RemoveAll();
+    }
+
+    public void RemoveAll()
+    {
+        NavBarEntry[] entries;
+        lock (_gate)
+        {
             entries = [.. _entries];
         }
 

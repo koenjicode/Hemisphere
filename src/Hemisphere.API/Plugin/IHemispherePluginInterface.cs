@@ -38,6 +38,17 @@ public interface IHemispherePluginInterface : IServiceProvider
     /// <summary>Whether anything is saved under <paramref name="key"/>.</summary>
     bool HasKey(string key);
 
+    /// <summary>
+    /// Removes everything this plugin added to the game through every Hemisphere service, in one call: hooks (disabled and
+    /// dropped), event binds, main menu entries and tabs, nav bar buttons, practice menu entries, option rows, hidden game
+    /// rows and options pages, and widget changes. The plugin keeps running and every service stays usable, so it can add
+    /// things again. Entries, rows and hooks removed this way behave as if the plugin had disposed them.
+    /// </summary>
+    /// <remarks>Each service also has its own: <c>DisposeAll</c> (hooks), <c>RemoveAll</c> (menus, nav bar, practice
+    /// menu, options), <c>ResetAll</c> (widgets) and <c>UnbindAll</c> (events). Hemisphere does all of this itself when
+    /// the plugin unloads.</remarks>
+    void RemoveAll();
+
     /// <summary>Removes one key.</summary>
     /// <returns>False when there was no such key.</returns>
     bool ClearKey(string key);

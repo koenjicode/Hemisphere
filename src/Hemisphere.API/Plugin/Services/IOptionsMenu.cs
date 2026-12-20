@@ -15,6 +15,9 @@ namespace Hemisphere.Plugin.Services;
 /// </remarks>
 public interface IOptionsMenu : IHemisphereService
 {
+    /// <summary>Removes every option row and options page this plugin added, shows the game rows it hid again, and removes its page Opened and Closed handlers. The service stays usable.</summary>
+    void RemoveAll();
+
     /// <summary>A page of the Options menu, by the text key of its title.</summary>
     /// <param name="titleKey">An <see cref="OptionPageKey"/>, or the title's text key from the game's text tables.</param>
     IOptionPage Page(string titleKey);

@@ -1,3 +1,4 @@
+using Hemisphere.Host.Plugins;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
 
@@ -6,8 +7,12 @@ namespace Hemisphere.Host.Framework;
 /// <summary>One plugin's <see cref="IFramework"/>. Handler exceptions are logged against the plugin and swallowed
 /// so they never reach the game or other plugins.</summary>
 [ScopedService(typeof(IFramework))]
-internal sealed class PluginFramework : IFramework, IDisposable
+internal sealed class PluginFramework : IFramework, IDisposable, IPluginCleanup
 {
+    public void UnbindAll() => ScopedEvents.ClearAll(this);
+
+    void IPluginCleanup.CleanUp() => UnbindAll();
+
     private readonly Framework core;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ScopedEvent<FrameworkUpdate> _update;

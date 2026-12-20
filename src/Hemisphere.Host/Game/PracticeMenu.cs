@@ -2,14 +2,25 @@ using System.Collections;
 using Hemisphere.Helper;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
+using Hemisphere.Host.Plugins;
 using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
 
 /// <summary>One plugin's <see cref="IPracticeMenu"/>. Disposing it removes every entry the plugin added.</summary>
 [ScopedService(typeof(IPracticeMenu))]
-internal sealed class PracticeMenu : IPracticeMenu, IDisposable
+internal sealed class PracticeMenu : IPracticeMenu, IDisposable, IOwnedReport, IPluginCleanup
 {
+    void IPluginCleanup.CleanUp() => RemoveAll();
+
+    public void Report(OwnedReport report)
+    {
+        lock (_gate)
+        {
+            report.Add("practice menu entry", _entries.Count);
+        }
+    }
+
     private readonly PracticeMenuHooks _hooks;
     private readonly IPluginLog _log;
     private readonly List<PracticeMenuEntry> _entries = [];
@@ -92,10 +103,19 @@ internal sealed class PracticeMenu : IPracticeMenu, IDisposable
 
     public void Dispose()
     {
-        PracticeMenuEntry[] entries;
         lock (_gate)
         {
             _disposed = true;
+        }
+
+        RemoveAll();
+    }
+
+    public void RemoveAll()
+    {
+        PracticeMenuEntry[] entries;
+        lock (_gate)
+        {
             entries = [.. _entries];
         }
 

@@ -1,3 +1,4 @@
+using Hemisphere.Host.Plugins;
 using System.Diagnostics;
 using Hemisphere.Data;
 using Hemisphere.Host.IoC;
@@ -10,8 +11,12 @@ namespace Hemisphere.Host.Framework;
 
 /// <summary><see cref="IGame"/>, read from the game each time except for the version.</summary>
 [ScopedService(typeof(IGame))]
-internal sealed unsafe class Game : IGame, IDisposable
+internal sealed unsafe class Game : IGame, IDisposable, IPluginCleanup
 {
+    public void UnbindAll() => ScopedEvents.ClearAll(this);
+
+    void IPluginCleanup.CleanUp() => UnbindAll();
+
     private static readonly Lazy<string> ExeVersion = new(ReadVersion);
 
     private readonly IFramework _framework;

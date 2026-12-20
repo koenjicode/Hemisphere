@@ -3,14 +3,26 @@ using Hemisphere.Data;
 using Hemisphere.Helper;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
+using Hemisphere.Host.Plugins;
 using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
 
 /// <summary>One plugin's <see cref="IMainMenu"/>. Disposing it removes every entry and tab the plugin added.</summary>
 [ScopedService(typeof(IMainMenu))]
-internal sealed class MainMenu : IMainMenu, IDisposable
+internal sealed class MainMenu : IMainMenu, IDisposable, IOwnedReport, IPluginCleanup
 {
+    void IPluginCleanup.CleanUp() => RemoveAll();
+
+    public void Report(OwnedReport report)
+    {
+        lock (_gate)
+        {
+            report.Add("main menu entry", _entries.Count);
+            report.Add("main menu tab", _tabs.Count);
+        }
+    }
+
     private readonly MainMenuHooks hooks;
     private readonly IPluginLog log;
     private readonly List<MainMenuEntry> _entries = [];
@@ -144,11 +156,20 @@ internal sealed class MainMenu : IMainMenu, IDisposable
 
     public void Dispose()
     {
+        lock (_gate)
+        {
+            _disposed = true;
+        }
+
+        RemoveAll();
+    }
+
+    public void RemoveAll()
+    {
         MainMenuEntry[] entries;
         MainMenuTab[] tabs;
         lock (_gate)
         {
-            _disposed = true;
             entries = [.. _entries];
             tabs = [.. _tabs];
         }
