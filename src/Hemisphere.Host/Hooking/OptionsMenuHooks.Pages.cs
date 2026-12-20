@@ -106,6 +106,10 @@ internal sealed unsafe partial class OptionsMenuHooks
         /// <summary>The row the cursor starts on next time the page opens: the row that opened a sub page.</summary>
         public int ReturnSlot { get; set; }
 
+        /// <summary>Runs when the player presses Cancel, with the page held still; it closes once the task ends. A modal shown
+        /// from it opens over the page.</summary>
+        public Func<Task>? BeforeClose { get; set; }
+
         public uint Id => FirstPageId + (uint)Number;
 
         /// <summary>The title's text key, which is also the page's key for its rows and events.</summary>
@@ -639,12 +643,14 @@ internal sealed unsafe partial class OptionsMenuHooks
             if (!session.Busy)
             {
                 MusicPlayer.PlaySoundEffect(CancelSound);
-                if (page.Parent is { Removed: false } parent)
+                if (page.BeforeClose is { } before)
                 {
-                    _pageStub->Next = parent.Id;
+                    RunBeforeClose(page, session, before);
                 }
-
-                _pageStub->Open = 0;
+                else
+                {
+                    ClosePage(page);
+                }
             }
 
             return;
@@ -679,6 +685,54 @@ internal sealed unsafe partial class OptionsMenuHooks
         {
             Press(session, row, at);
         }
+    }
+
+    /// <summary>Closes the page on screen, going back to its parent page when it has one.</summary>
+    private void ClosePage(PluginPage page)
+    {
+        if (page.Parent is { Removed: false } parent)
+        {
+            _pageStub->Next = parent.Id;
+        }
+
+        _pageStub->Open = 0;
+    }
+
+    private void RunBeforeClose(PluginPage page, Session session, Func<Task> before)
+    {
+        Task task;
+        _modal!.CallingScreenFiber = session.Fiber; // a modal from it holds the page still
+        try
+        {
+            task = before() ?? Task.CompletedTask;
+        }
+        catch (Exception ex)
+        {
+            page.Log.Error($"The page '{page.Options.Title.Resolve()}' failed before closing.", ex);
+            task = Task.CompletedTask;
+        }
+        finally
+        {
+            _modal.CallingScreenFiber = 0;
+        }
+
+        session.Busy = true;
+        task.ContinueWith(done =>
+        {
+            if (done.IsFaulted)
+            {
+                page.Log.Error($"The page '{page.Options.Title.Resolve()}' failed before closing.", done.Exception);
+            }
+
+            _framework?.RunOnGameThread(() =>
+            {
+                session.Busy = false;
+                if (_pageStub->Phase == PagePhase.Open && _shownPage?.Page == page)
+                {
+                    ClosePage(page);
+                }
+            });
+        }, TaskScheduler.Default);
     }
 
     /// <summary>

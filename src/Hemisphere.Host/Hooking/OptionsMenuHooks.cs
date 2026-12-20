@@ -102,6 +102,11 @@ internal sealed unsafe partial class OptionsMenuHooks
         public required string PageKey { get; init; }
         public required OptionRowOptions Options { get; init; }
         public required IPluginLog Log { get; init; }
+
+        /// <summary>The plugin folder that added the row (null for Hemisphere's own rows), so its rows on an open page can
+        /// be disabled when that plugin unloads.</summary>
+        public string? Owner { get; init; }
+
         public int Value { get; set; }
         public bool Enabled { get; set; } = true;
         public bool Removed { get; set; }
@@ -288,7 +293,7 @@ internal sealed unsafe partial class OptionsMenuHooks
 
     // ---- Registry (any thread) ----
 
-    public Row AddRow(string pageKey, OptionRowOptions options, IPluginLog log)
+    public Row AddRow(string pageKey, OptionRowOptions options, IPluginLog log, string? owner = null)
     {
         lock (_gate)
         {
@@ -298,6 +303,7 @@ internal sealed unsafe partial class OptionsMenuHooks
                 PageKey = pageKey,
                 Options = options,
                 Log = log,
+                Owner = owner,
                 Value = options switch
                 {
                     OptionSelectionOptions s => Math.Clamp(s.Value, 0, s.Values.Count - 1),
@@ -318,6 +324,56 @@ internal sealed unsafe partial class OptionsMenuHooks
         {
             row.Removed = true;
             _rows = _rows.Where(r => r != row).ToList();
+        }
+    }
+
+    /// <summary>Raised on the game thread when a plugin unloads (hot reload) while an open page has its rows: the plugin
+    /// folder and the page screen's fiber. Those rows stay on screen, greyed out and skipped, until the page is reopened.</summary>
+    public event Action<string, nint>? PluginRowsDisabled;
+
+    /// <summary>Called when <paramref name="owner"/>'s Options service is disposed (the plugin unloads), after its rows are
+    /// removed: greys out its rows on every open page.</summary>
+    public void OwnerUnloaded(string owner)
+    {
+        if (_framework is null)
+        {
+            return;
+        }
+
+        if (_framework.IsGameThread)
+        {
+            DisableRowsOf(owner);
+        }
+        else
+        {
+            _ = _framework.RunOnGameThread(() => DisableRowsOf(owner));
+        }
+    }
+
+    private void DisableRowsOf(string owner)
+    {
+        foreach (var session in _stack.ToArray())
+        {
+            if (!IsOpen(session))
+            {
+                continue;
+            }
+
+            var found = false;
+            for (var i = 0; i < session.Slots.Count; i++)
+            {
+                if (session.Slots[i].Row is { Removed: true } row && row.Owner == owner)
+                {
+                    _setInvalid!.Original(session.Widget, i, 1);
+                    found = true;
+                }
+            }
+
+            if (found)
+            {
+                Logger.Info($"Options page {session.TitleKey}: rows of plugins/{owner} disabled until the page is reopened.");
+                PluginRowsDisabled?.Invoke(owner, session.Fiber);
+            }
         }
     }
 
@@ -1049,8 +1105,23 @@ internal sealed unsafe partial class OptionsMenuHooks
         }
     }
 
-    private static int Step(Session session, int from, int direction) =>
-        ((from + direction) % session.Slots.Count + session.Slots.Count) % session.Slots.Count;
+    /// <summary>The next slot up or down, wrapping, skipping plugin rows that were removed while the page is open (their
+    /// plugin unloaded); <paramref name="from"/> when nothing else is left.</summary>
+    private static int Step(Session session, int from, int direction)
+    {
+        var count = session.Slots.Count;
+        var index = from;
+        for (var tried = 0; tried < count; tried++)
+        {
+            index = ((index + direction) % count + count) % count;
+            if (session.Slots[index].Row is not { Removed: true })
+            {
+                return index;
+            }
+        }
+
+        return from;
+    }
 
     /// <summary>For a modal with <see cref="ModalBackdrop.HideMenu"/>: plays the slide-out of the Options page on screen (as the
     /// game does before it opens another page) and holds its pad; the returned action plays the slide-in and lets go.</summary>

@@ -11,6 +11,7 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
 {
     private readonly OptionsMenuHooks _hooks;
     private readonly IPluginLog _log;
+    private readonly string _owner;
     private readonly List<IDisposable> _owned = [];
     private readonly Dictionary<string, Action?> _closed = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Action?> _opened = new(StringComparer.Ordinal);
@@ -19,10 +20,11 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
     private bool _warned;
 
     [ServiceConstructor]
-    public OptionsMenu(OptionsMenuHooks hooks, IPluginLog log)
+    public OptionsMenu(OptionsMenuHooks hooks, IPluginLog log, PluginIdentity identity)
     {
         _hooks = hooks;
         _log = log;
+        _owner = identity.InternalName;
         _hooks.PageClosed += OnPageClosed;
         _hooks.PageOpened += OnPageOpened;
     }
@@ -82,7 +84,7 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var row = new OptionRow(this, _hooks, _hooks.AddRow(pageKey, options, _log));
+            var row = new OptionRow(this, _hooks, _hooks.AddRow(pageKey, options, _log, _owner));
             _owned.Add(row);
             return row;
         }
@@ -203,6 +205,9 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable
         {
             item.Dispose();
         }
+
+        // The plugin is unloading: its rows on a page that is open now stay there greyed out until it is reopened.
+        _hooks.OwnerUnloaded(_owner);
     }
 
     private sealed class OptionPage(OptionsMenu menu, string key) : IOptionPage

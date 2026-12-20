@@ -1,14 +1,16 @@
 using System.Runtime.InteropServices;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Logging;
+using Hemisphere.Host.Plugins;
 using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Internal;
 
 /// <summary>
 /// Hemisphere's own entry at the top of the Options list, Hemisphere Settings. Its page holds Plugin Settings (does nothing
-/// yet) and Log Settings, a sub page whose Log Console row is the <c>Console</c> key of <c>Hemisphere.ini</c> that the native
-/// loader reads at startup.
+/// yet) and Developer Settings, a sub page with Hot Reloading (applies at once) and Log Console (the <c>Console</c> key of
+/// <c>Hemisphere.ini</c>, read by the native loader at startup). Leaving Developer Settings with a setting that only applies at
+/// startup changed offers to quit the game.
 /// </summary>
 internal static class HemisphereSettings
 {
@@ -20,7 +22,13 @@ internal static class HemisphereSettings
     public static bool IsHotReloadEnabled(string hemisphereDirectory) =>
         GetPrivateProfileIntW(Section, HotReloadKey, 0, Path.Combine(hemisphereDirectory, "Hemisphere.ini")) != 0;
 
-    public static void Install(OptionsMenuHooks options, string hemisphereDirectory)
+    public static void Install(
+        OptionsMenuHooks options,
+        ModalHooks modal,
+        Framework.Framework framework,
+        PluginManager plugins,
+        string hemisphereDirectory,
+        bool canHotReload)
     {
         if (!options.IsInstalled || !options.ArePagesInstalled)
         {
@@ -29,6 +37,10 @@ internal static class HemisphereSettings
 
         var log = new PluginLog("Hemisphere");
         var ini = Path.Combine(hemisphereDirectory, "Hemisphere.ini");
+
+        // What the game started with: a change from it to a startup-only setting needs a restart.
+        var startConsole = GetPrivateProfileIntW(Section, ConsoleKey, 0, ini) != 0;
+        var console = startConsole;
 
         var settings = options.AddPage(new OptionPageOptions
         {
@@ -41,11 +53,15 @@ internal static class HemisphereSettings
             return;
         }
 
-        var logPage = options.AddPage(new OptionPageOptions { Title = "Log Settings" }, log, parent: settings);
-        if (logPage is null)
+        var develeoperPage = options.AddPage(new OptionPageOptions { Title = "Developer Settings" }, log, parent: settings);
+        if (develeoperPage is null)
         {
             return;
         }
+
+        develeoperPage.BeforeClose = () => console != startConsole && modal.IsInstalled
+            ? OfferRestart(modal, framework, log)
+            : Task.CompletedTask;
 
         options.AddRow(settings.Key, new OptionButtonOptions
         {
@@ -55,24 +71,57 @@ internal static class HemisphereSettings
 
         options.AddRow(settings.Key, new OptionButtonOptions
         {
-            Text = "Log Settings",
-            Description = "Adjust how Hemisphere shows its log.",
+            Text = "Developer Settings",
+            Description = "Accesses the developer settings.",
             OnPressed = () =>
             {
-                options.OpenSubPage(logPage);
+                options.OpenSubPage(develeoperPage);
                 return Task.CompletedTask;
             },
         }, log);
+        
+        options.AddRow(develeoperPage.Key, new OptionSelectionOptions
+        {
+            Text = "Hot Reloading",
+            Description = "Enables hot reloading for developer plugins.",
+            Values = ["Off", "On"],
+            Value = GetPrivateProfileIntW(Section, HotReloadKey, 0, ini) != 0 ? 1 : 0,
+            OnChanged = value =>
+            {
+                if (!WritePrivateProfileStringW(Section, HotReloadKey, value == 0 ? "0" : "1", ini))
+                {
+                    log.Warning($"Could not save Hot Reloading to {ini} (error {Marshal.GetLastPInvokeError()}).");
+                }
 
-        options.AddRow(logPage.Key, new OptionSelectionOptions
+                if (value == 0)
+                {
+                    plugins.StopWatching();
+                }
+                else if (canHotReload)
+                {
+                    plugins.StartWatching();
+                }
+                else
+                {
+                    log.Warning("Hot Reloading needs the engine tick hook; it stays off until it is available.");
+                }
+
+                if (console != startConsole && modal.IsInstalled)
+                {
+                    
+                }
+            },
+        }, log);
+
+        options.AddRow(develeoperPage.Key, new OptionSelectionOptions
         {
             Text = "Log Console",
-            Description = "Open a window that shows Hemisphere's log while the game runs. Closing the window closes the game. "
-                + "Takes effect the next time the game starts.",
+            Description = "Open a sub window that shows Hemisphere's log while the game runs.",
             Values = ["Off", "On"],
             Value = GetPrivateProfileIntW(Section, ConsoleKey, 0, ini) != 0 ? 1 : 0,
             OnChanged = value =>
             {
+                console = value != 0;
                 if (WritePrivateProfileStringW(Section, ConsoleKey, value == 0 ? "0" : "1", ini))
                 {
                     log.Info($"Log Console set to {(value == 0 ? "Off" : "On")} for the next start.");
@@ -83,6 +132,22 @@ internal static class HemisphereSettings
                 }
             },
         }, log);
+    }
+
+    /// <summary>Asks to quit the game when a setting that only applies at startup changed; Yes quits.</summary>
+    private static async Task OfferRestart(ModalHooks modal, Framework.Framework framework, PluginLog log)
+    {
+        var choice = await modal.ShowChoice(new ModalChoiceOptions
+        {
+            Text = "You've adjust settings that requires you to restart the game to take effect. Would you like to restart the game?",
+            Options = ["Yes", "No"],
+            DefaultOption = 1,
+        }, log);
+        if (choice == 0)
+        {
+            log.Info("Quitting the game to apply a setting.");
+            await framework.RunOnGameThread(() => GameQuit.Quit(log));
+        }
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]

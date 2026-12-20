@@ -19,7 +19,8 @@ internal sealed class PluginManager(
     ScopedServiceRegistry services,
     GameStates states,
     Framework.Framework framework,
-    Func<bool> holdChanges)
+    Func<bool> holdChanges,
+    Internal.HotReloadAlert alert)
 {
     /// <summary>How long after the last file change a hot reload starts, so a build has finished writing.</summary>
     private const int ReloadDebounceMs = 500;
@@ -75,6 +76,11 @@ internal sealed class PluginManager(
     /// </summary>
     public void StartWatching()
     {
+        if (_watcher is not null)
+        {
+            return;
+        }
+
         Directory.CreateDirectory(pluginsDirectory);
         _watcher = new FileSystemWatcher(pluginsDirectory)
         {
@@ -94,8 +100,14 @@ internal sealed class PluginManager(
         Logger.Info("Hot reload is on: plugins reload when their DLLs change.");
     }
 
-    private void StopWatching()
+    /// <summary>Stops <see cref="StartWatching"/>; changes already queued still run.</summary>
+    public void StopWatching()
     {
+        if (_watcher is not null)
+        {
+            Logger.Info("Hot reload is off.");
+        }
+
         _watcher?.Dispose();
         _watcher = null;
     }
@@ -197,6 +209,7 @@ internal sealed class PluginManager(
             {
                 continue; // nothing that matters changed (the event was for another file of the folder)
             }
+            alert.BeginChange(name);
             if (loaded)
             {
                 Unload(name, checkMemory: true);
@@ -207,6 +220,9 @@ internal sealed class PluginManager(
                 Logger.Info(loaded ? $"Reloading plugins/{name}." : $"Loading new plugin plugins/{name}.");
                 Load(name);
             }
+
+            var running = _plugins.Any(p => string.Equals(p.Folder, name, StringComparison.OrdinalIgnoreCase));
+            alert.EndChange(!onDisk ? "unloaded" : running ? "reloaded" : "failed to reload");
         }
     }
 
