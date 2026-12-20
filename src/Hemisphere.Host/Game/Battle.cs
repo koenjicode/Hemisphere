@@ -1,4 +1,3 @@
-using Hemisphere.Host.Plugins;
 using Hemisphere.Data;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
@@ -13,11 +12,8 @@ namespace Hemisphere.Host.Framework;
 /// registered.
 /// </summary>
 [ScopedService(typeof(IBattle))]
-internal sealed partial class Battle : IBattle, IDisposable, IPluginCleanup
+internal sealed partial class Battle : IBattle, IDisposable
 {
-    public void UnbindAll() => ScopedEvents.ClearAll(this);
-
-    void IPluginCleanup.CleanUp() => UnbindAll();
 
     private readonly ScopedEvent<BattleFrameUpdate> _preBattleFrame;
     private readonly ScopedEvent<BattleFrameUpdate> _postBattleFrame;

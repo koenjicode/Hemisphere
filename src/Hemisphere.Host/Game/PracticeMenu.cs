@@ -9,9 +9,8 @@ namespace Hemisphere.Host.Framework;
 
 /// <summary>One plugin's <see cref="IPracticeMenu"/>. Disposing it removes every entry the plugin added.</summary>
 [ScopedService(typeof(IPracticeMenu))]
-internal sealed class PracticeMenu : IPracticeMenu, IDisposable, IOwnedReport, IPluginCleanup
+internal sealed class PracticeMenu : IPracticeMenu, IDisposable, IOwnedReport
 {
-    void IPluginCleanup.CleanUp() => RemoveAll();
 
     public void Report(OwnedReport report)
     {
@@ -111,7 +110,7 @@ internal sealed class PracticeMenu : IPracticeMenu, IDisposable, IOwnedReport, I
         RemoveAll();
     }
 
-    public void RemoveAll()
+    private void RemoveAll()
     {
         PracticeMenuEntry[] entries;
         lock (_gate)

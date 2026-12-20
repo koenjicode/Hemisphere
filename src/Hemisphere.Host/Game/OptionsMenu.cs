@@ -8,9 +8,8 @@ namespace Hemisphere.Host.Framework;
 /// <summary>One plugin's <see cref="IOptionsMenu"/>. Disposing it removes every row the plugin added and shows the rows it
 /// hid again.</summary>
 [ScopedService(typeof(IOptionsMenu))]
-internal sealed class OptionsMenu : IOptionsMenu, IDisposable, IOwnedReport, IPluginCleanup
+internal sealed class OptionsMenu : IOptionsMenu, IDisposable, IOwnedReport
 {
-    void IPluginCleanup.CleanUp() => RemoveAll();
 
     public void Report(OwnedReport report)
     {
@@ -197,7 +196,7 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable, IOwnedReport, IPl
         }
     }
 
-    public void RemoveAll()
+    private void RemoveAll()
     {
         List<IDisposable> owned;
         lock (_gate)

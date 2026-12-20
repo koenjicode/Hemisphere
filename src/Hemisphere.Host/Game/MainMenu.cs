@@ -10,9 +10,8 @@ namespace Hemisphere.Host.Framework;
 
 /// <summary>One plugin's <see cref="IMainMenu"/>. Disposing it removes every entry and tab the plugin added.</summary>
 [ScopedService(typeof(IMainMenu))]
-internal sealed class MainMenu : IMainMenu, IDisposable, IOwnedReport, IPluginCleanup
+internal sealed class MainMenu : IMainMenu, IDisposable, IOwnedReport
 {
-    void IPluginCleanup.CleanUp() => RemoveAll();
 
     public void Report(OwnedReport report)
     {
@@ -164,7 +163,7 @@ internal sealed class MainMenu : IMainMenu, IDisposable, IOwnedReport, IPluginCl
         RemoveAll();
     }
 
-    public void RemoveAll()
+    private void RemoveAll()
     {
         MainMenuEntry[] entries;
         MainMenuTab[] tabs;

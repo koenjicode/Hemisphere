@@ -10,9 +10,8 @@ namespace Hemisphere.Host.Framework;
 /// <summary>One plugin's <see cref="IWidgets"/>, over the host-wide <see cref="WidgetStore"/>. Disposing it undoes the plugin's
 /// changes.</summary>
 [ScopedService(typeof(IWidgets))]
-internal sealed class Widgets : IWidgets, IDisposable, IOwnedReport, IPluginCleanup
+internal sealed class Widgets : IWidgets, IDisposable, IOwnedReport
 {
-    void IPluginCleanup.CleanUp() => ResetAll();
 
     public void Report(OwnedReport report) => report.Add("widget change", _store.CountOwnedBy(this));
 
@@ -50,9 +49,7 @@ internal sealed class Widgets : IWidgets, IDisposable, IOwnedReport, IPluginClea
         _log.Info(text.ToString());
     }
 
-    public void ResetAll() => _ = _framework.RunOnGameThread(() => _store.ResetAll(this));
-
-    public void Dispose() => ResetAll();
+    public void Dispose() => _ = _framework.RunOnGameThread(() => _store.ResetAll(this));
 
     private Widget Wrap(WidgetStore.Ref widget) => new(this, widget);
 

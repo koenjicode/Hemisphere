@@ -1,4 +1,3 @@
-using Hemisphere.Host.Plugins;
 using Hemisphere.Data;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
@@ -8,11 +7,8 @@ namespace Hemisphere.Host.Framework;
 /// <summary>One plugin's <see cref="IMusic"/>, over the host-wide <see cref="MusicPlayer"/>. Disposing it gives back the music
 /// the plugin holds.</summary>
 [ScopedService(typeof(IMusic))]
-internal sealed class Music : IMusic, IDisposable, IPluginCleanup
+internal sealed class Music : IMusic, IDisposable
 {
-    public void UnbindAll() => ScopedEvents.ClearAll(this);
-
-    void IPluginCleanup.CleanUp() => UnbindAll();
 
     private readonly MusicPlayer _player;
     private readonly Framework _framework;

@@ -9,10 +9,6 @@ namespace Hemisphere.Plugin.Services;
 /// </code></example>
 public interface IMusic : IHemisphereService
 {
-    /// <summary>Removes every handler this plugin added to this service's events. The events keep working, so handlers
-    /// can be added again afterwards.</summary>
-    void UnbindAll();
-
     /// <summary>All of the game's music, read from its own data: first the songs of the Jukebox in its order, then the rest.
     /// Looked up by code, such as <c>T7_bgm_01</c>.</summary>
     GameDataList<Song> Songs { get; }

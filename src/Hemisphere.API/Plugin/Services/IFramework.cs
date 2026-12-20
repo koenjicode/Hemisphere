@@ -12,10 +12,6 @@ public readonly record struct FrameworkUpdate(ulong FrameCount, TimeSpan DeltaTi
 /// </remarks>
 public interface IFramework : IHemisphereService
 {
-    /// <summary>Removes every handler this plugin added to this service's events. The events keep working, so handlers
-    /// can be added again afterwards.</summary>
-    void UnbindAll();
-
     /// <summary>Raised once per engine frame (FEngineLoop::Tick), before the engine runs the frame.
     /// Fires in menus, loading screens and battles.</summary>
     event Action<FrameworkUpdate>? Update;

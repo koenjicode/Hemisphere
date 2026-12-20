@@ -507,10 +507,10 @@ internal sealed class PluginManager(
                 return;
             }
 
-            var flow = (Framework.GameFlow)Scope.Get(typeof(IGameFlow), "screen methods");
+            var flow = (IGameFlow)Scope.Get(typeof(IGameFlow), "screen methods");
             var log = (IPluginLog)Scope.Get(typeof(IPluginLog), "screen methods");
             var last = flow.CurrentScreen;
-            flow.AddScreenMethods(screen =>
+            flow.ScreenChanged += screen =>
             {
                 var previous = last;
                 last = screen;
@@ -534,7 +534,7 @@ internal sealed class PluginManager(
                         method.Invoke(Instance, screen, log);
                     }
                 }
-            });
+            };
 
             foreach (var method in screenMethods)
             {

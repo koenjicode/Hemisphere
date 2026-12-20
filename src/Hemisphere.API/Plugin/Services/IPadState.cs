@@ -11,10 +11,6 @@ namespace Hemisphere.Plugin.Services;
 /// </remarks>
 public interface IPadState : IHemisphereService
 {
-    /// <summary>Removes every handler this plugin added to this service's events. The events keep working, so handlers
-    /// can be added again afterwards.</summary>
-    void UnbindAll();
-
     /// <summary>The buttons as of the latest frame. Empty before the first frame or on unknown game versions.</summary>
     PadInput Current { get; }
 

@@ -15,26 +15,6 @@ internal interface IScopedEvent
     string EventName { get; }
 
     int Count { get; }
-
-    /// <summary>Removes every handler, leaving the event usable.</summary>
-    void Clear();
-}
-
-/// <summary>Helpers over a service's <see cref="IScopedEvent"/> fields.</summary>
-internal static class ScopedEvents
-{
-    /// <summary>Clears every scoped event field of <paramref name="service"/> (its <c>UnbindAll</c>).</summary>
-    public static void ClearAll(object service)
-    {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        foreach (var field in service.GetType().GetFields(flags))
-        {
-            if (typeof(IScopedEvent).IsAssignableFrom(field.FieldType) && field.GetValue(service) is IScopedEvent scoped)
-            {
-                scoped.Clear();
-            }
-        }
-    }
 }
 
 /// <summary>Counts of what a plugin's services hold, by kind ("hook", "option row", "Update handler").</summary>

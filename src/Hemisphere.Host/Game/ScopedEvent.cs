@@ -87,8 +87,7 @@ internal sealed class ScopedEvent<T>(
         }
     }
 
-    /// <summary>Removes every handler, leaving the event usable (<c>UnbindAll</c>).</summary>
-    public void Clear()
+    private void Clear()
     {
         lock (_gate)
         {
@@ -179,8 +178,7 @@ internal sealed class ScopedEvent(Action<Action> subscribe, Action<Action> unsub
         }
     }
 
-    /// <summary>Removes every handler, leaving the event usable (<c>UnbindAll</c>).</summary>
-    public void Clear()
+    private void Clear()
     {
         lock (_gate)
         {

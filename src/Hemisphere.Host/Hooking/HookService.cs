@@ -7,9 +7,8 @@ namespace Hemisphere.Host.Hooking;
 
 /// <summary>One plugin's hooks. Disposing the service disables every hook the plugin created.</summary>
 [ScopedService(typeof(IHookService))]
-internal sealed class HookService : IHookService, IDisposable, IOwnedReport, IPluginCleanup
+internal sealed class HookService : IHookService, IDisposable, IOwnedReport
 {
-    void IPluginCleanup.CleanUp() => DisposeAll();
 
     private readonly IGameAddresses addresses;
 
@@ -48,19 +47,6 @@ internal sealed class HookService : IHookService, IDisposable, IOwnedReport, IPl
 
     public IHook<TDelegate> Create<TDelegate>(string addressName, TDelegate detour) where TDelegate : Delegate =>
         Create(addresses[addressName], detour);
-
-    public void DisposeAll()
-    {
-        lock (_gate)
-        {
-            foreach (var hook in _hooks)
-            {
-                hook.Dispose();
-            }
-
-            _hooks.Clear();
-        }
-    }
 
     public void Dispose()
     {

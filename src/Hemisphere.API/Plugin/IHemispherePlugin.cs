@@ -15,8 +15,10 @@ namespace Hemisphere.Plugin;
 /// <see cref="PluginServiceAttribute"/> properties, filled after the constructor and before <see cref="Initialize"/>.
 /// Parameters of the public constructor are filled the same way. Asking for a type that is not a Hemisphere service
 /// disables the plugin with an error naming the type.</para>
-/// <para>Everything a plugin registers through its services (frame handlers, hooks) belongs to that plugin and
-/// is removed automatically when it unloads, even if <c>Dispose</c> forgets to.</para>
+/// <para>Everything a plugin registers through its services (hooks, event handlers, menu entries, option rows, widget
+/// changes) belongs to that plugin and is removed automatically when it unloads, right after <c>Dispose</c>. So
+/// <c>Dispose</c> only needs to clean up what the plugin made on its own: threads, timers, native objects, and anything it
+/// changed in the game directly. A plugin that only uses Hemisphere's services can leave it empty.</para>
 /// </remarks>
 public interface IHemispherePlugin : IDisposable
 {

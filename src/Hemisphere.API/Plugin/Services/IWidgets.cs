@@ -17,9 +17,6 @@ namespace Hemisphere.Plugin.Services;
 /// changes are undone when it unloads.</remarks>
 public interface IWidgets : IHemisphereService
 {
-    /// <summary>Puts back every widget this plugin changed (as the plugin unloading does).</summary>
-    void ResetAll();
-
     /// <summary>The widget with this name, such as <c>WBP_UI_Result_S3</c>. When there are several, one that is on screen goes
     /// first.</summary>
     /// <param name="name">The name of its Blueprint, with or without <c>_C</c>, or of the widget itself.</param>

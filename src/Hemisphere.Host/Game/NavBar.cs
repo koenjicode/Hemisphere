@@ -8,9 +8,8 @@ namespace Hemisphere.Host.Framework;
 
 /// <summary>One plugin's <see cref="INavBar"/>. Disposing it removes every entry the plugin added.</summary>
 [ScopedService(typeof(INavBar))]
-internal sealed class NavBar : INavBar, IDisposable, IOwnedReport, IPluginCleanup
+internal sealed class NavBar : INavBar, IDisposable, IOwnedReport
 {
-    void IPluginCleanup.CleanUp() => RemoveAll();
 
     public void Report(OwnedReport report)
     {
@@ -75,7 +74,7 @@ internal sealed class NavBar : INavBar, IDisposable, IOwnedReport, IPluginCleanu
         RemoveAll();
     }
 
-    public void RemoveAll()
+    private void RemoveAll()
     {
         NavBarEntry[] entries;
         lock (_gate)

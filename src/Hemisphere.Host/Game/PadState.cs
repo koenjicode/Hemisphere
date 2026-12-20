@@ -1,4 +1,3 @@
-using Hemisphere.Host.Plugins;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
 
@@ -7,11 +6,8 @@ namespace Hemisphere.Host.Framework;
 /// <summary>One plugin's <see cref="IPadState"/>. Its event goes through <see cref="ScopedEvent{T}"/>, so handler
 /// exceptions stay with the plugin and disposing removes every handler it registered.</summary>
 [ScopedService(typeof(IPadState))]
-internal sealed class PadState : IPadState, IDisposable, IPluginCleanup
+internal sealed class PadState : IPadState, IDisposable
 {
-    public void UnbindAll() => ScopedEvents.ClearAll(this);
-
-    void IPluginCleanup.CleanUp() => UnbindAll();
 
     private readonly PadReader _reader;
     private readonly ScopedEvent<PadInput> _buttonsPressed;

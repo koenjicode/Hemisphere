@@ -15,9 +15,6 @@ namespace Hemisphere.Plugin.Services;
 /// </remarks>
 public interface IPracticeMenu : IHemisphereService
 {
-    /// <summary>Removes every practice menu entry (and its sub entries) this plugin added. The service stays usable.</summary>
-    void RemoveAll();
-
     /// <summary>Adds an entry to the Practice menu.</summary>
     /// <param name="options">Label and initial state of the entry.</param>
     IPracticeMenuEntry AddEntry(PracticeMenuEntryOptions options);
