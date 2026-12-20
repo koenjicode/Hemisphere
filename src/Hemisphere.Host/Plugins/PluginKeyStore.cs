@@ -11,7 +11,9 @@ namespace Hemisphere.Host.Plugins;
 /// </summary>
 internal sealed class PluginKeyStore(string path)
 {
-    private static readonly JsonSerializerOptions Json = new()
+    // One set of options per store, not a static one: System.Text.Json caches metadata for every type it
+    // serializes, and a shared cache holding a plugin's types would keep the plugin in memory after it unloads.
+    private readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
         IncludeFields = true,

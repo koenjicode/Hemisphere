@@ -162,19 +162,38 @@ public static class EntryPoint
         // with every plugin as services.
         var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _music, songList, quickSelectLists, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, _optionsMenuHooks, battleState, battlePlayers, widgets, gameStates);
         Logger.Info($"Plugin services: {string.Join(", ", services.ServiceTypes.Select(static t => t.Name))}.");
-        _plugins = new PluginManager(Path.Combine(hemisphereDirectory, "plugins"), services, gameStates);
+        var gameFlowHooks = _gameFlowHooks;
+        _plugins = new PluginManager(
+            Path.Combine(hemisphereDirectory, "plugins"),
+            Path.Combine(hemisphereDirectory, ".shadow"),
+            services,
+            gameStates,
+            _framework,
+            holdChanges: () => gameFlowHooks.Online.Match != OnlineMatchType.None);
+        var hotReload = HemisphereSettings.IsHotReloadEnabled(hemisphereDirectory);
 
         // Plugins initialise on the game thread so they can touch game state straight away. Without the tick
         // hook (unknown game version) there is no game thread to wait for, so load them here instead.
         if (_engineHooks.TickInstalled)
         {
             Logger.Info("Plugins will load on the first engine tick.");
-            _ = _framework.RunOnGameThread(_plugins.LoadAll);
+            _ = _framework.RunOnGameThread(() =>
+            {
+                _plugins.LoadAll();
+                if (hotReload)
+                {
+                    _plugins.StartWatching();
+                }
+            });
         }
         else
         {
             Logger.Warning("Loading plugins on the bootstrap thread because the engine tick hook is missing.");
             _plugins.LoadAll();
+            if (hotReload)
+            {
+                Logger.Warning("Hot reload needs the engine tick hook; it stays off.");
+            }
         }
     }
 }

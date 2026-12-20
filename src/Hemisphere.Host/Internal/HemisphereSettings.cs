@@ -14,6 +14,11 @@ internal static class HemisphereSettings
 {
     private const string Section = "Hemisphere";
     private const string ConsoleKey = "Console";
+    private const string HotReloadKey = "HotReload";
+
+    /// <summary>The <c>HotReload</c> key of <c>Hemisphere.ini</c>: 1 reloads plugins when their DLLs change.</summary>
+    public static bool IsHotReloadEnabled(string hemisphereDirectory) =>
+        GetPrivateProfileIntW(Section, HotReloadKey, 0, Path.Combine(hemisphereDirectory, "Hemisphere.ini")) != 0;
 
     public static void Install(OptionsMenuHooks options, string hemisphereDirectory)
     {
