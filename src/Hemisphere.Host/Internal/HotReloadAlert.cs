@@ -51,7 +51,7 @@ internal sealed class HotReloadAlert(ModalHooks modal)
             return;
         }
 
-        var text = $"{plugin} was {outcome}. {string.Join(" ", _reports.Select(static r => r.Effect))}";
+        var text = $"{plugin} was {outcome}.\n{string.Join("\n", _reports.Select(static r => r.Effect))}";
         var fiber = _reports.Select(static r => r.ScreenFiber).FirstOrDefault(static f => f != 0);
         _reports.Clear();
         Logger.Info(text);
