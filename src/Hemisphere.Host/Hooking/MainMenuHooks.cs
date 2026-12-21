@@ -112,7 +112,7 @@ internal sealed unsafe class MainMenuHooks
     private const int ItemNewIcon = 0x1F;      // bool
     private const int ItemAssistSetting = 0x1D; // bool: shows the Assist Setting prompt before leaving (until it was seen)
     private const int ItemExtraHelp = 0x1E;    // bool: shows a first-time help before leaving (one item uses it)
-    private const int ItemLocked = 0x21;       // bool: drawn greyed out; the cursor still reaches it and ItemEnabled decides what choosing does
+    private const int ItemLocked = 0x22;       // bool: drawn greyed out; the cursor still reaches it and ItemEnabled decides what choosing does
     private const int ItemChildMenu = 0x24;    // int: 0 = leaf
     private const int ItemActionImpl = 0x60;   // std::function implementation pointer (null = no action)
 
