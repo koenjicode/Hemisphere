@@ -380,9 +380,9 @@ internal sealed unsafe partial class OptionsMenuHooks
         }
 
         var table = OptionsTableOrNull();
-        if (table == null)
+        if (table == null || table->TopRows.First == table->TopRows.Last)
         {
-            return; // not loaded yet
+            return; // not loaded yet: the table exists a little before its rows are filled in, and a copy made then has none of the game's entries
         }
 
         List<PluginPage> pages;
