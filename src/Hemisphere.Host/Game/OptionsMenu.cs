@@ -89,6 +89,9 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable, IOwnedReport
                 break;
             case OptionGaugeOptions gauge when gauge.Steps is not (10 or 11):
                 throw new ArgumentException("A gauge has 10 or 11 steps.", nameof(options));
+            case OptionListOptions list:
+                ArgumentNullException.ThrowIfNull(list.GetValues);
+                break;
             case OptionGaugeOptions or OptionButtonOptions:
                 break;
             default:

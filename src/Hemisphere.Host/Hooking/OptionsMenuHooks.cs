@@ -111,6 +111,9 @@ internal sealed unsafe partial class OptionsMenuHooks
 
         public int Value { get; set; }
         public bool Enabled { get; set; } = true;
+
+        /// <summary>For a list row, the entries from the last <see cref="OptionListOptions.GetValues"/>.</summary>
+        public IReadOnlyList<HemisphereText> ListValues { get; set; } = [];
         public bool Removed { get; set; }
 
         /// <summary>Lowest value: 1 for a gauge of 10 steps (shown 1 to 10, as the game's), else 0.</summary>
@@ -122,6 +125,7 @@ internal sealed unsafe partial class OptionsMenuHooks
         {
             OptionSelectionOptions s => s.Values.Count,
             OptionGaugeOptions g => g.Steps,
+            OptionListOptions => ListValues.Count,
             _ => 1,
         };
 
@@ -129,6 +133,7 @@ internal sealed unsafe partial class OptionsMenuHooks
         {
             OptionSelectionOptions s => s.DefaultValue,
             OptionGaugeOptions g => g.DefaultValue,
+            OptionListOptions l => l.DefaultValue,
             _ => 0,
         };
 
@@ -212,7 +217,7 @@ internal sealed unsafe partial class OptionsMenuHooks
     private ModalHooks? _modal;
     private WidgetStore? _widgets;
     private Framework.Framework? _framework;
-    private FName _typeSelect, _typeVolume, _typeVolume10, _typeButton;
+    private FName _typeSelect, _typeVolume, _typeVolume10, _typeButton, _typeSubWindow;
     private bool _namesMade;
 
     public bool IsInstalled { get; private set; }
@@ -286,6 +291,7 @@ internal sealed unsafe partial class OptionsMenuHooks
         }
 
         _widgets = widgets;
+        InstallLists(addresses);
         modal.MenuPadFilter = FilterMenuPad;
         modal.HideMenu = HideTopPage;
         framework.Update += OnUpdate;
@@ -313,6 +319,12 @@ internal sealed unsafe partial class OptionsMenuHooks
                     _ => 0,
                 },
             };
+            if (options is OptionListOptions list)
+            {
+                row.Value = list.Value;
+                ReadListValues(row, log);
+            }
+
             _texts[row.Id * 2] = options.Text;
             _texts[row.Id * 2 + 1] = options.Description;
             _rows = [.. _rows, row];
@@ -649,9 +661,15 @@ internal sealed unsafe partial class OptionsMenuHooks
             OptionSelectionOptions => _typeSelect,
             OptionGaugeOptions { Steps: 10 } => _typeVolume10,
             OptionGaugeOptions => _typeVolume,
+            OptionListOptions => _typeSubWindow,
             _ => _typeButton,
         };
         WithDesc(row, type, desc => _addItem!.Original(session.Widget, desc, row.ValueCount));
+        if (row.Options is OptionListOptions)
+        {
+            var listIndex = session.Slots.Count - 1;
+            _actions.Enqueue(() => RefreshList(session, row, listIndex)); // the plugin's GetValues, outside the game's fiber
+        }
         if (row.Options is OptionSelectionOptions { Wrap: true })
         {
             var widgetIndex = session.Slots.Count - 1;
@@ -757,6 +775,7 @@ internal sealed unsafe partial class OptionsMenuHooks
         _typeVolume = FName.FromString("volume");
         _typeVolume10 = FName.FromString("volume10");
         _typeButton = FName.FromString("button");
+        _typeSubWindow = FName.FromString("sub_window");
         _namesMade = true;
     }
 
@@ -764,9 +783,13 @@ internal sealed unsafe partial class OptionsMenuHooks
     private static void WithDesc(Row row, FName type, Action<nint> call)
     {
         var label = LabelKey(row);
-        var valueText = row.Options is OptionSelectionOptions selection && row.Value < selection.Values.Count
-            ? selection.Values[row.Value].Resolve() ?? ""
-            : "";
+        var values = row.Options switch
+        {
+            OptionSelectionOptions selection => selection.Values,
+            OptionListOptions => row.ListValues,
+            _ => [],
+        };
+        var valueText = row.Value >= 0 && row.Value < values.Count ? values[row.Value].Resolve() ?? "" : "";
         var labelChars = Marshal.StringToHGlobalUni(label);
         var valueChars = Marshal.StringToHGlobalUni(valueText);
         var desc = (OptionItemDesc*)NativeMemory.AllocZeroed((nuint)sizeof(OptionItemDesc));
@@ -1178,7 +1201,7 @@ internal sealed unsafe partial class OptionsMenuHooks
                     _actions.Enqueue(() => Leave(session, game));
                 }
             }
-            else if ((repeat & (left | right)) != 0 && row.HasValue)
+            else if ((repeat & (left | right)) != 0 && row.HasValue && row.Options is not OptionListOptions)
             {
                 var delta = (repeat & left) != 0 ? -1 : 1;
                 _actions.Enqueue(() => Change(session, row, at, delta));
@@ -1265,6 +1288,16 @@ internal sealed unsafe partial class OptionsMenuHooks
             {
                 Logger.Error("Options menu action failed.", ex);
             }
+        }
+
+        try
+        {
+            DriveList();
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Options list update failed.", ex);
+            CloseListNow();
         }
 
         try
@@ -1369,6 +1402,9 @@ internal sealed unsafe partial class OptionsMenuHooks
                 case OptionGaugeOptions { OnChanged: { } changed }:
                     changed(value);
                     break;
+                case OptionListOptions { OnChanged: { } changed }:
+                    changed(value);
+                    break;
             }
         }
         catch (Exception ex)
@@ -1383,6 +1419,12 @@ internal sealed unsafe partial class OptionsMenuHooks
 
     private void Press(Session session, Row row, int widgetIndex)
     {
+        if (row.Options is OptionListOptions)
+        {
+            OpenList(session, row, widgetIndex);
+            return;
+        }
+
         if (!IsOpen(session) || session.Busy || row.Removed || !row.Enabled
             || row.Options is not OptionButtonOptions { OnPressed: { } pressed })
         {
@@ -1512,6 +1554,7 @@ internal sealed unsafe partial class OptionsMenuHooks
         {
             OptionSelectionOptions => _typeSelect,
             OptionGaugeOptions { Steps: 10 } => _typeVolume10,
+            OptionListOptions => _typeSubWindow,
             _ => _typeVolume,
         };
         if (direction != 0 && row.Options is OptionSelectionOptions { Wrap: true })

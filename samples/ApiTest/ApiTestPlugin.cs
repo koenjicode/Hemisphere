@@ -932,6 +932,29 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             Wrap = true,
             OnChanged = value => Plugin.SetKey("options-wrap", value),
         });
+        // A list built each time it opens: one more entry every opening (15 to 20), so a long list scrolls and the current entry
+        // is found again by name.
+        var listOpenings = 0;
+        game.Add(new OptionListOptions
+        {
+            Text = "API Test list",
+            Description = "A plugin row whose value is picked from a list, like Resolution.",
+            GetValues = () =>
+            {
+                var entries = Enumerable.Range(1, 15 + Math.Min(listOpenings++, 5)).Select(static n => $"Entry {n}").ToList();
+                var current = entries.IndexOf(Plugin.GetKey("options-list", "Entry 1"));
+                return new OptionListValues
+                {
+                    Values = [.. entries.Select(static e => (HemisphereText)e)],
+                    Selected = current < 0 ? null : current,
+                };
+            },
+            OnChanged = index =>
+            {
+                Plugin.SetKey("options-list", $"Entry {index + 1}");
+                Log.Info($"Options: list picked entry {index + 1}.");
+            },
+        });
         game.Add(new OptionGaugeOptions
         {
             Text = "API Test gauge",
@@ -985,6 +1008,19 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             {
                 Plugin.SetKey("options-page-selection", value);
                 Log.Info($"Options: page selection changed to {value}.");
+            },
+        });
+        page.Add(new OptionListOptions
+        {
+            Text = "Page list",
+            Description = "A list on the plugin's own page.",
+            GetValues = () => new OptionListValues { Values = ["Small", "Medium", "Large"] },
+            Value = Plugin.GetKey("options-page-list", 1),
+            DefaultValue = 1,
+            OnChanged = index =>
+            {
+                Plugin.SetKey("options-page-list", index);
+                Log.Info($"Options: page list picked {index}.");
             },
         });
         page.Add(new OptionGaugeOptions

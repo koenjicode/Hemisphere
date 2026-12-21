@@ -275,6 +275,17 @@ internal sealed class GameAddresses : IGameAddresses
             "48 83 EC 28 48 8B 01 48 8B 08 48 8B 89 D0 00 00 00 48 85 C9",
             static (_, match) => match),
 
+        // The same for a pick in a row's popup list (sub window), std::function at +0x110 (+5F02F90; Graphics Settings sets it
+        // for Resolution, other pages leave it empty).
+        new(GameAddress.OptionsPageSubDecideForward,
+            "48 83 EC 28 48 8B 01 48 8B 08 48 8B 89 10 01 00 00 48 85 C9",
+            static (_, match) => match),
+
+        // The same for the cursor in a row's popup list, std::function at +0x150 (+5F02FC0).
+        new(GameAddress.OptionsPageSubSelectForward,
+            "48 83 EC 28 48 8B 01 48 8B 08 48 8B 89 50 01 00 00 48 85 C9",
+            static (_, match) => match),
+
         // g_optionsDescriptionBar at +9BE1BF8, through `mov rcx, [bar]` in OptionsPage_UpdateDescription (+5F193E0).
         new(GameAddress.OptionsDescriptionBar,
             "48 89 5C 24 08 57 48 83 EC 20 48 8B 19 48 8B F9 FF 93 90 00 00 00 8B D0 48 8B CF FF 93 A0 00 00 00 48 85 C0 74 29",

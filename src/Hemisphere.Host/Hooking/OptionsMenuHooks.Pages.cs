@@ -626,9 +626,9 @@ internal sealed unsafe partial class OptionsMenuHooks
             return;
         }
 
-        if (_modal!.IsBusy || _modal.IsBlocked(session.Fiber))
+        if (_modal!.IsBusy || _modal.IsBlocked(session.Fiber) || _list is not null)
         {
-            return; // a modal of a row has the pad, and keeps it for a moment after it closes
+            return; // a modal or a list of a row has the pad, and a modal keeps it for a moment after it closes
         }
 
         var pad = _pad!.ReadNow();
@@ -677,7 +677,7 @@ internal sealed unsafe partial class OptionsMenuHooks
                 Enter(session, nextRow, next, playSound: true);
             }
         }
-        else if ((repeat & (left | right)) != 0 && row.HasValue)
+        else if ((repeat & (left | right)) != 0 && row.HasValue && row.Options is not OptionListOptions)
         {
             Change(session, row, at, (repeat & left) != 0 ? -1 : 1);
         }

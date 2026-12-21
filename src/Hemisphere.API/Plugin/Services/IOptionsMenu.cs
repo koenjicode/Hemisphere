@@ -53,8 +53,8 @@ public interface IOptionPage
     /// <summary>The text key of the page's title.</summary>
     string Key { get; }
 
-    /// <summary>Adds a row: an <see cref="OptionSelectionOptions"/>, <see cref="OptionGaugeOptions"/> or
-    /// <see cref="OptionButtonOptions"/>.</summary>
+    /// <summary>Adds a row: an <see cref="OptionSelectionOptions"/>, <see cref="OptionGaugeOptions"/>,
+    /// <see cref="OptionButtonOptions"/> or <see cref="OptionListOptions"/>.</summary>
     IOptionRow Add(OptionRowOptions options);
 
     /// <summary>Leaves one of the game's rows out of the page until the returned handle is disposed.</summary>
@@ -69,8 +69,8 @@ public interface IOptionPage
 /// <summary>A plugin's row on an Options page.</summary>
 public interface IOptionRow : IDisposable
 {
-    /// <summary>The value shown: the index in <see cref="OptionSelectionOptions.Values"/>, or the gauge level (0 to 10, or 1 to 10
-    /// for a gauge of 10 steps). Setting it shows
+    /// <summary>The value shown: the index in <see cref="OptionSelectionOptions.Values"/> or in the list's latest
+    /// <see cref="OptionListValues.Values"/>, or the gauge level (0 to 10, or 1 to 10 for a gauge of 10 steps). Setting it shows
     /// at once and does not raise the row's handler. Always 0 for a button.</summary>
     int Value { get; set; }
 
@@ -132,6 +132,35 @@ public sealed class OptionGaugeOptions : OptionRowOptions
 
     /// <summary>Called on the game thread with the new level when the player changes it.</summary>
     public Action<int>? OnChanged { get; init; }
+}
+
+/// <summary>A row whose value is picked from a list that opens over the page when the row is chosen, like "Resolution"
+/// (Graphics Settings). Left and right do nothing on it, as on Resolution.</summary>
+public sealed class OptionListOptions : OptionRowOptions
+{
+    /// <summary>Gives the list's entries. Called on the game thread each time the list opens and each time the page is built,
+    /// so the entries can change between openings; also once when the row is added.</summary>
+    public required Func<OptionListValues> GetValues { get; init; }
+
+    /// <summary>Index of the entry shown first, when <see cref="GetValues"/> gives no <see cref="OptionListValues.Selected"/>.</summary>
+    public int Value { get; init; }
+
+    /// <summary>Index of the entry Restore Default Settings goes back to.</summary>
+    public int DefaultValue { get; init; }
+
+    /// <summary>Called on the game thread with the picked index when the player picks another entry.</summary>
+    public Action<int>? OnChanged { get; init; }
+}
+
+/// <summary>What <see cref="OptionListOptions.GetValues"/> gives: the entries, and optionally which one is current.</summary>
+public sealed class OptionListValues
+{
+    /// <summary>The entries, in order; at least one.</summary>
+    public required IReadOnlyList<HemisphereText> Values { get; init; }
+
+    /// <summary>Index of the current entry: the row shows it and the list opens on it. When not set, the row keeps its value
+    /// (kept within the entries).</summary>
+    public int? Selected { get; init; }
 }
 
 /// <summary>A row with no value that runs an action when chosen, like "Battle HUD Position Settings".</summary>

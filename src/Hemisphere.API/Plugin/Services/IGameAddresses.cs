@@ -188,6 +188,12 @@ public static class GameAddress
     /// <summary>The page's value change check as the widget calls it: <c>bool (closure*, const int* index, const int* step)</c>.</summary>
     public const string OptionsPageAllowForward = "OptionsPage.AllowForward";
 
+    /// <summary>The widget's callback for a pick in a row's popup list, forwarding to the page's std::function at +0x110.</summary>
+    public const string OptionsPageSubDecideForward = "OptionsPage.SubDecideForward";
+
+    /// <summary>The same for the cursor in a row's popup list, std::function at +0x150.</summary>
+    public const string OptionsPageSubSelectForward = "OptionsPage.SubSelectForward";
+
     /// <summary>The pointer variable of the description bar at the bottom of the Options pages.</summary>
     public const string OptionsDescriptionBar = "Options.DescriptionBar";
 
