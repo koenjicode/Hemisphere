@@ -7,6 +7,7 @@ using Hemisphere.Host.Memory;
 using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Data;
 using PolarisStructs.Unreal.Core;
+using PolarisStructs.Unreal.CoreUObject;
 using Reloaded.Hooks.Definitions.X64;
 
 namespace Hemisphere.Host.Hooking;
@@ -47,6 +48,7 @@ internal sealed unsafe partial class OptionsMenuHooks
     private const int PageDecideHandler = 0x50; // std::function impl pointer, called (impl, const int* index)
     private const int PageSelectHandler = 0x90;
     private const int ValueChangeSound = 0x111; // what the Options screens play on left/right (and on cursor moves)
+    private const int DecideSound = 0x2AAB;     // the UI select sound the game's dialogs play on a pick (3.03 +5E8380B)
     private const int PageRows = 0x158;         // std::vector of table rows (OptionsItemRow, 0x68 bytes)
     private const int RowSize = 0x68;
     private const int StdFunctionCall = 0x10;   // vtable slot of std::function's impl: call(impl, args...)
@@ -650,6 +652,98 @@ internal sealed unsafe partial class OptionsMenuHooks
             _ => _typeButton,
         };
         WithDesc(row, type, desc => _addItem!.Original(session.Widget, desc, row.ValueCount));
+        if (row.Options is OptionSelectionOptions { Wrap: true })
+        {
+            var widgetIndex = session.Slots.Count - 1;
+            _actions.Enqueue(() => KeepArrows(session, widgetIndex)); // the row widget is in place by the next tick
+        }
+    }
+
+    /// <summary>For a <see cref="OptionSelectionOptions.Wrap"/> row: the row widget (WBP_UI_OP_Setting_Button) hides an arrow
+    /// when its value reaches <c>ItemLowerLimit</c> or <c>ItemHigherLimit</c>, which <c>SetType</c> sets from the value count.
+    /// Widening both limits keeps the arrows, and the widget's own <c>UpdateAllowVisibility</c> shows them again.</summary>
+    private void KeepArrows(Session session, int widgetIndex)
+    {
+        var row = RowWidget(session, widgetIndex);
+        if (row == null)
+        {
+            return;
+        }
+
+        // UpdateAllowVisibility hides the left arrow when OldValue <= ItemLowerLimit and the right one when
+        // OldValue >= ItemHigherLimit; with these limits it never does.
+        if (SetIntProperty(row, "ItemLowerLimit", int.MinValue) && SetIntProperty(row, "ItemHigherLimit", int.MaxValue))
+        {
+            _widgets!.Call(row, "UpdateAllowVisibility", null);
+        }
+    }
+
+    /// <summary>The row widget (WBP_UI_OP_Setting_Button) at a widget index: the page's ScrollBox_List_1 holds them in order.</summary>
+    private UObject* RowWidget(Session session, int widgetIndex)
+    {
+        if (!IsOpen(session) || _widgets is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            _widgets.CheckUsable(); // sets up the widget classes the lookups below test against
+        }
+        catch (InvalidOperationException ex)
+        {
+            WarnArrows(ex.Message);
+            return null;
+        }
+
+        var list = _widgets.FindPart(WidgetStore.ToRef((UObject*)session.Widget), "ScrollBox_List_1");
+        if (list is not { } found || _widgets.GetChild(found, widgetIndex) is not { } row)
+        {
+            WarnArrows($"row {widgetIndex} {(list is null ? "has no list" : "is not in the list")}");
+            return null;
+        }
+
+        return row.Object;
+    }
+
+    private void WarnArrows(string reason)
+    {
+        if (!_arrowsWarned)
+        {
+            _arrowsWarned = true;
+            Logger.Warning($"Options: could not reach a wrapping row's widget: {reason}.");
+        }
+    }
+
+    private bool _arrowsWarned;
+    private UObject* _kismetLibrary;
+    private UFunction* _setIntByName;
+
+    /// <summary>Sets an int property by name through <c>UKismetSystemLibrary::SetIntPropertyByName</c>.</summary>
+    private bool SetIntProperty(UObject* target, string property, int value)
+    {
+        if (_setIntByName == null)
+        {
+            _kismetLibrary = FUObjectArray.Instance()->FindObject("/Script/Engine.Default__KismetSystemLibrary");
+            _setIntByName = _kismetLibrary == null ? null : _kismetLibrary->FindFunction("SetIntPropertyByName");
+            if (_setIntByName == null)
+            {
+                return false;
+            }
+        }
+
+        var parameters = new SetIntParams { Object = target, PropertyName = FName.FromString(property), Value = value };
+        _kismetLibrary->ProcessEvent(_setIntByName, &parameters);
+        return true;
+    }
+
+    // UKismetSystemLibrary::SetIntPropertyByName(UObject* Object, FName PropertyName, int32 Value)
+    [StructLayout(LayoutKind.Explicit, Size = 0x18)]
+    private struct SetIntParams
+    {
+        [FieldOffset(0x00)] public UObject* Object;
+        [FieldOffset(0x08)] public FName PropertyName;
+        [FieldOffset(0x10)] public int Value;
     }
 
     private void MakeNames()
@@ -1246,10 +1340,9 @@ internal sealed unsafe partial class OptionsMenuHooks
         int value;
         lock (_gate)
         {
-            var count = row.ValueCount;
-            value = row.Options is OptionSelectionOptions
-                ? ((row.Value + delta) % count + count) % count // selections wrap, as the game's do
-                : Math.Clamp(row.Value + delta, row.MinValue, row.MaxValue);
+            value = row.Options is OptionSelectionOptions { Wrap: true }
+                ? ((row.Value + delta) % row.ValueCount + row.ValueCount) % row.ValueCount
+                : Math.Clamp(row.Value + delta, row.MinValue, row.MaxValue); // stops at the first and last value, as the game's rows do
             if (value == row.Value)
             {
                 return;
@@ -1259,7 +1352,7 @@ internal sealed unsafe partial class OptionsMenuHooks
         }
 
         MusicPlayer.PlaySoundEffect(ValueChangeSound); // the game's screens play it themselves for their own rows
-        ShowValue(session, row, widgetIndex);
+        ShowValue(session, row, widgetIndex, delta);
         Raise(session, row, value);
     }
 
@@ -1296,6 +1389,7 @@ internal sealed unsafe partial class OptionsMenuHooks
             return;
         }
 
+        MusicPlayer.PlaySoundEffect(DecideSound);
         Task task;
         try
         {
@@ -1403,7 +1497,10 @@ internal sealed unsafe partial class OptionsMenuHooks
         }
     }
 
-    private void ShowValue(Session session, Row row, int widgetIndex)
+    // direction: for a change by the player, which way it went. The row widget plays the arrow animation of the side the value
+    // moved to (right when OldValue < value), so when a wrapping row goes round, OldValue is first set just past the new value
+    // on the side the player pressed.
+    private void ShowValue(Session session, Row row, int widgetIndex, int direction = 0)
     {
         if (!IsOpen(session) || !row.HasValue)
         {
@@ -1417,6 +1514,19 @@ internal sealed unsafe partial class OptionsMenuHooks
             OptionGaugeOptions { Steps: 10 } => _typeVolume10,
             _ => _typeVolume,
         };
+        if (direction != 0 && row.Options is OptionSelectionOptions { Wrap: true })
+        {
+            var rowWidget = RowWidget(session, widgetIndex);
+            if (rowWidget != null)
+            {
+                SetIntProperty(rowWidget, "OldValue", direction > 0 ? row.Value - 1 : row.Value + 1);
+            }
+        }
+
         WithDesc(row, type, desc => _setValue!.Original(session.Widget, widgetIndex, desc));
+        if (row.Options is OptionSelectionOptions { Wrap: true })
+        {
+            KeepArrows(session, widgetIndex);
+        }
     }
 }

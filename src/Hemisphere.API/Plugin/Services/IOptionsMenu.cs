@@ -110,6 +110,10 @@ public sealed class OptionSelectionOptions : OptionRowOptions
     /// <summary>Index of the value Restore Default Settings goes back to.</summary>
     public int DefaultValue { get; init; }
 
+    /// <summary>Whether the value goes round from the last to the first and back. Off by default: it stops at the first and
+    /// last value and hides the arrow on that side, as the game's rows do. On, both arrows always show.</summary>
+    public bool Wrap { get; init; }
+
     /// <summary>Called on the game thread with the new index when the player changes the value.</summary>
     public Action<int>? OnChanged { get; init; }
 }

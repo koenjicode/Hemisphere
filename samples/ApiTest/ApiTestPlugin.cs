@@ -923,6 +923,15 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 Log.Info($"Options: selection changed to {value}.");
             },
         });
+        game.Add(new OptionSelectionOptions
+        {
+            Text = "API Test wrapping selection",
+            Description = "A plugin row whose value goes round from the last to the first.",
+            Values = ["One", "Two", "Three"],
+            Value = Plugin.GetKey("options-wrap", 0),
+            Wrap = true,
+            OnChanged = value => Plugin.SetKey("options-wrap", value),
+        });
         game.Add(new OptionGaugeOptions
         {
             Text = "API Test gauge",
