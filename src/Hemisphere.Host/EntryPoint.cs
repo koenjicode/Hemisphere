@@ -144,7 +144,8 @@ public static class EntryPoint
         var songList = new SongListWindow(overlay, _music, _padReader, _navBarHooks);
         var quickSelectLists = new QuickSelectLists(overlay, _gameData, _navBarHooks);
         UnrealReflection.Install(addresses);
-        var screens = new PluginScreens(_framework, overlay, _modalHooks, _padReader, _navBarHooks);
+        var screens = new PluginScreens(_framework, overlay, _modalHooks, _padReader, _navBarHooks, widgets,
+            () => _gameFlowHooks.CurrentScreen, () => _optionsMenuHooks?.TopPageWidget ?? 0);
         _practiceMenuHooks = new PracticeMenuHooks();
         _practiceMenuHooks.Install(scanner, _mainMenuHooks, _modalHooks, overlay, _framework, () => _gameFlowHooks.CurrentScreen);
 

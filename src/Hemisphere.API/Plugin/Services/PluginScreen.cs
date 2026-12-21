@@ -58,8 +58,9 @@ public abstract class PluginScreen<TResult>
     /// cover others.</summary>
     public virtual int ZOrder => 0x100;
 
-    /// <summary>Whether the menu that asked is hidden while the screen is open, where Hemisphere can hide it: Options pages and
-    /// the Practice menu. True by default.</summary>
+    /// <summary>Whether the menu that asked fades out before the screen comes in, and back in once it has gone, as the game
+    /// does for its own sub screens: the main menu, Options pages, the Practice menu and the battle pause menu. True by
+    /// default; false leaves the menu on screen under it.</summary>
     public virtual bool HideCaller => true;
 
     /// <summary>The game's navigation bar preset to show while the screen is open, such as <c>juke_box_mylist_bgm</c>. Null

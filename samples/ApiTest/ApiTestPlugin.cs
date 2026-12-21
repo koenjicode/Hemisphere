@@ -31,6 +31,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     [PluginService] private IJukebox Jukebox { get; set; } = null!;
     [PluginService] private IQuickSelect QuickSelect { get; set; } = null!;
     [PluginService] private IWidgets Widgets { get; set; } = null!;
+    [PluginService] private INavBar NavBar { get; set; } = null!;
     [PluginService] private IBattle Battle { get; set; } = null!;
     [PluginService] private ICustomGameModes CustomGameModes { get; set; } = null!;
     [PluginService] private IOptionsMenu OptionsMenu { get; set; } = null!;
@@ -95,6 +96,12 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 },
                 new()
                 {
+                    Label = "Logo screen over the menu",
+                    Description = "The same screen, but this menu stays on screen under it (HideCaller off).",
+                    OnTriggered = Test("Plugin screen: logos over the menu", () => ShowTestScreen("main menu", hideCaller: false)),
+                },
+                new()
+                {
                     Label = "Friend list",
                     Description = "The game's friend list, as Player Match shows it. Back closes it. Its parts are logged.",
                     OnTriggered = Test("Plugin screen: friend list", async () =>
@@ -102,6 +109,12 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                         var closedItself = await Widgets.Show(new FriendListScreen(Log, Widgets));
                         Log.Info($"Friend list: back on the main menu ({(closedItself ? "the list closed itself" : "closed with back")}).");
                     }),
+                },
+                new()
+                {
+                    Label = "Text test",
+                    Description = "Hemisphere's own widget, WBP_TextTest. Triangle shows a random text, back closes it.",
+                    OnTriggered = Test("Plugin screen: text test", ShowTextTestScreen),
                 },
             ],
         });
@@ -1101,11 +1114,24 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         });
     }
 
-    private async Task ShowTestScreen(string from)
+    private async Task ShowTestScreen(string from, bool hideCaller = true)
     {
         Log.Info($"Screen: opening from the {from}.");
-        var presses = await Widgets.Show(new TestScreen(Log, Check));
+        var presses = await Widgets.Show(new TestScreen(Log, Check, hideCaller));
         Log.Info($"Screen: closed with {presses} presses of select; back on the {from}.");
+    }
+
+    private async Task ShowTextTestScreen()
+    {
+        var screen = new TextTestScreen(Log);
+        using var prompt = NavBar.AddEntry(new NavBarEntryOptions
+        {
+            Icon = NavBarIcon.Detail,
+            Text = "Random Text",
+            ShowWhen = _ => screen.IsOpen,
+        });
+        var calls = await Widgets.Show(screen);
+        Log.Info($"Text screen: closed after {calls} calls of RandomText.");
     }
 
     private Action Test(string name, Func<Task> test) => () => _ = Run(name, test);

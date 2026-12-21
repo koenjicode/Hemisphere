@@ -1251,6 +1251,9 @@ internal sealed unsafe partial class OptionsMenuHooks
 
     /// <summary>For a modal with <see cref="ModalBackdrop.HideMenu"/>: plays the slide-out of the Options page on screen (as the
     /// game does before it opens another page) and holds its pad; the returned action plays the slide-in and lets go.</summary>
+    /// <summary>The widget of the Options page on top, or 0 when none is open. Game thread.</summary>
+    public nint TopPageWidget => Top is { } session && IsOpen(session) ? session.Widget : 0;
+
     private Action? HideTopPage()
     {
         var session = Top;

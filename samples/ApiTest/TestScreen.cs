@@ -9,8 +9,11 @@ namespace ApiTest;
 /// menu that opened it with the Unreal Engine logo and take the buttons: select swaps between the two sets of logos, back
 /// fades it out. The menu then carries on at the same row. Also checks widget functions and variables by name.
 /// </summary>
-internal sealed class TestScreen(IPluginLog log, Action<string, bool> check) : PluginScreen<int>
+internal sealed class TestScreen(IPluginLog log, Action<string, bool> check, bool hideCaller = true) : PluginScreen<int>
 {
+    /// <summary>False to leave the menu that opened it on screen, under it.</summary>
+    public override bool HideCaller => hideCaller;
+
     private bool _isOther;
     private int _swaps;
 
