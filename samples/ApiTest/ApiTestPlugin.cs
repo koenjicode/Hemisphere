@@ -83,9 +83,27 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         AddBattleTests(_tab);
         MainMenu.AddEntry(_tab, new MainMenuEntryOptions
         {
-            Label = "Plugin screen",
-            Description = "Opens a plugin screen on the start-up logo screen, then comes back to this menu.",
-            OnTriggered = Test("Plugin screen", () => ShowTestScreen("main menu")),
+            Label = "Plugin screens",
+            Description = "Screens a plugin shows on top of this menu, made from the game's widgets.",
+            SubEntries =
+            [
+                new()
+                {
+                    Label = "Logo screen",
+                    Description = "The start-up logo screen. Select swaps the logos, back closes it and comes back to this menu.",
+                    OnTriggered = Test("Plugin screen: logos", () => ShowTestScreen("main menu")),
+                },
+                new()
+                {
+                    Label = "Friend list",
+                    Description = "The game's friend list, as Player Match shows it. Back closes it. Its parts are logged.",
+                    OnTriggered = Test("Plugin screen: friend list", async () =>
+                    {
+                        var closedItself = await Widgets.Show(new FriendListScreen(Log, Widgets));
+                        Log.Info($"Friend list: back on the main menu ({(closedItself ? "the list closed itself" : "closed with back")}).");
+                    }),
+                },
+            ],
         });
         MainMenu.AddEntry(_tab, new MainMenuEntryOptions
         {
