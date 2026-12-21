@@ -45,27 +45,13 @@ internal sealed unsafe class JukeboxWidget
     /// <summary>Loads the widget and adds it to the screen, with everything in it still hidden.</summary>
     public static JukeboxWidget Create()
     {
-        var type = LoadAsset(WidgetClass, isClass: true);
-        var gameInstance = Find("PolarisGameInstance", isClassName: true);
-        if (type == null || gameInstance == null)
+        var type = WidgetHost.LoadClass(WidgetClass);
+        if (type == null)
         {
-            throw new InvalidOperationException($"The Jukebox could not be loaded (widget {(type == null ? "missing" : "found")}, "
-                + $"game instance {(gameInstance == null ? "missing" : "found")}).");
+            throw new InvalidOperationException("The Jukebox's widget could not be loaded.");
         }
 
-        var create = new CreateParams { WorldContextObject = gameInstance, WidgetType = type };
-        Call(Find("Default__WidgetBlueprintLibrary"), "Create", &create);
-        var widget = (PolarisUserWidget*)create.ReturnValue;
-        if (widget == null)
-        {
-            throw new InvalidOperationException("The game could not create the Jukebox's widget.");
-        }
-
-        var zOrder = ZOrder;
-        Call((UObject*)widget, "AddToViewport", &zOrder);
-        widget->IsInActor = false;
-        widget->IsManaged = true;
-
+        var widget = (PolarisUserWidget*)WidgetHost.Create(type, ZOrder);
         var result = new JukeboxWidget(widget);
         var visibility = SelfHitTestInvisible;
         result.Call("SetVisibility", &visibility);
@@ -76,18 +62,9 @@ internal sealed unsafe class JukeboxWidget
     /// <summary>Takes the widget off the screen.</summary>
     public void Remove()
     {
-        if (!IsAlive)
+        if (IsAlive)
         {
-            return;
-        }
-
-        if (PolarisUserWidget.Addresses.Remove.Value != 0)
-        {
-            _widget->Remove();
-        }
-        else
-        {
-            Call("RemoveFromParent", null);
+            WidgetHost.Remove((UObject*)_widget);
         }
     }
 
@@ -173,7 +150,7 @@ internal sealed unsafe class JukeboxWidget
     private static JukeBoxSeriesTab Tab(int index, SongSeries series, Strings strings) => new()
     {
         Index = index,
-        Thumbnail = LoadAsset($"{LogoFolder}{series.LogoTexture}.{series.LogoTexture}", isClass: false),
+        Thumbnail = WidgetHost.LoadAsset($"{LogoFolder}{series.LogoTexture}.{series.LogoTexture}", isClass: false),
         TextId = strings.Add(series.NameTextId),
     };
 
@@ -197,61 +174,6 @@ internal sealed unsafe class JukeboxWidget
         }
 
         target->ProcessEvent(found, parameters);
-    }
-
-    /// <summary>The first live object with this name, or the first one of the class with this name.</summary>
-    private static UObject* Find(string name, bool isClassName = false)
-    {
-        var wanted = FName.FromString(name);
-        var objects = FUObjectArray.Instance();
-        for (int i = 0, count = objects->Count; i < count; i++)
-        {
-            var candidate = objects->GetObject(i);
-            if (candidate == null)
-            {
-                continue;
-            }
-
-            if (!isClassName)
-            {
-                if (candidate->NamePrivate == wanted)
-                {
-                    return candidate;
-                }
-
-                continue;
-            }
-
-            for (var type = (UStruct*)candidate->ClassPrivate; type != null && !candidate->IsDefaultObject; type = type->SuperStruct)
-            {
-                if (((UObject*)type)->NamePrivate == wanted)
-                {
-                    return candidate;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private static UObject* s_library; // a class default object: it stays for as long as the game runs
-
-    /// <summary>Loads an asset through the engine's Blueprint library, or returns the one that is already loaded.</summary>
-    private static UObject* LoadAsset(string path, bool isClass)
-    {
-        if (s_library == null)
-        {
-            s_library = Find("Default__KismetSystemLibrary");
-        }
-
-        using var strings = new Strings();
-        var make = new MakePathParams { PathString = strings.Add(path) };
-        Call(s_library, isClass ? "MakeSoftClassPath" : "MakeSoftObjectPath", &make);
-        var convert = new ConvertPathParams { Path = make.ReturnValue };
-        Call(s_library, isClass ? "Conv_SoftClassPathToSoftClassRef" : "Conv_SoftObjPathToSoftObjRef", &convert);
-        var load = new LoadAssetParams { Asset = convert.ReturnValue };
-        Call(s_library, isClass ? "LoadClassAsset_Blocking" : "LoadAsset_Blocking", &load);
-        return load.ReturnValue;
     }
 
     /// <summary>Unreal strings for the length of one call. The functions copy what they keep.</summary>
@@ -282,47 +204,5 @@ internal sealed unsafe class JukeboxWidget
     {
         [FieldOffset(0x0)] public int Index;
         [FieldOffset(0x4)] public bool Force;
-    }
-
-    [StructLayout(LayoutKind.Explicit, Size = 0x20)]
-    private struct CreateParams
-    {
-        [FieldOffset(0x0)] public UObject* WorldContextObject;
-        [FieldOffset(0x8)] public UObject* WidgetType;
-        [FieldOffset(0x10)] public UObject* OwningPlayer;
-        [FieldOffset(0x18)] public UObject* ReturnValue;
-    }
-
-    [InlineArray(4)]
-    private struct SoftPath
-    {
-        private ulong _value;
-    }
-
-    [InlineArray(6)]
-    private struct SoftReference
-    {
-        private ulong _value;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MakePathParams
-    {
-        public FString PathString;
-        public SoftPath ReturnValue;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ConvertPathParams
-    {
-        public SoftPath Path;
-        public SoftReference ReturnValue;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct LoadAssetParams
-    {
-        public SoftReference Asset;
-        public UObject* ReturnValue;
     }
 }

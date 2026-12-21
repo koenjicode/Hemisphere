@@ -36,6 +36,16 @@ public interface IWidgets : IHemisphereService
     /// <exception cref="InvalidOperationException">Not on the game thread, or the widgets are not available on this game
     /// version.</exception>
     void LogTree(IWidget widget);
+
+    /// <summary>Shows a plugin's screen on top of the menu that asked, until it closes. See
+    /// <see cref="PluginScreen{TResult}"/>.</summary>
+    /// <param name="screen">The screen.</param>
+    /// <param name="cancellation">Ends the screen at once, as when the game leaves the screen.</param>
+    /// <returns>What the screen gave to <see cref="ScreenContext{TResult}.Close"/>, or the default when it ended without
+    /// closing.</returns>
+    /// <exception cref="InvalidOperationException">Not on the game thread, another screen or list is open, the widget class
+    /// could not be loaded, or screens are not available on this game version. Loading errors come through the task.</exception>
+    Task<TResult?> Show<TResult>(PluginScreen<TResult> screen, CancellationToken cancellation = default);
 }
 
 /// <summary>A widget of the game, or a part of one, from <see cref="IWidgets"/>. Use it on the game thread.</summary>
@@ -78,6 +88,34 @@ public interface IWidget : IEquatable<IWidget>
     /// <param name="name">Its <see cref="Name"/>.</param>
     /// <returns>The part, or null when there is none.</returns>
     IWidget? FindPart(string name);
+
+    /// <summary>Calls one of the widget's functions by name, such as a Blueprint event or function, or one of Unreal's
+    /// (<c>SetVisibility</c>, <c>PlayAnimation</c> and so on).</summary>
+    /// <param name="function">The function's name.</param>
+    /// <param name="arguments">Its parameters in order, without its return value. Hemisphere converts them to what the function
+    /// takes: <see cref="bool"/>, whole numbers (also for an enum), <see cref="float"/> and <see cref="double"/>,
+    /// <see cref="string"/> (for a string, a name or a text), an <see cref="IWidget"/> or null (for an object), or a
+    /// <see cref="byte"/> array of the parameter's exact size for anything else, such as a struct. Missing ones are zero.</param>
+    /// <exception cref="InvalidOperationException">The widget has no such function, or a parameter can't be converted. Nothing
+    /// was called then.</exception>
+    void Call(string function, params object?[] arguments);
+
+    /// <summary>Calls one of the widget's functions by name and gives its return value. See <see cref="Call"/>.</summary>
+    /// <typeparam name="T"><see cref="bool"/>, a whole number type, <see cref="float"/>, <see cref="double"/>,
+    /// <see cref="string"/> (for a string, a name or a text), <see cref="IWidget"/>, or <see cref="byte"/>[] for the raw
+    /// value.</typeparam>
+    /// <exception cref="InvalidOperationException">The widget has no such function, it returns nothing, or its value can't be
+    /// converted to <typeparamref name="T"/>.</exception>
+    T Call<T>(string function, params object?[] arguments);
+
+    /// <summary>Reads one of the widget's variables, such as one of its Blueprint. Types as for <see cref="Call{T}"/>.</summary>
+    /// <exception cref="InvalidOperationException">The widget has no such variable, or it can't be converted.</exception>
+    T Get<T>(string property);
+
+    /// <summary>Changes one of the widget's variables. Types as for <see cref="Call"/>. This only changes the value: a widget
+    /// that shows it usually needs one of its functions called to show the new one.</summary>
+    /// <exception cref="InvalidOperationException">The widget has no such variable, or the value can't be converted.</exception>
+    void Set<T>(string property, T value);
 }
 
 /// <summary>Whether and how a widget shows. The values are Unreal's.</summary>

@@ -17,13 +17,16 @@ internal sealed class Widgets : IWidgets, IDisposable, IOwnedReport
 
     private readonly WidgetStore _store;
     private readonly Framework _framework;
+    private readonly PluginScreens _screens;
     private readonly IPluginLog _log;
+    private readonly CancellationTokenSource _unloading = new();
 
     [ServiceConstructor]
-    public Widgets(WidgetStore store, Framework framework, IPluginLog log)
+    public Widgets(WidgetStore store, Framework framework, PluginScreens screens, IPluginLog log)
     {
         _store = store;
         _framework = framework;
+        _screens = screens;
         _log = log;
     }
 
@@ -49,9 +52,66 @@ internal sealed class Widgets : IWidgets, IDisposable, IOwnedReport
         _log.Info(text.ToString());
     }
 
-    public void Dispose() => _ = _framework.RunOnGameThread(() => _store.ResetAll(this));
+    public Task<TResult?> Show<TResult>(PluginScreen<TResult> screen, CancellationToken cancellation = default)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+        _store.CheckUsable();
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(_unloading.Token, cancellation);
+        Task<TResult?> task;
+        try
+        {
+            task = _screens.Show(screen, WrapAddress, _log, linked.Token);
+        }
+        catch
+        {
+            linked.Dispose();
+            throw;
+        }
+
+        _ = task.ContinueWith(_ => linked.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        return task;
+    }
+
+    public void Dispose()
+    {
+        _unloading.Cancel(); // open screens end on the next frame, without calling the plugin's code again
+        _ = _framework.RunOnGameThread(() => _store.ResetAll(this));
+    }
 
     private Widget Wrap(WidgetStore.Ref widget) => new(this, widget);
+
+    private unsafe IWidget WrapAddress(nint address) => Wrap(WidgetStore.ToRef((UObject*)address));
+
+    /// <summary>What reflection takes for a value: an <see cref="IWidget"/> becomes its object.</summary>
+    private object? ToGame(object? value) => value switch
+    {
+        Widget widget when widget.IsValid => widget.Address,
+        IWidget => throw new InvalidOperationException("The widget passed was deleted, or is not one of this plugin's."),
+        _ => value,
+    };
+
+    private object? Call(WidgetStore.Ref widget, string function, object?[]? arguments, Type? returnType)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(function);
+        var converted = (arguments ?? []).Select(ToGame).ToArray();
+        unsafe
+        {
+            return FromGame(UnrealReflection.Call(widget.Object, function, converted, ToGameType(returnType)), returnType);
+        }
+    }
+
+    private static Type? ToGameType(Type? type) => type == typeof(IWidget) ? typeof(nint) : type;
+
+    private object? FromGame(object? value, Type? type)
+    {
+        if (type != typeof(IWidget))
+        {
+            return value;
+        }
+
+        return value is nint address && address != 0 ? WrapAddress(address) : null;
+    }
 
     private static void AddToTree(StringBuilder text, IWidget widget, int depth)
     {
@@ -126,6 +186,46 @@ internal sealed class Widgets : IWidgets, IDisposable, IOwnedReport
         {
             ArgumentException.ThrowIfNullOrEmpty(name);
             return Use() && owner._store.FindPart(_widget, name) is { } part ? owner.Wrap(part) : null;
+        }
+
+        public nint Address => _widget.Address;
+
+        public void Call(string function, params object?[] arguments)
+        {
+            if (Use())
+            {
+                owner.Call(_widget, function, arguments, null);
+            }
+        }
+
+        public T Call<T>(string function, params object?[] arguments)
+        {
+            if (!Use())
+            {
+                throw new InvalidOperationException("The widget was deleted.");
+            }
+
+            return (T)owner.Call(_widget, function, arguments, typeof(T))!;
+        }
+
+        public T Get<T>(string property)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(property);
+            if (!Use())
+            {
+                throw new InvalidOperationException("The widget was deleted.");
+            }
+
+            return (T)owner.FromGame(UnrealReflection.Get(_widget.Object, property, ToGameType(typeof(T))!), typeof(T))!;
+        }
+
+        public void Set<T>(string property, T value)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(property);
+            if (Use())
+            {
+                UnrealReflection.Set(_widget.Object, property, owner.ToGame(value));
+            }
         }
 
         public bool Equals(IWidget? other) => other is Widget widget && widget._widget == _widget;

@@ -83,6 +83,12 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         AddBattleTests(_tab);
         MainMenu.AddEntry(_tab, new MainMenuEntryOptions
         {
+            Label = "Plugin screen",
+            Description = "Opens a plugin screen on the start-up logo screen, then comes back to this menu.",
+            OnTriggered = Test("Plugin screen", () => ShowTestScreen("main menu")),
+        });
+        MainMenu.AddEntry(_tab, new MainMenuEntryOptions
+        {
             Label = "Widgets",
             Description = "Moves this menu, then one part of it, hides the part, and puts all back. The menu's parts are logged.",
             OnTriggered = Test("Widgets", () => TestWidgets("WBP_UI_MainMenu")),
@@ -204,6 +210,12 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             Label = "API Test: Modal",
             Description = "Shows a choice modal. This menu should hide, and come back after it.",
             OnTriggered = () => Run("Practice menu: modal", TestChoice),
+        });
+        PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Screen",
+            Description = "Opens a plugin screen on the start-up logo screen. Select swaps the logos, back closes it. This menu should hide, and come back after it.",
+            OnTriggered = () => Run("Practice menu: screen", () => ShowTestScreen("Practice menu")),
         });
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
@@ -1036,6 +1048,12 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         });
         page.Add(new OptionButtonOptions
         {
+            Text = "Page screen",
+            Description = "Opens a plugin screen on the start-up logo screen. Select swaps the logos, back closes it. This page should hide, and come back after it.",
+            OnPressed = () => ShowTestScreen("plugin page"),
+        });
+        page.Add(new OptionButtonOptions
+        {
             Text = "Page button",
             Description = "Opens a modal over the plugin's own page.",
             OnPressed = async () =>
@@ -1063,6 +1081,13 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 Log.Info($"Options: ten step gauge changed to {value}.");
             },
         });
+    }
+
+    private async Task ShowTestScreen(string from)
+    {
+        Log.Info($"Screen: opening from the {from}.");
+        var presses = await Widgets.Show(new TestScreen(Log, Check));
+        Log.Info($"Screen: closed with {presses} presses of select; back on the {from}.");
     }
 
     private Action Test(string name, Func<Task> test) => () => _ = Run(name, test);
