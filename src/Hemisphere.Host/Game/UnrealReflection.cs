@@ -238,7 +238,9 @@ internal static unsafe class UnrealReflection
     private static Property FindVariable(UObject* target, string name)
     {
         CheckLayout(target);
-        var property = GetProperties((UStruct*)target->ClassPrivate, includeParents: true).LastOrDefault(p => p.Name == name);
+        // Unreal's names ignore case, and keep the spelling the game made first (the class's "friendList" reads "FriendList").
+        var property = GetProperties((UStruct*)target->ClassPrivate, includeParents: true)
+            .LastOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
         if (property.Address == 0)
         {
             throw new InvalidOperationException($"'{target->GetName()}' has no variable '{name}'.");
