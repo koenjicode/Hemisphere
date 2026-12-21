@@ -44,6 +44,7 @@ internal sealed unsafe partial class OptionsMenuHooks
     }
 
     private ListPopup? _list;
+    private uint _listHeldBefore;
     private Hook<ForwardFn>? _subDecideForward;
     private Hook<ForwardFn>? _subSelectForward;
 
@@ -199,6 +200,7 @@ internal sealed unsafe partial class OptionsMenuHooks
                 if (_widgets!.CallBool(widget, "SubWindowOpened") || waited > ListAnimationTicks)
                 {
                     list.Phase = ListPhase.Open;
+                    _listHeldBefore = (uint)_pad!.ReadNow().Held;
                     list.PhaseTick = _tick;
                     SelectListEntry(list, list.Cursor, playSound: true);
                 }
@@ -218,6 +220,8 @@ internal sealed unsafe partial class OptionsMenuHooks
         var repeat = (uint)pad.Repeated;
         var pressed = (uint)pad.Pressed;
         const uint up = (uint)PadButtons.Up, down = (uint)PadButtons.Down;
+        var heldBefore = _listHeldBefore; // a direction already held on the tick before is a repeat, not a fresh press
+        _listHeldBefore = (uint)pad.Held;
         var decide = (uint)_pad.Decide;
         var cancel = decide == (uint)PadButtons.FaceRight ? (uint)PadButtons.FaceBottom : (uint)PadButtons.FaceRight;
 
@@ -232,8 +236,20 @@ internal sealed unsafe partial class OptionsMenuHooks
         }
         else if ((repeat & (up | down)) != 0 && list.Count > 1)
         {
+            // Holding stops at the first and last entry; a fresh press there goes round, as the game's lists do.
             var step = (repeat & up) != 0 ? -1 : 1;
-            SelectListEntry(list, ((list.Cursor + step) % list.Count + list.Count) % list.Count, playSound: true);
+            var next = list.Cursor + step;
+            if (next < 0 || next >= list.Count)
+            {
+                if ((heldBefore & (up | down)) != 0)
+                {
+                    return;
+                }
+
+                next = (next + list.Count) % list.Count;
+            }
+
+            SelectListEntry(list, next, playSound: true);
         }
     }
 
