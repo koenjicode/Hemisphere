@@ -9,9 +9,13 @@ namespace Hemisphere.Plugin.Services;
 /// <remarks>
 /// <para>
 /// Hemisphere loads <see cref="WidgetClass"/>, creates the widget and adds it to the screen, then calls
-/// <see cref="OnOpenAsync"/> once, <see cref="OnUpdate"/> every frame until the screen calls
+/// <see cref="OnOpenAsync"/> once, <see cref="OnBack"/>, <see cref="OnDecide"/> and <see cref="OnUpdate"/> until the screen calls
 /// <see cref="ScreenContext{TResult}.Close"/>, and <see cref="OnCloseAsync"/> once. Then it takes the widget away and gives the
 /// menu its buttons back. Everything runs on the game thread, out of the game's menu code, one step per frame.
+/// </para>
+/// <para>
+/// A widget of your own plays its entrance animation from its <c>Event Construct</c>, and its closing animation in a function
+/// named <c>PlayAnimOut</c> (<see cref="CloseFunction"/>), which Hemisphere calls and waits for.
 /// </para>
 /// <para>
 /// It works from any menu handler of a plugin: an Options row or plugin page button, a Practice menu entry, a main menu entry.
@@ -28,19 +32,10 @@ namespace Hemisphere.Plugin.Services;
 /// {
 ///     public override string WidgetClass => "/Game/UI/Widget/.../WBP_Example.WBP_Example_C";
 ///
-///     public override Task OnOpenAsync(ScreenContext&lt;bool&gt; screen)
+///     public override void OnDecide(ScreenContext&lt;bool&gt; screen)
 ///     {
-///         screen.Widget.Call("PlayAnimIn");
-///         return screen.WaitUntil(() => screen.Widget.Call&lt;bool&gt;("HasFinishedAnimIn"));
-///     }
-///
-///     public override void OnUpdate(ScreenContext&lt;bool&gt; screen)
-///     {
-///         if (screen.IsPressed(screen.Back))
-///         {
-///             screen.PlaySound(MenuSound.Cancel);
-///             screen.Close(false);
-///         }
+///         screen.PlaySound(MenuSound.Decide);
+///         screen.Close(true);
 ///     }
 /// }
 ///
@@ -58,30 +53,60 @@ public abstract class PluginScreen<TResult>
     /// cover others.</summary>
     public virtual int ZOrder => 0x100;
 
-    /// <summary>Whether the menu that asked fades out before the screen comes in, and back in once it has gone, as the game
-    /// does for its own sub screens: the main menu, Options pages, the Practice menu and the battle pause menu. True by
-    /// default; false leaves the menu on screen under it.</summary>
-    public virtual bool HideCaller => true;
+    /// <summary>
+    /// How the menu that asked makes room. <see cref="MenuTransition.Wipe"/> (the default) covers it before the widget
+    /// comes in and uncovers it after the widget has gone, before the menu gets the buttons back: on the main menu with
+    /// the game's full-screen wipe (an entry's own wipe, when it already played one, is waited for rather than played
+    /// again) while the menu, its description and the navigation bar fade out, on an Options page, the Practice menu or the
+    /// battle pause menu by fading that menu out and back in.
+    /// <see cref="MenuTransition.None"/> shows the widget over the menu, for small screens that sit on top of it.
+    /// </summary>
+    public virtual MenuTransition Transition => MenuTransition.Wipe;
 
     /// <summary>The game's navigation bar preset to show while the screen is open, such as <c>juke_box_mylist_bgm</c>. Null
     /// shows the one of Hemisphere's Options pages (select and back).</summary>
     /// <remarks>Plugin entries from <see cref="INavBar"/> are added to it as on any other screen.</remarks>
     public virtual string? NavBarPreset => null;
 
-    /// <summary>Called once the widget is on screen and before the first <see cref="OnUpdate"/>: fill it, play its opening
-    /// animation. The widget takes no buttons until it completes.</summary>
+    /// <summary>The widget function that plays its closing animation, called without arguments when the screen closes. A
+    /// widget without it just goes. Null calls nothing.</summary>
+    public virtual string? CloseFunction => "PlayAnimOut";
+
+    /// <summary>Called once the widget is on screen and before the first <see cref="OnUpdate"/>: fill it, or wait for its
+    /// opening animation. The widget takes no buttons until it completes.</summary>
     public virtual Task OnOpenAsync(ScreenContext<TResult> screen) => Task.CompletedTask;
 
+    /// <summary>Called when the player presses the button that goes back (<see cref="ScreenContext{TResult}.Back"/>). Plays the
+    /// cancel sound and closes the screen with the default result, unless overridden: to leave a sub page first, or to close
+    /// with a result.</summary>
+    /// <remarks>Comes before that frame's <see cref="OnUpdate"/>, which is left out when this closes the screen.</remarks>
+    public virtual void OnBack(ScreenContext<TResult> screen)
+    {
+        screen.PlaySound(MenuSound.Cancel);
+        screen.Close();
+    }
+
+    /// <summary>Called when the player presses the button that selects (<see cref="ScreenContext{TResult}.Decide"/>). Does
+    /// nothing unless overridden, not even a sound: only the screen knows whether what is selected can be used.</summary>
+    /// <remarks>Comes before that frame's <see cref="OnUpdate"/>. When both buttons are pressed in one frame, only
+    /// <see cref="OnBack"/> is called.</remarks>
+    public virtual void OnDecide(ScreenContext<TResult> screen)
+    {
+    }
+
     /// <summary>Called every frame while the screen is open, with that frame's buttons in
-    /// <see cref="ScreenContext{TResult}.Pad"/>. Call <see cref="ScreenContext{TResult}.Close"/> to close it.</summary>
-    /// <remarks>An exception closes the screen; it is logged.</remarks>
+    /// <see cref="ScreenContext{TResult}.Pad"/>: move the cursor, handle other buttons. The back and select buttons have
+    /// <see cref="OnBack"/> and <see cref="OnDecide"/>.</summary>
+    /// <remarks>An exception closes the screen, as from those two; it is logged.</remarks>
     public virtual void OnUpdate(ScreenContext<TResult> screen)
     {
     }
 
-    /// <summary>Called once after <see cref="ScreenContext{TResult}.Close"/>, while the widget is still on screen: play its
-    /// closing animation.</summary>
-    public virtual Task OnCloseAsync(ScreenContext<TResult> screen) => Task.CompletedTask;
+    /// <summary>Called once after <see cref="ScreenContext{TResult}.Close"/>, while the widget is still on screen. The widget goes
+    /// when it completes, and the menu comes back after that. Calls <see cref="CloseFunction"/> and waits for the widget's
+    /// animations to end, unless overridden.</summary>
+    public virtual Task OnCloseAsync(ScreenContext<TResult> screen) =>
+        CloseFunction is { Length: > 0 } function ? screen.PlayAnimation(function) : Task.CompletedTask;
 }
 
 /// <summary>An open <see cref="PluginScreen{TResult}"/>, given to its calls. Game thread only.</summary>
@@ -120,8 +145,19 @@ public abstract class ScreenContext<TResult>
     /// <summary>Plays one of the menu sounds.</summary>
     public abstract void PlaySound(MenuSound sound);
 
-    /// <summary>Shows another of the game's navigation bar presets. It goes when the screen closes.</summary>
+    /// <summary>Shows another of the game's navigation bar presets instead of the current one. It goes when the screen
+    /// closes.</summary>
     public abstract void ShowNavBar(string preset);
+
+    /// <summary>Calls a function of the widget that plays an animation, and waits until none of the widget's animations is
+    /// playing.</summary>
+    /// <remarks>A looping animation never ends: stop it in the same function, or this waits for the full
+    /// <paramref name="maxFrames"/>. Animations of widgets inside this one are not waited for.</remarks>
+    /// <param name="function">The function's name. It is called without arguments.</param>
+    /// <param name="maxFrames">How long to wait at most. 180 frames is three seconds.</param>
+    /// <returns>True when the animations ended; false when the widget has no such function, the time ran out or the screen is
+    /// ending.</returns>
+    public abstract Task<bool> PlayAnimation(string function, int maxFrames = 180);
 
     /// <summary>Waits for the next frame.</summary>
     public abstract Task NextFrame();

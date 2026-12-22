@@ -67,12 +67,19 @@ internal static unsafe class UnrealReflection
     }
 
     /// <summary>Throws when the reflection layout is not the one this build expects, checked on <paramref name="widget"/>'s
-    /// <c>SetVisibility</c>.</summary>
+    /// <c>SetVisibility</c>, or the base widget class's when <paramref name="widget"/> is some other object.</summary>
     public static void CheckLayout(UObject* widget)
     {
         if (_isLayoutRight is null)
         {
+            // Any object can be called once the layout is known: check it on the widget class's default object otherwise.
             var function = (UStruct*)widget->FindFunction("SetVisibility");
+            var defaultWidget = function == null ? WidgetHost.FindObject("Default__UserWidget") : null;
+            if (defaultWidget != null)
+            {
+                function = (UStruct*)defaultWidget->FindFunction("SetVisibility");
+            }
+
             if (function == null)
             {
                 throw new InvalidOperationException($"'{widget->GetName()}' is not a widget.");
@@ -233,6 +240,36 @@ internal static unsafe class UnrealReflection
 
         using var arena = new Arena();
         Write((byte*)target, property, value, arena, $"variable '{name}'");
+    }
+
+    /// <summary>The objects in an array variable of <paramref name="target"/>, without the empty ones.</summary>
+    public static List<nint> GetObjects(UObject* target, string name)
+    {
+        var array = FindObjectArray(target, name);
+        var objects = new List<nint>(array->Num);
+        for (var i = 0; i < array->Num; i++)
+        {
+            if (array->Data[i] != 0)
+            {
+                objects.Add(array->Data[i]);
+            }
+        }
+
+        return objects;
+    }
+
+    /// <summary>Empties an array variable of objects. It keeps its memory for the next ones, which the game frees with it.</summary>
+    public static void ClearObjects(UObject* target, string name) => FindObjectArray(target, name)->Num = 0;
+
+    private static TArray<nint>* FindObjectArray(UObject* target, string name)
+    {
+        var property = FindVariable(target, name);
+        if (property.Kind != "ArrayProperty" || property.Size != sizeof(TArray<nint>))
+        {
+            throw new InvalidOperationException($"'{name}' is a {property.Kind}, not an array.");
+        }
+
+        return (TArray<nint>*)((byte*)target + property.Offset);
     }
 
     private static Property FindVariable(UObject* target, string name)

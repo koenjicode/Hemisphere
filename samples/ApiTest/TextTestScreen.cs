@@ -6,7 +6,8 @@ namespace ApiTest;
 /// <summary>
 /// A plugin screen on a widget that is not the game's: <c>WBP_TextTest</c>, from <c>HemispherePakContent</c> in the game's
 /// <c>Paks/Mods</c> folder. It has one text, and its <c>RandomText</c> function puts a random line from a list in it: the top
-/// face button (Triangle, Y) calls it. The same line can come up twice in a row.
+/// face button (Triangle, Y) calls it. The same line can come up twice in a row. Its entrance animation is its own, from its
+/// <c>Event Construct</c>; its closing one is its <c>PlayAnimOut</c> function.
 /// </summary>
 internal sealed class TextTestScreen(IPluginLog log) : PluginScreen<int>
 {
@@ -23,14 +24,15 @@ internal sealed class TextTestScreen(IPluginLog log) : PluginScreen<int>
         return Task.CompletedTask;
     }
 
+    public override void OnBack(ScreenContext<int> screen)
+    {
+        screen.PlaySound(MenuSound.Cancel);
+        screen.Close(_calls);
+    }
+
     public override void OnUpdate(ScreenContext<int> screen)
     {
-        if (screen.IsPressed(screen.Back))
-        {
-            screen.PlaySound(MenuSound.Cancel);
-            screen.Close(_calls);
-        }
-        else if (screen.IsPressed(PadButtons.FaceTop))
+        if (screen.IsPressed(PadButtons.FaceTop))
         {
             screen.PlaySound(MenuSound.Decide);
             screen.Widget.Call("RandomText");
@@ -39,10 +41,12 @@ internal sealed class TextTestScreen(IPluginLog log) : PluginScreen<int>
         }
     }
 
-    public override Task OnCloseAsync(ScreenContext<int> screen)
+    public override async Task OnCloseAsync(ScreenContext<int> screen)
     {
+        // As the default does, with a log line: the widget's PlayAnimOut, when it has one.
+        var isPlayed = await screen.PlayAnimation(CloseFunction!);
+        log.Info($"Text screen: {CloseFunction} {(isPlayed ? "finished" : "is not there or did not finish")}.");
         IsOpen = false;
-        return Task.CompletedTask;
     }
 
     private static string? ReadText(ScreenContext<int> screen) =>

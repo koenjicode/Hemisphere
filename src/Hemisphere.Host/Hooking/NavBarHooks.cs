@@ -3,6 +3,7 @@ using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
 using Hemisphere.Plugin.Services;
+using PolarisStructs.Unreal.CoreUObject;
 using Reloaded.Hooks.Definitions.X64;
 
 namespace Hemisphere.Host.Hooking;
@@ -31,7 +32,8 @@ internal sealed unsafe class NavBarHooks
     // Button help manager.
     private const int EntriesOffset = 0x348; // std::vector<Entry>: the current entries
     private const int WidgetOffset = 0x3A0;  // TWeakObjectPtr<UPolarisUMGButtonHelp>
-    private const int WidgetStateOffset = 0x3A8; // int: 0 = hidden
+    private const int WidgetStateOffset = 0x3A8; // int: 0 = never shown, 1 = shown or fading in, 2 = faded out
+    private const int SetVisibleSlot = 0x28; // vtable: (manager, visible): plays the widget's in or out animation
 
     // Entry (0x28 bytes): int icon, then an MSVC std::string text id.
     private const int EntrySize = 0x28;
@@ -213,7 +215,7 @@ internal sealed unsafe class NavBarHooks
     {
         var manager = _lastManager;
         return manager != 0
-            && *(int*)(manager + WidgetStateOffset) != 0
+            && *(int*)(manager + WidgetStateOffset) == 1
             && Array.IndexOf(_shown, entry) >= 0;
     }
 
@@ -283,6 +285,51 @@ internal sealed unsafe class NavBarHooks
         {
             OnPopState(manager);
         }
+    }
+
+    /// <summary>Changes the preset without remembering the one before, for the current <see cref="Push"/>. Game thread only.</summary>
+    public void ShowPreset(string name)
+    {
+        var manager = _manager == 0 ? 0 : *(nint*)_manager;
+        if (manager == 0 || _setByName is null)
+        {
+            return;
+        }
+
+        var text = Marshal.StringToHGlobalAnsi(name);
+        try
+        {
+            OnSetByName(manager, text);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(text);
+        }
+    }
+
+    /// <summary>Fades the bar in or out, as the game does around its own screens. The game only plays the animation when
+    /// this changes something. Game thread only.</summary>
+    /// <returns>True when the bar was on screen before the call.</returns>
+    public bool SetVisible(bool isVisible)
+    {
+        var manager = _manager == 0 ? 0 : *(nint*)_manager;
+        if (manager == 0)
+        {
+            return false;
+        }
+
+        var wasShown = *(int*)(manager + WidgetStateOffset) == 1;
+        ((delegate* unmanaged<nint, byte, void>)(*(nint*)(*(nint*)manager + SetVisibleSlot)))(manager, isVisible ? (byte)1 : (byte)0);
+        return wasShown;
+    }
+
+    /// <summary>Whether the bar's widget is playing an animation, such as its fade. Game thread only.</summary>
+    public bool IsAnimating()
+    {
+        var manager = _manager == 0 ? 0 : *(nint*)_manager;
+        var widget = manager == 0 || _weakGet == null ? 0 : _weakGet(manager + WidgetOffset);
+        return widget != 0
+            && (bool)UnrealReflection.Call((UObject*)widget, "IsAnyAnimationPlaying", [], typeof(bool))!;
     }
 
     private string? ResolveText(int id)

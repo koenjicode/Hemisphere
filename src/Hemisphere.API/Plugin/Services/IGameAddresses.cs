@@ -40,6 +40,11 @@ public static class GameAddress
     /// cursor is on. Runs after every cursor move and when the menu is redrawn.</summary>
     public const string MainMenuUpdateDescription = "MainMenu.UpdateDescription";
 
+    /// <summary><c>void MainMenu_NotifyDecide(controller)</c>: a main menu controller virtual (slot 0x14) that tells the
+    /// menu widget what was chosen (<c>OnDecideMenuButton</c> and the like), before the item's action runs. The widget
+    /// passes that on to the main menu stage, which starts its wipe. Runs inside the menu's fiber.</summary>
+    public const string MainMenuNotifyDecide = "MainMenu.NotifyDecide";
+
     /// <summary><c>void MainMenu_ApplyOnlineLock(controller)</c>: greys out the main menu items that need a connection
     /// while there is none. Runs after the menu is built, and again when the game has connected.</summary>
     public const string MainMenuApplyOnlineLock = "MainMenu.ApplyOnlineLock";

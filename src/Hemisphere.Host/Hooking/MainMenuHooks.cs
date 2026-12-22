@@ -130,6 +130,9 @@ internal sealed unsafe class MainMenuHooks
     public delegate void ApplyOnlineLockFn(nint controller);
 
     [Function(CallingConventions.Microsoft)]
+    public delegate void NotifyDecideFn(nint controller);
+
+    [Function(CallingConventions.Microsoft)]
     public delegate byte TextLookupFn(nint manager, ulong hash, nint textId, nint text);
 
     private readonly Lock _gate = new();
@@ -173,6 +176,8 @@ internal sealed unsafe class MainMenuHooks
     private bool _canPromptLogIn;
     private Hook<UpdateDescriptionFn>? _updateDescription;
     private Hook<ApplyOnlineLockFn>? _applyOnlineLock;
+    private Hook<NotifyDecideFn>? _notifyDecide;
+    private MainMenuEntry? _wipedEntry; // chosen with the wipe; uncovered once its handlers and screens are done
     private Hook<TextLookupFn>? _textLookup;
     private delegate* unmanaged<nuint, nint> _alloc;
     private delegate* unmanaged<nint, nint, nint, nint> _insertNode;
@@ -249,6 +254,16 @@ internal sealed unsafe class MainMenuHooks
         if (!_canPromptLogIn)
         {
             Logger.Warning("No main menu log in prompt: entries that require internet access act as disabled without it.");
+        }
+
+        if (addresses.TryGet(GameAddress.MainMenuNotifyDecide, out var notifyDecide))
+        {
+            _notifyDecide = new Hook<NotifyDecideFn>(notifyDecide, OnNotifyDecide);
+            _notifyDecide.Enable();
+        }
+        else
+        {
+            Logger.Warning("No main menu decide hook: MainMenuItemOptions.Transition has no effect.");
         }
 
         if (addresses.TryGet(GameAddress.MainMenuApplyOnlineLock, out var applyOnlineLock))
@@ -413,6 +428,8 @@ internal sealed unsafe class MainMenuHooks
     private void OnBuildMenuTree(nint controller)
     {
         _builtItems = []; // they belong to the menu that is being replaced
+        _wipedEntry = null;
+        Scene?.Reset();
         _buildMenuTree!.Original(controller);
         Volatile.Write(ref _controller, controller);
         _hoveredItem = 0; // a new menu: the item the cursor starts on counts as hovered again
@@ -447,6 +464,75 @@ internal sealed unsafe class MainMenuHooks
             ApplyStates(controller);
         }
     }
+
+    /// <summary>Set after the screens are made: the main menu's wipe.</summary>
+    public MainMenuScene? Scene { get; set; }
+
+    /// <summary>
+    /// The menu widget hears what was chosen, and the stage starts its wipe (every tab item but music, and only Tekken Shop
+    /// on the bottom bar). For a plugin entry, this is where its <see cref="MainMenuEntry.Transition"/> changes that: the
+    /// wipe is stopped before it shows, or started for a bottom bar button. Runs inside the menu's fiber, where managed code
+    /// must not throw.
+    /// </summary>
+    private void OnNotifyDecide(nint controller)
+    {
+        _notifyDecide!.Original(controller);
+        try
+        {
+            if (Scene is not { } scene || Find(ItemUnderCursor(controller)) is not { } entry)
+            {
+                return;
+            }
+
+            scene.Controller = controller;
+            var focus = *(int*)(controller + FocusOffset);
+            var gameWipes = focus == FocusMenu;
+            var wipes = (entry.Transition ?? (gameWipes ? MenuTransition.Wipe : MenuTransition.None)) == MenuTransition.Wipe;
+            if (wipes && !gameWipes)
+            {
+                wipes = scene.Cover(entry);
+            }
+            else if (!wipes && gameWipes)
+            {
+                scene.Cancel();
+            }
+            else if (wipes)
+            {
+                scene.MarkCovered(entry);
+            }
+
+            _wipedEntry = wipes ? entry : null;
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Main menu: applying an entry's transition failed.", ex);
+        }
+    }
+
+    /// <summary>Raises the entry's handlers. Modals they ask for (also after an await) still hold the menu's fiber, as
+    /// from a menu action.</summary>
+    private void RaiseTriggered(MainMenuEntry entry, nint menuFiber)
+    {
+        if (Modals is { } modals && menuFiber != 0 && menuFiber != modals.MainFiber)
+        {
+            modals.CallingScreenFiber = menuFiber;
+            try
+            {
+                entry.RaiseTriggered();
+            }
+            finally
+            {
+                modals.CallingScreenFiber = 0;
+            }
+        }
+        else
+        {
+            entry.RaiseTriggered();
+        }
+    }
+
+    /// <summary>Set after the overlay is made: what plugin modals and screens show on.</summary>
+    public GameOverlay? Overlay { get; set; }
 
     /// <summary>Runs inside the menu's fiber too, so it only writes fields.</summary>
     private void OnApplyOnlineLock(nint controller)
@@ -554,6 +640,10 @@ internal sealed unsafe class MainMenuHooks
         var count = *(int**)(ids + 8) - first;
         return index >= 0 && index < count ? first[index] : 0;
     }
+
+    /// <summary>True once the menu has made its choice or ended, as when a custom mode started.</summary>
+    public static bool IsLeaving(nint controller) =>
+        controller == 0 || *(byte*)(controller + ControllerFinished) != 0 || *(byte*)(controller + ControllerDecided) != 0;
 
     /// <summary>
     /// Makes the main menu leave with this next mode and parameter, the same writes the controller makes after the
@@ -690,6 +780,8 @@ internal sealed unsafe class MainMenuHooks
                 return 1;
             }
 
+            var wiped = _wipedEntry == entry ? entry : null;
+            _wipedEntry = null;
             if (IsOnline() || !NeedsInternet(entry))
             {
                 // This runs in the menu's fiber, where plugin code isn't safe: the handlers run on the next frame. Modals they
@@ -697,24 +789,24 @@ internal sealed unsafe class MainMenuHooks
                 var menuFiber = Modals?.CurrentFiber ?? 0;
                 _framework!.RunOnGameThread(() =>
                 {
-                    if (Modals is { } modals && menuFiber != 0 && menuFiber != modals.MainFiber)
+                    try
                     {
-                        modals.CallingScreenFiber = menuFiber;
-                        try
-                        {
-                            entry.RaiseTriggered();
-                        }
-                        finally
-                        {
-                            modals.CallingScreenFiber = 0;
-                        }
+                        RaiseTriggered(entry, menuFiber);
                     }
-                    else
+                    finally
                     {
-                        entry.RaiseTriggered();
+                        if (wiped is not null && Overlay is { } overlay)
+                        {
+                            Scene?.UncoverAfter(wiped, overlay, () => IsLeaving(Volatile.Read(ref _controller)));
+                        }
                     }
                 });
                 return 1;
+            }
+
+            if (wiped is not null)
+            {
+                Scene?.Forget(); // the game's log in prompt or message takes it from here
             }
 
             *(byte*)(item + ItemLocked) = 1; // the connection may have been lost after the menu opened

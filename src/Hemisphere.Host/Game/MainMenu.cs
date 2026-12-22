@@ -235,6 +235,7 @@ internal sealed class MainMenuEntry : IMainMenuEntry
         RequiresInternetAccess = options.RequiresInternetAccess;
         Visible = options.Visible;
         ShowNewIcon = options.ShowNewIcon;
+        Transition = options.Transition;
         Log = log;
         SubEntries = new SubEntryList(this);
         _triggered = options.OnTriggered;
@@ -291,6 +292,8 @@ internal sealed class MainMenuEntry : IMainMenuEntry
     public bool Visible { get; set; }
 
     public bool ShowNewIcon { get; set; }
+
+    public MenuTransition? Transition { get; set; }
 
     public event Action? OnTriggered
     {

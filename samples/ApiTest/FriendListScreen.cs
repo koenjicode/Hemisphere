@@ -34,11 +34,6 @@ internal sealed class FriendListScreen(IPluginLog log, IWidgets widgets) : Plugi
             log.Info("Friend list: the list closed itself.");
             screen.Close(true);
         }
-        else if (screen.IsPressed(screen.Back))
-        {
-            screen.PlaySound(MenuSound.Cancel);
-            screen.Close(false);
-        }
     }
 
     public override Task OnCloseAsync(ScreenContext<bool> screen)

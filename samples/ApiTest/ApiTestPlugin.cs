@@ -82,6 +82,13 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         AddQuickSelectTests(_tab);
         AddDataTests(_tab);
         AddBattleTests(_tab);
+        _screenShortcut = MainMenu.AddShortcut(new MainMenuEntryOptions
+        {
+            Label = "API Screen",
+            Description = "A bottom bar button that wipes like Tekken Shop, then opens the logo screen.",
+            Transition = MenuTransition.Wipe,
+            OnTriggered = Test("Plugin screen: from the bottom bar", () => ShowTestScreen("bottom bar")),
+        });
         MainMenu.AddEntry(_tab, new MainMenuEntryOptions
         {
             Label = "Plugin screens",
@@ -97,8 +104,17 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 new()
                 {
                     Label = "Logo screen over the menu",
-                    Description = "The same screen, but this menu stays on screen under it (HideCaller off).",
-                    OnTriggered = Test("Plugin screen: logos over the menu", () => ShowTestScreen("main menu", hideCaller: false)),
+                    Description = "The same screen, but this menu stays on screen under it (no wipe).",
+                    Transition = MenuTransition.None,
+                    OnTriggered = Test("Plugin screen: logos over the menu",
+                        () => ShowTestScreen("main menu", MenuTransition.None)),
+                },
+                new()
+                {
+                    Label = "No wipe",
+                    Description = "Logs a line without the main menu's wipe (Transition None).",
+                    Transition = MenuTransition.None,
+                    OnTriggered = () => Log.Info("Transition: 'No wipe' was chosen; the menu should not have faded."),
                 },
                 new()
                 {
@@ -1114,10 +1130,12 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         });
     }
 
-    private async Task ShowTestScreen(string from, bool hideCaller = true)
+    private IMainMenuEntry? _screenShortcut;
+
+    private async Task ShowTestScreen(string from, MenuTransition transition = MenuTransition.Wipe)
     {
         Log.Info($"Screen: opening from the {from}.");
-        var presses = await Widgets.Show(new TestScreen(Log, Check, hideCaller));
+        var presses = await Widgets.Show(new TestScreen(Log, Check, transition));
         Log.Info($"Screen: closed with {presses} presses of select; back on the {from}.");
     }
 
@@ -1185,6 +1203,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
         // The other entries are removed by Hemisphere when the plugin unloads.
         _menuEntry?.Dispose();
+        _screenShortcut?.Dispose();
         _tab?.Dispose();
     }
 }

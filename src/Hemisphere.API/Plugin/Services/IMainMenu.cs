@@ -137,6 +137,15 @@ public abstract class MainMenuItemOptions
     /// the item is not in the menu.</summary>
     public int? AfterItemId { get; init; }
 
+    /// <summary>
+    /// What the main menu does when the entry is chosen: <see cref="MenuTransition.Wipe"/> plays the game's full-screen
+    /// wipe, and the wipe back once the entry is done (its handlers have run and any modal or plugin screen they opened has
+    /// closed); <see cref="MenuTransition.None"/> leaves the menu on screen. Null (the default) does what the game does:
+    /// entries in a tab or sub menu wipe, bottom bar buttons don't.
+    /// </summary>
+    /// <remarks>A plugin screen opened from a wiped entry waits for that wipe instead of playing its own.</remarks>
+    public MenuTransition? Transition { get; init; }
+
     /// <summary>Handler added to <see cref="IMainMenuItem.OnTriggered"/> when the entry is created.</summary>
     public Action? OnTriggered { get; init; }
 
@@ -186,6 +195,9 @@ public interface IMainMenuItem : IDisposable
 
     /// <summary>See <see cref="MainMenuItemOptions.ShowNewIcon"/>. Takes effect the next time the main menu opens.</summary>
     bool ShowNewIcon { get; set; }
+
+    /// <summary>See <see cref="MainMenuItemOptions.Transition"/>. Takes effect the next time the entry is chosen.</summary>
+    MenuTransition? Transition { get; set; }
 
     /// <summary>Raised on the game thread when the player chooses the entry. The menu stays open.</summary>
     /// <remarks>Not raised while the entry has visible sub entries: choosing it opens them instead. An exception thrown by a
