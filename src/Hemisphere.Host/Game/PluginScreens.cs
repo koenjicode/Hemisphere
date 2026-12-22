@@ -10,17 +10,15 @@ namespace Hemisphere.Host.Framework;
 /// its own sub screens (+5F12710): hide the menu that asked and hold it still, create the widget, drive it every frame until
 /// it closes, then take it away and give the menu back its buttons. Built on <see cref="GameOverlay"/>, which holds the menu,
 /// keeps it to one at a time and hides the Practice menu.
-/// From the main menu, the order is the one of the game's own screens (Play Data, +5F67820): the menu, description bar and
-/// navigation bar go out together; the navigation bar comes in with the widget's entrance; on the way back the widget goes,
-/// then the navigation bar, then the menu and navigation bar come in together, and the description bar last.
+/// From the main menu (<see cref="MainMenuFade"/>), the navigation bar goes out too: it comes in again with the widget's
+/// entrance, and goes out once more after the widget, before the menu comes back with it.
 /// Runs on the engine tick, one step per frame.
 /// </summary>
 internal sealed class PluginScreens(
     Framework framework, GameOverlay overlay, ModalHooks modals, PadReader pad, NavBarHooks navBar, WidgetStore widgets,
-    MainMenuScene scene, Func<GameScreen> currentScreen, Func<nint> optionsPageWidget)
+    MainMenuFade mainMenu, Func<GameScreen> currentScreen, Func<nint> optionsPageWidget)
 {
     private const int FadeTimeoutTicks = 90;
-    private const int GameFadeTicks = 30; // how long the game itself waits for its fade when it leaves the main menu (+5F18B70)
     private const uint PageNavBarPreset = unchecked((uint)-295881789); // what Hemisphere's Options pages show: Back, Decide
 
     /// <summary>Shows a screen. <paramref name="wrap"/> makes the plugin's <see cref="IWidget"/> for the created widget.</summary>
@@ -120,7 +118,7 @@ internal sealed class PluginScreens(
 
             if (caller is { HidNavBar: true } && session.IsOnScreen)
             {
-                await FadeOutNavBar(); // also before the pop, which then brings the old buttons back hidden
+                await mainMenu.HideNavBar(); // also before the pop, which then brings the old buttons back hidden
             }
 
             if (context is { HasNavBar: true } && session.IsOnScreen)
@@ -144,17 +142,18 @@ internal sealed class PluginScreens(
 
     /// <summary>
     /// Fades out the menu that opened the screen and waits for it, with the calls the game makes for its own sub screens:
-    /// an Options page (or a plugin page) plays its frame out, the main menu its out animation, the battle pause menu its
-    /// window out. The Practice menu is hidden by <see cref="GameOverlay"/> for anything shown over it; this only waits for it.
+    /// an Options page (or a plugin page) plays its frame out, the main menu goes as for the game's own screens, the battle
+    /// pause menu plays its window out. The Practice menu is hidden by <see cref="GameOverlay"/> for anything shown over it;
+    /// this only waits for it.
     /// </summary>
     /// <returns>The hidden menu; null when there is nothing to bring back.</returns>
     private async Task<Caller?> HideCaller()
     {
-        var page = optionsPageWidget();
+        var page = FindOptionsPage();
         if (modals.HideMenu?.Invoke() is { } showPage)
         {
             Logger.Info("Screens: hiding the Options page.");
-            await WaitWhile(() => IsAnimating(page));
+            await WaitForMenu(() => page is { } shown && widgets.IsAnimating(shown));
             return new Caller(() =>
             {
                 showPage();
@@ -164,172 +163,39 @@ internal sealed class PluginScreens(
 
         if (currentScreen() == GameScreen.MainMenu)
         {
-            // As when the game leaves the main menu for a mode: the stage's wipe covers the 3D scene while the menu widget,
-            // the description bar and the button help play out. An entry that wiped already started the wipe: the screen
-            // takes it over rather than playing it again.
-            var owner = new object();
-            var took = scene.TakeOver(owner);
-            var covered = took || scene.Cover(owner);
-            var menu = FindShown("WBP_UI_MainMenu");
-            var uiHidden = scene.IsUiHidden || scene.HideUi(menu?.Address ?? 0);
-            Logger.Info($"Screens: hiding the main menu ({(took ? "its entry's wipe" : covered ? "a new wipe" : "no wipe")}, " +
-                $"{(uiHidden ? "UI faded" : "UI not faded")}).");
-            if (!uiHidden && menu is { } shown)
-            {
-                Call(shown, "PlayOutAnimation"); // no controller: at least the menu widget goes
-            }
-
-            var gameWait = framework.DelayTicks(GameFadeTicks, CancellationToken.None); // the next screen never comes sooner
-            var navBarOut = uiHidden ? FadeOutNavBar() : Task.CompletedTask; // together with the menu
-
-            if (menu is { } leaving)
-            {
-                await WaitWhile(() => IsAnimating(leaving.Address));
-            }
-
-            scene.HoldHidden(); // right when the animation ends: the menu would show again while the wipe goes on
-            if (covered)
-            {
-                await scene.WaitCovered();
-            }
-
-            await navBarOut;
-            await gameWait;
-            return new Caller(async () =>
-            {
-                if (covered && scene.Owner == owner)
-                {
-                    await scene.Uncover(); // the UI comes back with the focus
-                }
-                else if (uiHidden)
-                {
-                    await scene.ShowUi();
-                }
-
-                if (!uiHidden && menu is { } back && widgets.IsAlive(back))
-                {
-                    Call(back, "PlayInAnimation");
-                    await WaitWhile(() => widgets.IsAlive(back) && CallBool(back, "OnIsPlayingInAnimation"));
-                }
-            }, HidNavBar: uiHidden);
+            return new Caller(mainMenu.Show, HidNavBar: await mainMenu.Hide());
         }
 
-        if (FindShown("WBP_UI_Pause") is { } pause)
+        if (widgets.FindShown("WBP_UI_Pause") is { } pause)
         {
             Logger.Info("Screens: hiding the pause menu.");
-            Call(pause, "WindowOut");
-            await WaitWhile(() => widgets.IsAlive(pause) && !CallBool(pause, "HasWindowAnimIOFinished", false));
+            pause.Call("WindowOut");
+            await WaitForMenu(() => widgets.IsAlive(pause) && !pause.CallBool("HasWindowAnimIOFinished", false));
             return new Caller(async () =>
             {
                 if (widgets.IsAlive(pause))
                 {
-                    Call(pause, "WindowIn");
-                    await WaitWhile(() => widgets.IsAlive(pause) && !CallBool(pause, "HasWindowAnimIOFinished", true));
+                    pause.Call("WindowIn");
+                    await WaitForMenu(() => widgets.IsAlive(pause) && !pause.CallBool("HasWindowAnimIOFinished", true));
                 }
             });
         }
 
-        if (FindShown("WBP_UI_PracticeMenu") is { } practice)
+        if (widgets.FindShown("WBP_UI_PracticeMenu") is { } practice)
         {
-            await WaitWhile(() => widgets.IsAlive(practice) && CallBool(practice, "IsPlayAnimOut"));
+            await WaitForMenu(() => widgets.IsAlive(practice) && practice.CallBool("IsPlayAnimOut"));
         }
 
         return null;
     }
 
-    /// <summary>Fades the navigation bar out and waits for it: until its animation ends, or as long as the game waits when
-    /// no animation shows on the widget itself. Doesn't throw.</summary>
-    private async Task FadeOutNavBar()
+    private Task WaitForMenu(Func<bool> isBusy) => framework.WaitWhile(isBusy, FadeTimeoutTicks, "the menu's animation");
+
+    private unsafe WidgetStore.Ref? FindOptionsPage()
     {
-        try
-        {
-            if (!navBar.SetVisible(false))
-            {
-                return; // it wasn't on screen
-            }
-
-            var wasAnimating = false;
-            for (var i = 0; i < FadeTimeoutTicks; i++)
-            {
-                await framework.DelayTicks(1, CancellationToken.None);
-                if (navBar.IsAnimating())
-                {
-                    wasAnimating = true;
-                }
-                else if (wasAnimating || i >= GameFadeTicks)
-                {
-                    return;
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning($"Screens: fading the navigation bar out failed: {ex.Message}");
-        }
+        var page = optionsPageWidget();
+        return page == 0 ? null : WidgetStore.ToRef((UObject*)page);
     }
-
-    /// <summary>Waits a frame at a time while <paramref name="isBusy"/> is true, for at most
-    /// <see cref="FadeTimeoutTicks"/> frames. An exception from it ends the wait.</summary>
-    private async Task WaitWhile(Func<bool> isBusy)
-    {
-        for (var i = 0; i < FadeTimeoutTicks; i++)
-        {
-            await framework.DelayTicks(1, CancellationToken.None);
-            try
-            {
-                if (!isBusy())
-                {
-                    return;
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning($"Screens: stopped waiting for the menu's animation: {ex.Message}");
-                return;
-            }
-        }
-
-        Logger.Warning($"Screens: the menu's animation did not end after {FadeTimeoutTicks} frames.");
-    }
-
-    /// <summary>The widget with this name that is on screen and visible, if any.</summary>
-    private unsafe WidgetStore.Ref? FindShown(string name)
-    {
-        try
-        {
-            widgets.CheckUsable();
-            foreach (var found in widgets.Find(name))
-            {
-                if (widgets.CallBool(found.Object, "IsInViewport") && widgets.GetVisibility(found) is not
-                    (WidgetVisibility.Collapsed or WidgetVisibility.Hidden))
-                {
-                    return found;
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning($"Screens: looking for {name} failed: {ex.Message}");
-        }
-
-        return null;
-    }
-
-    private unsafe bool IsAnimating(nint widget)
-    {
-        if (widget == 0)
-        {
-            return false;
-        }
-
-        var found = WidgetStore.ToRef((PolarisStructs.Unreal.CoreUObject.UObject*)widget);
-        return widgets.IsAlive(found) && CallBool(found, "IsAnyAnimationPlaying");
-    }
-
-    private static unsafe void Call(WidgetStore.Ref widget, string function) => UnrealReflection.Call(widget.Object, function, [], null);
-
-    private static unsafe bool CallBool(WidgetStore.Ref widget, string function, params object?[] arguments) =>
-        (bool)UnrealReflection.Call(widget.Object, function, arguments, typeof(bool))!;
 
     /// <summary>Runs one of the screen's async calls. False when the screen has to end at once.</summary>
     private static async Task<bool> Step<TResult>(Func<Task> call, Context<TResult> context, IPluginLog log, string name, string what)

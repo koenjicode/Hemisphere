@@ -57,6 +57,31 @@ internal sealed unsafe class WidgetStore(Framework framework)
     public bool IsAlive(Ref widget) => widget.Address != 0 && framework.IsGameThread && GetAlive(widget.Index) == widget.Object
         && widget.Object->NamePrivate == widget.Name;
 
+    public bool IsAnimating(Ref widget) => IsAlive(widget) && widget.CallBool("IsAnyAnimationPlaying");
+
+    /// <summary>The widget with this name that is on screen and visible, if any. Doesn't throw.</summary>
+    public Ref? FindShown(string name)
+    {
+        try
+        {
+            CheckUsable();
+            foreach (var found in Find(name))
+            {
+                if (CallBool(found.Object, "IsInViewport")
+                    && GetVisibility(found) is not (WidgetVisibility.Collapsed or WidgetVisibility.Hidden))
+                {
+                    return found;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Looking for {name} failed: {ex.Message}");
+        }
+
+        return null;
+    }
+
     /// <summary>The widgets with this name, the ones on screen first.</summary>
     public List<Ref> Find(string name)
     {
@@ -405,6 +430,13 @@ internal sealed unsafe class WidgetStore(Framework framework)
     internal readonly record struct Ref(nint Address, int Index, FName Name)
     {
         public UObject* Object => (UObject*)Address;
+
+        /// <summary>Calls one of its functions, without arguments. Only while it is alive.</summary>
+        public void Call(string function) => UnrealReflection.Call(Object, function, [], null);
+
+        /// <summary>Calls one of its functions that answers yes or no. Only while it is alive.</summary>
+        public bool CallBool(string function, params object?[] arguments) =>
+            (bool)UnrealReflection.Call(Object, function, arguments, typeof(bool))!;
     }
 
     /// <summary>Unreal's <c>FVector2D</c>.</summary>

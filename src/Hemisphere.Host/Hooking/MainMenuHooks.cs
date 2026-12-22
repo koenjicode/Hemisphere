@@ -429,7 +429,7 @@ internal sealed unsafe class MainMenuHooks
     {
         _builtItems = []; // they belong to the menu that is being replaced
         _wipedEntry = null;
-        Scene?.Reset();
+        MenuReplaced?.Invoke();
         _buildMenuTree!.Original(controller);
         Volatile.Write(ref _controller, controller);
         _hoveredItem = 0; // a new menu: the item the cursor starts on counts as hovered again
@@ -465,8 +465,26 @@ internal sealed unsafe class MainMenuHooks
         }
     }
 
-    /// <summary>Set after the screens are made: the main menu's wipe.</summary>
-    public MainMenuScene? Scene { get; set; }
+    /// <summary>The controller of the last main menu that was built. Only alive while the main menu is on screen.</summary>
+    public nint Controller => Volatile.Read(ref _controller);
+
+    /// <summary>Called when the game is about to build a new main menu.</summary>
+    public Action? MenuReplaced { get; set; }
+
+    /// <summary>Set after the hooks are installed: the main menu's wipe.</summary>
+    public MainMenuWipe? Wipe { get; set; }
+
+    /// <summary>Calls a function of the controller's vtable that takes nothing else.</summary>
+    public static void CallSlot(nint controller, int slot) => Call(*(nint*)(*(nint*)controller + slot), controller);
+
+    /// <summary>Calls a function of the controller that takes nothing else, when this game version has it.</summary>
+    public static void Call(nint function, nint controller)
+    {
+        if (function != 0)
+        {
+            ((delegate* unmanaged<nint, void>)function)(controller);
+        }
+    }
 
     /// <summary>
     /// The menu widget hears what was chosen, and the stage starts its wipe (every tab item but music, and only Tekken Shop
@@ -479,26 +497,25 @@ internal sealed unsafe class MainMenuHooks
         _notifyDecide!.Original(controller);
         try
         {
-            if (Scene is not { } scene || Find(ItemUnderCursor(controller)) is not { } entry)
+            if (Wipe is not { } wipe || Find(ItemUnderCursor(controller)) is not { } entry)
             {
                 return;
             }
 
-            scene.Controller = controller;
             var focus = *(int*)(controller + FocusOffset);
             var gameWipes = focus == FocusMenu;
             var wipes = (entry.Transition ?? (gameWipes ? MenuTransition.Wipe : MenuTransition.None)) == MenuTransition.Wipe;
             if (wipes && !gameWipes)
             {
-                wipes = scene.Cover(entry);
+                wipes = wipe.Cover(entry);
             }
             else if (!wipes && gameWipes)
             {
-                scene.Cancel();
+                wipe.Cancel();
             }
             else if (wipes)
             {
-                scene.MarkCovered(entry);
+                wipe.MarkCovered(entry);
             }
 
             _wipedEntry = wipes ? entry : null;
@@ -797,7 +814,7 @@ internal sealed unsafe class MainMenuHooks
                     {
                         if (wiped is not null && Overlay is { } overlay)
                         {
-                            Scene?.UncoverAfter(wiped, overlay, () => IsLeaving(Volatile.Read(ref _controller)));
+                            Wipe?.UncoverAfter(wiped, overlay, () => IsLeaving(Controller));
                         }
                     }
                 });
@@ -806,7 +823,7 @@ internal sealed unsafe class MainMenuHooks
 
             if (wiped is not null)
             {
-                Scene?.Forget(); // the game's log in prompt or message takes it from here
+                Wipe?.Forget(); // the game's log in prompt or message takes it from here
             }
 
             *(byte*)(item + ItemLocked) = 1; // the connection may have been lost after the menu opened

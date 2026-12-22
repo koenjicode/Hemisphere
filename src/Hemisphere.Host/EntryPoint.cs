@@ -144,13 +144,20 @@ public static class EntryPoint
         var songList = new SongListWindow(overlay, _music, _padReader, _navBarHooks);
         var quickSelectLists = new QuickSelectLists(overlay, _gameData, _navBarHooks);
         UnrealReflection.Install(addresses);
-        var mainMenuScene = new MainMenuScene(_framework, () => _gameFlowHooks.CurrentScreen == GameScreen.MainMenu,
+        var mainMenuController = () => _gameFlowHooks.CurrentScreen == GameScreen.MainMenu ? _mainMenuHooks.Controller : 0;
+        var mainMenuWipe = new MainMenuWipe(_framework, mainMenuController);
+        var mainMenuFade = new MainMenuFade(_framework, mainMenuWipe, _navBarHooks, widgets, mainMenuController,
             addresses.TryGet(GameAddress.OptionsDescriptionBar, out var descriptionBar) ? descriptionBar : 0,
             addresses.TryGet(GameAddress.MainMenuUpdateDescription, out var updateDescription) ? updateDescription : 0,
             addresses.TryGet(GameAddress.MainMenuUpdateButtonHelp, out var updateButtonHelp) ? updateButtonHelp : 0);
-        _mainMenuHooks.Scene = mainMenuScene;
+        _mainMenuHooks.Wipe = mainMenuWipe;
+        _mainMenuHooks.MenuReplaced = () =>
+        {
+            mainMenuWipe.Forget();
+            mainMenuFade.Reset();
+        };
         _mainMenuHooks.Overlay = overlay;
-        var screens = new PluginScreens(_framework, overlay, _modalHooks, _padReader, _navBarHooks, widgets, mainMenuScene,
+        var screens = new PluginScreens(_framework, overlay, _modalHooks, _padReader, _navBarHooks, widgets, mainMenuFade,
             () => _gameFlowHooks.CurrentScreen, () => _optionsMenuHooks?.TopPageWidget ?? 0);
         _practiceMenuHooks = new PracticeMenuHooks();
         _practiceMenuHooks.Install(scanner, _mainMenuHooks, _modalHooks, overlay, _framework, () => _gameFlowHooks.CurrentScreen);
