@@ -329,6 +329,11 @@ internal sealed class GameAddresses : IGameAddresses
         new(GameAddress.OnlineMatchState,
             "48 83 EC 28 E8 ?? ?? ?? ?? 83 38 02 0F 94 C0 48 83 C4 28 C3",
             static (s, match) => s.ResolveRelative(match + 4, 1, 5)),
+
+        // g_fader at +9BED7A0 (3.03.05; +9BD9F10 in 3.03), through the wrapper of its fade in (vtable +0x10).
+        new(GameAddress.ScreenFader,
+            "8B D1 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 0A 48 8B 01 0F 28 D1 48 FF 60 10 C3",
+            static (s, match) => s.ResolveRelative(match + 2, 3, 7)),
     ];
 
     private readonly Dictionary<string, nint> _resolved = new(StringComparer.Ordinal);

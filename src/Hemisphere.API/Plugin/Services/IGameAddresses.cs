@@ -227,4 +227,7 @@ public static class GameAddress
     /// <summary><c>int* OnlineMatchState()</c>: the online matching state (a lazily built static). Its first int is the
     /// match type (1 Ranked, 2 Quick, 3 Player), the second how matching started (3 for group matching).</summary>
     public const string OnlineMatchState = "Online.MatchState";
+
+    /// <summary>Address of the game's screen fader pointer: the object that fades the screen to and from black.</summary>
+    public const string ScreenFader = "Screen.Fader";
 }

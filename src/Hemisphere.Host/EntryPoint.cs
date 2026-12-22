@@ -173,6 +173,8 @@ public static class EntryPoint
         _battleEventHooks = new BattleEventHooks(_framework, battlePlayers);
         _battleEventHooks.Install();
 
+        StartupModal.Install(_modalHooks, _gameFlowHooks, _framework, addresses);
+
         // Host-wide objects the per-plugin services are built from; the scanner and addresses are also shared
         // with every plugin as services.
         var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _music, quickSelectLists, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, _optionsMenuHooks, battleState, battlePlayers, widgets, screens, gameStates);

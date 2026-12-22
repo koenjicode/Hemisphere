@@ -339,7 +339,7 @@ internal sealed unsafe partial class GameFlowHooks
             StartArmedBattle((GameSequence*)sequence);
         }
 
-        if (!SkipForSession(sequence, control))
+        if (!SkipForHold(sequence, control) && !SkipForSession(sequence, control))
         {
             _hook!.Original(sequence, control);
         }
@@ -370,6 +370,23 @@ internal sealed unsafe partial class GameFlowHooks
             // Never let an exception unwind into the game.
             Logger.Error("Game flow update failed.", ex);
         }
+    }
+
+    /// <summary>Asked before each scene update with the scene's ID: true keeps the scene from running this frame. Runs inside the
+    /// game's sequence update, so it must be quick and not throw.</summary>
+    public Func<uint, bool>? HoldScene { get; set; }
+
+    private bool SkipForHold(nint sequence, nint control)
+    {
+        if (HoldScene is not { } hold || sequence == 0 || control == 0 || !hold((uint)((GameSequence*)sequence)->CurrentScene))
+        {
+            return false;
+        }
+
+        // What the skipped update would have done for the sequence: no result, and the task context for a scene change.
+        ((SequenceControl*)control)->SceneResult = 0;
+        ((GameSequence*)sequence)->TaskContext = ((SequenceControl*)control)->TaskContext;
+        return true;
     }
 
     private bool SkipForSession(nint sequence, nint control)
