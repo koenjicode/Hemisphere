@@ -20,6 +20,21 @@ public interface IModalGui : IHemisphereService
     /// It never completes on game versions without the modal (a warning is logged).</returns>
     Task<int> ShowChoice(ModalChoiceOptions options);
 
+    /// <summary>Shows a modal with only a text, which closes by itself once <paramref name="until"/> has completed. The player
+    /// can't close it.</summary>
+    /// <example><code>
+    /// await Modal.ShowUntil("Downloading...", DownloadAsync());
+    /// </code></example>
+    /// <remarks>The modal stays for as long as <paramref name="until"/> takes, so give work that may hang a timeout. It is skipped
+    /// when <paramref name="until"/> has completed before its turn. It also closes when the plugin is unloaded or the game goes to
+    /// another screen.</remarks>
+    /// <param name="text">The message. The box grows to fit it.</param>
+    /// <param name="until">What to wait for, already started.</param>
+    /// <returns>A task that completes when the modal is gone and <paramref name="until"/> has completed. It fails or is cancelled
+    /// when <paramref name="until"/> is. On game versions without the modal it only waits for <paramref name="until"/> (a warning
+    /// is logged).</returns>
+    Task ShowUntil(HemisphereText text, Task until);
+
     /// <summary>Shows one of the game's own help modals by its id, such as <c>practice_help_01</c>.</summary>
     /// <remarks>The pages come from the game's help table; plugin-made pages are not supported yet. An unknown id
     /// shows an empty or no modal, depending on the game.</remarks>

@@ -1,10 +1,11 @@
+using Hemisphere.Helper;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>One plugin's <see cref="IModalGui"/>. Disposing it closes the text entry the plugin has open.</summary>
+/// <summary>One plugin's <see cref="IModalGui"/>. Disposing it closes the text entry or waiting modal the plugin has open.</summary>
 [ScopedService(typeof(IModalGui))]
 internal sealed class ModalGui : IModalGui, IDisposable
 {
@@ -43,6 +44,29 @@ internal sealed class ModalGui : IModalGui, IDisposable
         }
 
         return _hooks.ShowChoice(options, _log);
+    }
+
+    public async Task ShowUntil(HemisphereText text, Task until)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(until);
+        if (_hooks.IsInstalled)
+        {
+            try
+            {
+                await _hooks.ShowUntil(text, until.WaitAsync(_unloaded.Token), _log);
+            }
+            catch (Exception)
+            {
+                // Could not open, which the hooks have logged. The plugin still gets to wait for its work.
+            }
+        }
+        else
+        {
+            _log.Warning($"Modals are not available on this game version; '{text}' will not be shown.");
+        }
+
+        await until.WaitAsync(_unloaded.Token);
     }
 
     public Task ShowHelp(string helpId)

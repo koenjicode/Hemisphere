@@ -90,6 +90,9 @@ internal sealed unsafe class ModalHooks
         /// <summary>Closes a text entry, or keeps it from opening.</summary>
         public CancellationToken Cancellation { get; init; }
 
+        /// <summary>For a modal without options: closes it once completed.</summary>
+        public Task? Until { get; init; }
+
         /// <summary>The text of a text entry that was confirmed.</summary>
         public string? EnteredText { get; set; }
 
@@ -119,6 +122,7 @@ internal sealed unsafe class ModalHooks
     private (Request Request, int[] TextIds)? _openDialog;
     private ListDialog* _dialog;
     private GameScreen _dialogScreen;
+    private bool _isDialogClosing;
     private OpenTextInput? _openTextInput;
     private MainMenuHooks? _text;
     private nint _helpWidget;
@@ -354,6 +358,15 @@ internal sealed unsafe class ModalHooks
     public Task<int> ShowChoice(ModalChoiceOptions options, IPluginLog log) =>
         Enqueue(fiber => new Request(options, null, null, new(), log, fiber)).Completion.Task;
 
+    /// <summary>Queues a modal with only a text, which the player can't close. It closes once <paramref name="until"/> has
+    /// completed, also when that failed, and doesn't open when that is already so by its turn.</summary>
+    /// <returns>A task that completes when the modal is gone. It doesn't pass on an error of <paramref name="until"/>.</returns>
+    public Task ShowUntil(HemisphereText text, Task until, IPluginLog log)
+    {
+        var options = new ModalChoiceOptions { Text = text, Options = [], CanCancel = false };
+        return Enqueue(fiber => new Request(options, null, null, new(), log, fiber) { Until = until }).Completion.Task;
+    }
+
     public Task ShowHelp(string helpId, IPluginLog log) =>
         Enqueue(fiber => new Request(null, helpId, null, new(), log, fiber)).Completion.Task;
 
@@ -442,10 +455,12 @@ internal sealed unsafe class ModalHooks
 
         // One modal at a time across both launchers.
         // Battles have no launcher, and neither has the Options menu: there a choice uses the game's list dialog directly.
-        var useDialog = (isInBattle || launcher == 0) && ListDialog.Addresses.Create.Value != 0
-            && _queue.TryPeek(out var first) && first.Options is not null;
+        // So does a modal without options, everywhere: the launcher has no way to close its dialog.
+        var isWait = _queue.TryPeek(out var first) && first.Until is not null;
+        var useDialog = (isInBattle || launcher == 0 || isWait) && ListDialog.Addresses.Create.Value != 0
+            && first?.Options is not null;
         var needsLauncher = !useDialog && !(_queue.TryPeek(out var next) && next.Input is not null);
-        if ((launcher == 0 ? needsLauncher : !useDialog && !IsLauncherIdle(launcher))
+        if ((launcher == 0 ? needsLauncher : (!useDialog || (isWait && !isInBattle)) && !IsLauncherIdle(launcher))
             || (help != 0 && ((delegate* unmanaged<nint, byte>)Vt(help, HelpLauncherVtIsClosed))(help) == 0))
         {
             return;
@@ -477,6 +492,15 @@ internal sealed unsafe class ModalHooks
 
                 _helpWidget = OpenHelp(request);
                 _openHelp = request;
+            }
+            else if (request.Until is { IsCompleted: true })
+            {
+                Finish(request, 0); // nothing left to wait for
+                return;
+            }
+            else if (request.Until is not null && !useDialog)
+            {
+                throw new InvalidOperationException("The game's list dialog is not available.");
             }
             else if (useDialog)
             {
@@ -621,6 +645,7 @@ internal sealed unsafe class ModalHooks
 
         var textIds = AddTexts(options);
         _dialog = dialog;
+        _isDialogClosing = false;
         _openDialog = (request, textIds);
         for (var i = 0; i < textIds.Length; i++)
         {
@@ -650,7 +675,11 @@ internal sealed unsafe class ModalHooks
         }
 
         dialog->SetCancelEnabled(options.CanCancel);
-        dialog->SetCursor(options.DefaultOption);
+        if (options.Options.Count != 0)
+        {
+            dialog->SetCursor(options.DefaultOption);
+        }
+
         dialog->Open(false, 3, true);
         Logger.Info($"Modal opened as a list dialog on {_dialogScreen} (dialog launcher: {(*(nint*)_launcher == 0 ? "none" : "present")}).");
     }
@@ -662,6 +691,12 @@ internal sealed unsafe class ModalHooks
         var isDecided = dialog->IsDecided();
         if (!isDecided && screen == _dialogScreen)
         {
+            if (!_isDialogClosing && _openDialog!.Value.Request.Until is { IsCompleted: true })
+            {
+                _isDialogClosing = true;
+                dialog->Close();
+            }
+
             return false;
         }
 
