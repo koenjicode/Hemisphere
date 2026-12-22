@@ -27,8 +27,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     [PluginService] private IPlayerSettings PlayerSettings { get; set; } = null!;
     [PluginService] private IPlayerStats PlayerStats { get; set; } = null!;
     [PluginService] private IGameFlow GameFlow { get; set; } = null!;
-    [PluginService] private IMusic Music { get; set; } = null!;
-    [PluginService] private IJukebox Jukebox { get; set; } = null!;
+    [PluginService] private IAudio Audio { get; set; } = null!;
     [PluginService] private IQuickSelect QuickSelect { get; set; } = null!;
     [PluginService] private IWidgets Widgets { get; set; } = null!;
     [PluginService] private INavBar NavBar { get; set; } = null!;
@@ -70,7 +69,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         GameFlow.ScreenChanged += LogScreen;
         GameFlow.OnlineStateChanged += LogOnline;
         GameFlow.ScreenChanged += ReleaseMusic;
-        Music.OnSongStarted += LogSong;
+        Audio.OnBGMStarted += LogBGM;
 
         _mode = new ApiTestMode(GameData, Unlocks, Modal, Battle, Log);
 
@@ -82,6 +81,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         AddQuickSelectTests(_tab);
         AddDataTests(_tab);
         AddBattleTests(_tab);
+        AddAudioTests(_tab);
         _screenShortcut = MainMenu.AddShortcut(new MainMenuEntryOptions
         {
             Label = "API Screen",
@@ -303,19 +303,15 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
-            Label = "API Test: Jukebox",
-            Description = "Opens the Jukebox's song list. This menu should hide, and come back when you go back.",
-            OnTriggered = () => Run("Practice menu: jukebox", TestJukebox),
+            Label = "API Test: Play BGM",
+            Description = "Plays the next unlocked music of the Jukebox and keeps it.",
+            OnTriggered = () => Run("Practice menu: play BGM", PlayNextBGM),
         });
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
-            Label = "API Test: Release Music",
+            Label = "API Test: Release BGM",
             Description = "Goes back to the music the game chose.",
-            OnTriggered = () => Run("Practice menu: release music", () =>
-            {
-                Music.Release();
-                return Task.CompletedTask;
-            }),
+            OnTriggered = () => Run("Practice menu: release BGM", ReleaseBGM),
         });
 
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
@@ -501,7 +497,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         }
     }
 
-    // ---- Music and the Jukebox ---------------------------------------------------------------------------------
+    // ---- Widgets and audio -------------------------------------------------------------------------------------
 
     /// <summary>Check by eye: the menu goes down and comes back, then one part of it goes right, disappears and comes
     /// back.</summary>
@@ -549,27 +545,73 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Check("Reset puts the visibility back", !part.IsValid || part.Visibility == visibility);
     }
 
-    /// <summary>Check by eye and ear: the list has tabs and songs, the chosen song plays at once and gets the playing mark, and it
-    /// plays on after the list has closed.</summary>
-    private async Task TestJukebox()
+    private void AddAudioTests(IMainMenuTab tab) => MainMenu.AddEntry(tab, new MainMenuEntryOptions
     {
-        Log.Info($"{Music.Songs.Count} songs. Playing now: {Describe(Music.Current)}.");
-        await Jukebox.ShowSongList(new SongListOptions
-        {
-            Selected = Music.Current,
-            OnSelected = song =>
+        Label = "Audio",
+        Description = "Plays music and menu sounds, and gives the music back to the game.",
+        SubEntries =
+        [
+            new()
             {
-                Log.Info($"Jukebox: chose {Describe(song)}.");
-                Music.Play(song);
+                Label = "Play Next BGM",
+                Description = "Plays the next unlocked music of the Jukebox. It plays on into a battle; other screens give the music back.",
+                Transition = MenuTransition.None,
+                OnTriggered = Test("Audio: play next BGM", PlayNextBGM),
             },
-        });
-        Log.Info($"The song list has closed. Playing now: {Describe(Music.Current)}.");
+            new()
+            {
+                Label = "Release BGM",
+                Description = "Goes back to the music the game chose.",
+                Transition = MenuTransition.None,
+                OnTriggered = Test("Audio: release BGM", ReleaseBGM),
+            },
+            new()
+            {
+                Label = "Menu Sounds",
+                Description = "Plays the four menu sounds, one per second: cancel, decide, move, not available.",
+                Transition = MenuTransition.None,
+                OnTriggered = Test("Audio: menu sounds", PlayMenuSounds),
+            },
+        ],
+    });
+
+    /// <summary>Check by ear: other music starts at once, and plays on into a battle. <see cref="ReleaseMusic"/> gives it back on other
+    /// screens.</summary>
+    private Task PlayNextBGM()
+    {
+        var choices = Audio.BGMs.Where(static b => b.Series is not null && b.IsUnlocked).ToList();
+        Check("The Jukebox has unlocked music", choices.Count > 0);
+        if (choices.Count > 0)
+        {
+            var next = choices[(choices.FindIndex(b => b == Audio.CurrentBGM) + 1) % choices.Count];
+            Log.Info($"{Audio.BGMs.Count} BGMs. Playing now: {Describe(Audio.CurrentBGM)}. Next: {Describe(next)}.");
+            Audio.PlayBGM(next);
+        }
+
+        return Task.CompletedTask;
     }
 
-    private void LogSong(Song song)
+    private Task ReleaseBGM()
     {
-        Log.Info($"Music: {nameof(IMusic.OnSongStarted)}: {Describe(song)}.");
-        Check("The song that started is the current one", Music.Current == song);
+        Audio.ReleaseBGM();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Check by ear: four different sounds, one per second.</summary>
+    private async Task PlayMenuSounds()
+    {
+        foreach (var sound in Enum.GetValues<MenuSound>())
+        {
+            await Framework.DelayTicks(60);
+            Log.Info($"Audio: {sound}.");
+            Audio.PlaySound(sound);
+        }
+    }
+
+    private void LogBGM(BGM bgm)
+    {
+        Log.Info($"Audio: {nameof(IAudio.OnBGMStarted)}: {Describe(bgm)}.");
+        Check("The BGM that started is the current one", Audio.CurrentBGM == bgm);
     }
 
     private void ReleaseMusic(GameScreen screen)
@@ -577,12 +619,12 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         // Loading is also between two matches.
         if (screen is not (GameScreen.Battle or GameScreen.Loading))
         {
-            Music.Release();
+            Audio.ReleaseBGM();
         }
     }
 
-    private static string Describe(Song? song) =>
-        song is null ? "nothing" : $"{song.Name} ({song.Code}, {song.Series?.Name ?? "not in the Jukebox"})";
+    private static string Describe(BGM? bgm) =>
+        bgm is null ? "nothing" : $"{bgm.Name} ({bgm.Code}, {bgm.Series?.Name ?? "not in the Jukebox"})";
 
     // ---- Quick Select lists ------------------------------------------------------------------------------------
 
@@ -1199,7 +1241,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         GameFlow.ScreenChanged -= LogScreen;
         GameFlow.OnlineStateChanged -= LogOnline;
         GameFlow.ScreenChanged -= ReleaseMusic;
-        Music.OnSongStarted -= LogSong;
+        Audio.OnBGMStarted -= LogBGM;
 
         // The other entries are removed by Hemisphere when the plugin unloads.
         _menuEntry?.Dispose();

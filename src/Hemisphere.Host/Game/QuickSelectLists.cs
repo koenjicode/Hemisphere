@@ -15,7 +15,7 @@ namespace Hemisphere.Host.Framework;
 internal sealed class QuickSelectLists(GameOverlay overlay, GameData gameData, NavBarHooks navBar)
 {
     private const uint CharacterNavBarPreset = 0x778171CF; // the panel's own while one of its lists is open
-    private const int ZOrder = 0x100;                      // above every screen, like the Jukebox's song list
+    private const int ZOrder = 0x100;                      // above every screen, like plugin screens
     private const int LoadTimeoutTicks = 600;
     private const int CloseTimeoutTicks = 180;
 

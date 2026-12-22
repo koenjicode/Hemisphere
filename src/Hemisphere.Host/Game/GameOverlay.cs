@@ -4,8 +4,8 @@ using Hemisphere.Plugin.Services;
 namespace Hemisphere.Host.Framework;
 
 /// <summary>
-/// What the game's lists have in common when Hemisphere opens them on top of a screen (<see cref="SongListWindow"/>,
-/// <see cref="QuickSelectLists"/>): one at a time, the screen below takes no input, and the Practice menu hides. Their work runs on
+/// What the game's lists and plugin screens have in common when Hemisphere opens them on top of a screen (<see cref="QuickSelectLists"/>,
+/// <see cref="PluginScreens"/>): one at a time, the screen below takes no input, and the Practice menu hides. Their work runs on
 /// the engine tick, not in the fiber of the screen that asked. Game thread only.
 /// </summary>
 internal sealed class GameOverlay(Framework framework, ModalHooks modals, Func<GameScreen> screen)

@@ -141,7 +141,6 @@ public static class EntryPoint
         _modalHooks.CurrentScreen = () => _gameFlowHooks.CurrentScreen;
 
         var overlay = new GameOverlay(_framework, _modalHooks, () => _gameFlowHooks.CurrentScreen);
-        var songList = new SongListWindow(overlay, _music, _padReader, _navBarHooks);
         var quickSelectLists = new QuickSelectLists(overlay, _gameData, _navBarHooks);
         UnrealReflection.Install(addresses);
         var mainMenuController = () => _gameFlowHooks.CurrentScreen == GameScreen.MainMenu ? _mainMenuHooks.Controller : 0;
@@ -175,7 +174,7 @@ public static class EntryPoint
 
         // Host-wide objects the per-plugin services are built from; the scanner and addresses are also shared
         // with every plugin as services.
-        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _music, songList, quickSelectLists, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, _optionsMenuHooks, battleState, battlePlayers, widgets, screens, gameStates);
+        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _music, quickSelectLists, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, _optionsMenuHooks, battleState, battlePlayers, widgets, screens, gameStates);
         Logger.Info($"Plugin services: {string.Join(", ", services.ServiceTypes.Select(static t => t.Name))}.");
         var gameFlowHooks = _gameFlowHooks;
         var reloadAlert = new HotReloadAlert(_modalHooks);

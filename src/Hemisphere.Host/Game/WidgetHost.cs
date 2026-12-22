@@ -7,7 +7,7 @@ namespace Hemisphere.Host.Framework;
 
 /// <summary>
 /// Loads widget classes and puts widgets on the screen and takes them away, the way the game's own screens do it (+5F0B360),
-/// through the engine's Blueprint libraries. Shared by the Jukebox's song list and plugin screens.
+/// through the engine's Blueprint libraries. For plugin screens.
 /// Game thread only, and not inside a screen's fiber: loading needs the main stack.
 /// </summary>
 internal static unsafe class WidgetHost

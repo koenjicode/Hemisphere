@@ -12,8 +12,8 @@ namespace Hemisphere.Plugin.Services;
 /// }
 /// </code></example>
 /// <remarks>The lists only return the choice. They don't change the player's character or stage, or the running match. The screen
-/// they are opened from takes no input meanwhile, and the Practice menu hides. Only one list can be open at a time, including the
-/// one of <see cref="IJukebox"/>. Characters and stages the player can't use yet are shown, but can't be chosen.</remarks>
+/// they are opened from takes no input meanwhile, and the Practice menu hides. Only one list or plugin screen
+/// can be open at a time. Characters and stages the player can't use yet are shown, but can't be chosen.</remarks>
 public interface IQuickSelect : IHemisphereService
 {
     /// <summary>Opens the character list. Use it on the game thread.</summary>

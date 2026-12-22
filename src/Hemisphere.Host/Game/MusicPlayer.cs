@@ -9,7 +9,7 @@ using Reloaded.Hooks.Definitions.X64;
 namespace Hemisphere.Host.Framework;
 
 /// <summary>
-/// Host-wide side of <see cref="Plugin.Services.IMusic"/>, on the game's sound manager.
+/// Host-wide side of <see cref="Plugin.Services.IAudio"/>, on the game's sound manager.
 /// <list type="bullet">
 /// <item>The song that plays is read from the manager once per engine tick. The game changes music from inside its screens'
 /// fibers, where plugin code must not run.</item>
@@ -35,13 +35,13 @@ internal sealed unsafe class MusicPlayer(Framework framework)
 
     public bool IsInstalled { get; private set; }
 
-    public GameDataList<Song> Songs { get; } = new("song");
+    public GameDataList<BGM> BGMs { get; } = new("BGM");
 
     /// <summary>The song as of this tick.</summary>
-    public Song? Current => Songs.TryGetById(_currentId, out var song) ? song : null;
+    public BGM? Current => BGMs.TryGetById(_currentId, out var bgm) ? bgm : null;
 
     /// <summary>Raised on the engine tick after a song started.</summary>
-    public event Action<Song>? SongStarted;
+    public event Action<BGM>? BGMStarted;
 
     public void Install()
     {
@@ -49,7 +49,7 @@ internal sealed unsafe class MusicPlayer(Framework framework)
             || SoundSystem.Addresses.Instance.Value == 0 || SoundManager.Addresses.PlayBgm.Value == 0
             || SoundManager.Addresses.GetSelector.Value == 0)
         {
-            Logger.Warning("No sound manager on this game version: IMusic will stay empty.");
+            Logger.Warning("No sound manager on this game version: IAudio will have no music.");
             return;
         }
 
@@ -60,9 +60,9 @@ internal sealed unsafe class MusicPlayer(Framework framework)
     }
 
     /// <summary>Plays a song until it is released. Game thread only.</summary>
-    /// <param name="song">The song.</param>
+    /// <param name="bgm">The music.</param>
     /// <param name="holder">Who holds it, for <see cref="Release"/>.</param>
-    public void Play(Song song, object holder)
+    public void Play(BGM bgm, object holder)
     {
         var manager = Manager;
         if (manager == null)
@@ -75,9 +75,9 @@ internal sealed unsafe class MusicPlayer(Framework framework)
             _wantedId = manager->CurrentBgmId;
         }
 
-        _heldId = song.Id;
+        _heldId = bgm.Id;
         _holder = holder;
-        _playBgm!.Original((nint)manager, song.Id);
+        _playBgm!.Original((nint)manager, bgm.Id);
     }
 
     /// <summary>Lets the game choose the music again. Game thread only.</summary>
@@ -129,7 +129,7 @@ internal sealed unsafe class MusicPlayer(Framework framework)
     private void OnPlayBgm(nint manager, int bgmId)
     {
         var held = _heldId;
-        if (held != NoSong && Songs.TryGetById(bgmId, out _))
+        if (held != NoSong && BGMs.TryGetById(bgmId, out _))
         {
             if (bgmId != held)
             {
@@ -144,7 +144,7 @@ internal sealed unsafe class MusicPlayer(Framework framework)
 
     private void OnUpdate(FrameworkUpdate update)
     {
-        if (!Songs.IsLoaded && !TryLoad())
+        if (!BGMs.IsLoaded && !TryLoad())
         {
             return;
         }
@@ -157,10 +157,10 @@ internal sealed unsafe class MusicPlayer(Framework framework)
         }
 
         _currentId = id;
-        if (Current is { } song)
+        if (Current is { } bgm)
         {
-            Logger.Info($"Music: {song.Code} (ID {id}){(id == _heldId ? ", held by a plugin" : "")}.");
-            SongStarted?.Invoke(song);
+            Logger.Info($"Music: {bgm.Code} (ID {id}){(id == _heldId ? ", held by a plugin" : "")}.");
+            BGMStarted?.Invoke(bgm);
         }
         else if (id != NoSong)
         {
@@ -192,27 +192,27 @@ internal sealed unsafe class MusicPlayer(Framework framework)
         catch (Exception ex)
         {
             framework.Update -= OnUpdate;
-            Logger.Error("Reading the game's songs failed: IMusic will stay empty.", ex);
+            Logger.Error("Reading the game's songs failed: IAudio will have no music.", ex);
             return false;
         }
     }
 
     private void Load(Span<SongRow> songRows, Span<SongSeriesRow> seriesRows)
     {
-        var series = new Dictionary<int, SongSeries>();
+        var series = new Dictionary<int, BGMSeries>();
         for (var i = 0; i < seriesRows.Length; i++)
         {
             var logo = seriesRows[i].LogoTexture.ToString();
             var code = logo.StartsWith(LogoPrefix, StringComparison.Ordinal) ? logo[LogoPrefix.Length..] : logo;
             var textId = seriesRows[i].NameTextId.ToString();
-            series.TryAdd(seriesRows[i].SeriesId, new SongSeries(code, i, textId, logo, new LocalisedName(framework, textId, code).Get));
+            series.TryAdd(seriesRows[i].SeriesId, new BGMSeries(code, new LocalisedName(framework, textId, code).Get));
         }
 
-        var songs = new List<Song>();
+        var songs = new List<BGM>();
         var ids = new HashSet<int>();
         var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        void Add(int id, string textId, SongSeries? songSeries, uint unlockId)
+        void Add(int id, string textId, BGMSeries? songSeries, uint unlockId)
         {
             var selector = SoundManager.GetSelector(null, id);
             var name = selector == null ? BgmSelector.NoBgm : selector->GetName();
@@ -238,7 +238,7 @@ internal sealed unsafe class MusicPlayer(Framework framework)
                 return;
             }
 
-            songs.Add(new Song(id, code, textId, songSeries, new LocalisedName(framework, textId, code).Get, () => IsUnlocked(unlockId)));
+            songs.Add(new BGM(id, code, songSeries, new LocalisedName(framework, textId, code).Get, () => IsUnlocked(unlockId)));
         }
 
         foreach (ref var row in songRows)
@@ -252,7 +252,7 @@ internal sealed unsafe class MusicPlayer(Framework framework)
             Add(id, "", null, 0);
         }
 
-        Songs.Load(songs);
+        BGMs.Load(songs);
         Logger.Info($"Music: {jukeboxCount} Jukebox songs, {songs.Count - jukeboxCount} others: "
             + $"{string.Join(", ", songs.Skip(jukeboxCount).Select(static s => $"{s.Id} {s.Code}"))}.");
     }

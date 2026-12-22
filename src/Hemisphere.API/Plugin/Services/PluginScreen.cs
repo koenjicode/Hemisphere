@@ -168,19 +168,3 @@ public abstract class ScreenContext<TResult>
     /// <returns>True when it became true, false when the time ran out or the screen is ending.</returns>
     public abstract Task<bool> WaitUntil(Func<bool> isDone, int maxFrames = 180);
 }
-
-/// <summary>Sounds of the game's menus, for <see cref="ScreenContext{TResult}.PlaySound"/>.</summary>
-public enum MenuSound
-{
-    /// <summary>The cursor moves.</summary>
-    Move = 0x111,
-
-    /// <summary>Something is chosen.</summary>
-    Decide = 0x110,
-
-    /// <summary>Going back.</summary>
-    Cancel = 0xEF,
-
-    /// <summary>What was chosen can't be used.</summary>
-    NotAvailable = 0x2AB0,
-}
