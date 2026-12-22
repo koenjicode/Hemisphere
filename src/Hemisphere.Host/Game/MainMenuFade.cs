@@ -28,7 +28,7 @@ internal sealed class MainMenuFade(
     private const int MenuInSlot = 0x90;      // the menu widget's in animation
     private const int MenuOutSlot = 0x98;     // its out animation, as when the game leaves the main menu
 
-    private const int BarShowSlot = 0x08;     // description bar vtable: (bar, show, instant)
+    private const int BarShowSlot = 0x08;     // description bar vtable: (bar, show, flag)
 
     // Main menu controller.
     private const int FocusOffset = 0x8C;     // what the cursor is in: 0 = menu, 1 = bottom bar
@@ -115,6 +115,23 @@ internal sealed class MainMenuFade(
             MainMenuHooks.CallSlot(controller, MenuRefreshSlot);
             ShowDescriptionBar(true);
         });
+    }
+
+    /// <summary>Fades only the description out or in, for a screen that opens without a wipe. Does nothing when it is that
+    /// way already, or outside the main menu. Doesn't throw.</summary>
+    public void FadeDescription(bool isShown)
+    {
+        try
+        {
+            if (controller() != 0)
+            {
+                ShowDescriptionBar(isShown);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Main menu: fading the description failed: {ex.Message}");
+        }
     }
 
     /// <summary>Fades the navigation bar out and waits for it: until its animation ends, or as long as the game waits when
@@ -262,7 +279,8 @@ internal sealed class MainMenuFade(
         var bar = descriptionBarVar == 0 ? 0 : *(nint*)descriptionBarVar;
         if (bar != 0)
         {
-            // It fades in, and goes at once.
+            // Plays the bar's Start or End animation, when this changes something (+5EDDB80, +5ECE100). The game's own calls
+            // for the main menu set the last argument only when the bar goes.
             ((delegate* unmanaged<nint, byte, byte, void>)(*(nint*)(*(nint*)bar + BarShowSlot)))(
                 bar, isShown ? (byte)1 : (byte)0, isShown ? (byte)0 : (byte)1);
         }

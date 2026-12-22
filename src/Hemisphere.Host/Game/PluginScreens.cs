@@ -49,6 +49,15 @@ internal sealed class PluginScreens(
             {
                 caller = await HideCaller(); // the menu goes first, as the game's own sub screens do
             }
+            else if (currentScreen() == GameScreen.MainMenu)
+            {
+                mainMenu.FadeDescription(false); // while the widget loads; the rest of the menu stays
+                caller = new Caller(() =>
+                {
+                    mainMenu.FadeDescription(true);
+                    return Task.CompletedTask;
+                });
+            }
 
             (widget, objectIndex) = Create(path, screen.ZOrder);
             var shown = screen.NavBarPreset is { } preset ? navBar.PushPreset(preset) : navBar.PushPreset(PageNavBarPreset);

@@ -10,6 +10,7 @@ public enum MenuTransition
     /// </summary>
     Wipe,
 
-    /// <summary>No transition: the menu stays on screen.</summary>
+    /// <summary>No wipe: the menu stays on screen. When a plugin screen opens over the main menu this way, only the
+    /// description text fades out while its widget loads, and back in once the screen has closed.</summary>
     None,
 }
