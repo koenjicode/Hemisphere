@@ -15,6 +15,15 @@ internal abstract class ModeStep
         public bool ShowSideSelect { get; } = showSideSelect;
     }
 
+    /// <param name="path">The full path of the file.</param>
+    /// <param name="setup">How to play it.</param>
+    internal sealed class Video(string path, VideoSetup setup) : ModeStep<bool>
+    {
+        public string Path { get; } = path;
+
+        public VideoSetup Setup { get; } = setup;
+    }
+
     internal sealed class Battle(BattleOptions options, BattleSetup setup) : ModeStep<bool>
     {
         public BattleOptions Options { get; } = options;
@@ -75,7 +84,8 @@ internal sealed class ModeSession(string id, CustomGameModes owner, IPluginLog l
     /// <summary>The base mode's sequence; 0 until it starts.</summary>
     public nint Sequence { get; set; }
 
-    /// <summary>The last screen is done and the sequence waits for <see cref="Pending"/>.</summary>
+    /// <summary>The last screen is done and the sequence waits for <see cref="Pending"/>, or a video plays, which is not a screen
+    /// of the game's.</summary>
     public bool IsHolding { get; set; }
 
     /// <summary>The mode returned, or the player left it after a match; go to the main menu.</summary>

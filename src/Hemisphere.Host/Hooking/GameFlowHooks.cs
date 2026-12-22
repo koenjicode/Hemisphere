@@ -350,6 +350,11 @@ internal sealed unsafe partial class GameFlowHooks
             {
                 UpdateSessionAfter((GameSequence*)sequence, (SequenceControl*)control);
                 UpdateBattleMenus((GameSequence*)sequence);
+                if (_isVideoDialogOpen)
+                {
+                    UpdatePostMenu();
+                }
+
                 UpdatePauseMenu((GameSequence*)sequence);
                 UpdateStageText();
                 UpdateBattleStatus((GameSequence*)sequence);

@@ -397,6 +397,10 @@ internal sealed unsafe partial class GameFlowHooks
                 PrepareBattleUi(session, battle);
                 OpenLoading(sequence);
                 break;
+
+            case ModeStep.Video video:
+                StartVideo(session, video);
+                break;
         }
     }
 

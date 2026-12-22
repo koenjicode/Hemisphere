@@ -1,5 +1,6 @@
 using Hemisphere;
 using Hemisphere.Data;
+using Hemisphere.Plugin;
 using Hemisphere.Plugin.Services;
 
 namespace ApiTest;
@@ -7,10 +8,18 @@ namespace ApiTest;
 /// <summary>A small custom game mode: one-round matches against Kazuya, each on another stage, with a post menu that has an
 /// option for each way to end a match, and for a few versions of the game's own end menu. The pause menu has an option for each
 /// thing a bind can do with the match. Every second match has Arcade's menus, with the pause menu edited instead of
-/// replaced. Both menus can change how the next match handles pausing, the win streak and skipping intros.</summary>
-public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui modal, IBattle battle, IPluginLog log)
+/// replaced. Both menus can change how the next match handles pausing, the win streak and skipping intros. The first time, a video
+/// plays before all that.</summary>
+public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui modal, IBattle battle, IAudio audio, IPluginLog log,
+    IHemispherePluginInterface plugin)
     : CustomGameMode
 {
+    public const string SeenIntroKey = "seen-intro";
+
+    // The game's opening movie. Its file has no sound: the game plays this BGM with it.
+    private const string OpeningMovie = @"..\..\Content\Movies\usm\StartUp\Mov_UI_SU_OPmovie.usm";
+    private const string OpeningBGM = "OP";
+
     // What "Rules of the next match" chose. PauseMenu, StageText and the rest are added for each match.
     private BattleSetup _rules = new();
 
@@ -20,6 +29,7 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
     {
         try
         {
+            await PlayIntro(ctx);
             await Play(ctx);
         }
         finally
@@ -27,6 +37,29 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
             // Also runs when the player leaves from a match, which cancels the Battle call.
             log.Info($"Mode: over. Left from a match: {ctx.Ended.IsCancellationRequested}.");
         }
+    }
+
+    // Check: intro.usm in the plugin's folder, if there is one, plays with its own sound and without music. Then the opening movie
+    // plays with its BGM, which pauses and starts over with it.
+    private async Task PlayIntro(ModeContext ctx)
+    {
+        if (plugin.HasKey(SeenIntroKey))
+        {
+            log.Info("Mode: the video was already seen.");
+            return;
+        }
+
+        var gameFolder = Path.GetDirectoryName(Environment.ProcessPath)!; // Polaris\Binaries\Win64
+        var menu = PauseMenu.CreateVideoDefault();
+        menu.InsertAfter(PauseMenuItem.SkipMovie, new PauseMenuOption("Play from the start", video => video.Restart()));
+        if (File.Exists(Path.Combine(plugin.GetPluginDirectory, "intro.usm")))
+        {
+            await ctx.PlayVideo("intro.usm", new VideoSetup { PauseMenu = menu });
+        }
+
+        await ctx.PlayVideo(Path.Combine(gameFolder, OpeningMovie), new VideoSetup { PauseMenu = menu, BGM = audio.BGMs[OpeningBGM] });
+        log.Info("Mode: PlayVideo returned.");
+        plugin.SetKey(SeenIntroKey, true);
     }
 
     private async Task Play(ModeContext ctx)

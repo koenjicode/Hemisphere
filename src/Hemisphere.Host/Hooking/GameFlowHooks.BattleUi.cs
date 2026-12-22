@@ -183,6 +183,7 @@ internal sealed unsafe partial class GameFlowHooks
             InstallPostMenu(text);
             BuildEndMenu(text, scanner, addresses);
             BuildPauseMenu(text, scanner, addresses);
+            BuildVideoMenu();
         }
 
         InstallHudParts();

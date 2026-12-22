@@ -68,10 +68,9 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Battle.OnHeatEnded += LogHeatEnded;
         GameFlow.ScreenChanged += LogScreen;
         GameFlow.OnlineStateChanged += LogOnline;
-        GameFlow.ScreenChanged += ReleaseMusic;
         Audio.OnBGMStarted += LogBGM;
 
-        _mode = new ApiTestMode(GameData, Unlocks, Modal, Battle, Log);
+        _mode = new ApiTestMode(GameData, Unlocks, Modal, Battle, Audio, Log, Plugin);
 
         AddOptionsTests();
 
@@ -304,14 +303,14 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
             Label = "API Test: Play BGM",
-            Description = "Plays the next unlocked music of the Jukebox and keeps it.",
+            Description = "Plays the next unlocked music of the Jukebox.",
             OnTriggered = () => Run("Practice menu: play BGM", PlayNextBGM),
         });
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
-            Label = "API Test: Release BGM",
-            Description = "Goes back to the music the game chose.",
-            OnTriggered = () => Run("Practice menu: release BGM", ReleaseBGM),
+            Label = "API Test: Stop BGM",
+            Description = "Stops the music.",
+            OnTriggered = () => Run("Practice menu: stop BGM", StopBGM),
         });
 
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
@@ -548,22 +547,36 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     private void AddAudioTests(IMainMenuTab tab) => MainMenu.AddEntry(tab, new MainMenuEntryOptions
     {
         Label = "Audio",
-        Description = "Plays music and menu sounds, and gives the music back to the game.",
+        Description = "Plays, stops and pauses the music, and plays menu sounds.",
         SubEntries =
         [
             new()
             {
                 Label = "Play Next BGM",
-                Description = "Plays the next unlocked music of the Jukebox. It plays on into a battle; other screens give the music back.",
+                Description = "Plays the next unlocked music of the Jukebox, until the game changes it.",
                 Transition = MenuTransition.None,
                 OnTriggered = Test("Audio: play next BGM", PlayNextBGM),
             },
             new()
             {
-                Label = "Release BGM",
-                Description = "Goes back to the music the game chose.",
+                Label = "Stop BGM",
+                Description = "Silence until Play Next BGM, or until the game starts new music.",
                 Transition = MenuTransition.None,
-                OnTriggered = Test("Audio: release BGM", ReleaseBGM),
+                OnTriggered = Test("Audio: stop BGM", StopBGM),
+            },
+            new()
+            {
+                Label = "Pause BGM",
+                Description = "Silence until Resume BGM, which goes on from the same place.",
+                Transition = MenuTransition.None,
+                OnTriggered = Test("Audio: pause BGM", PauseBGM),
+            },
+            new()
+            {
+                Label = "Resume BGM",
+                Description = "Goes on with the paused music.",
+                Transition = MenuTransition.None,
+                OnTriggered = Test("Audio: resume BGM", ResumeBGM),
             },
             new()
             {
@@ -575,8 +588,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         ],
     });
 
-    /// <summary>Check by ear: other music starts at once, and plays on into a battle. <see cref="ReleaseMusic"/> gives it back on other
-    /// screens.</summary>
+    /// <summary>Check by ear: other music starts at once, and plays until the game changes it.</summary>
     private Task PlayNextBGM()
     {
         var choices = Audio.BGMs.Where(static b => b.Series is not null && b.IsUnlocked).ToList();
@@ -591,9 +603,21 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         return Task.CompletedTask;
     }
 
-    private Task ReleaseBGM()
+    private Task StopBGM()
     {
-        Audio.ReleaseBGM();
+        Audio.StopBGM();
+        return Task.CompletedTask;
+    }
+
+    private Task PauseBGM()
+    {
+        Check("The BGM was paused", Audio.PauseBGM());
+        return Task.CompletedTask;
+    }
+
+    private Task ResumeBGM()
+    {
+        Audio.ResumeBGM();
         return Task.CompletedTask;
     }
 
@@ -612,15 +636,6 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     {
         Log.Info($"Audio: {nameof(IAudio.OnBGMStarted)}: {Describe(bgm)}.");
         Check("The BGM that started is the current one", Audio.CurrentBGM == bgm);
-    }
-
-    private void ReleaseMusic(GameScreen screen)
-    {
-        // Loading is also between two matches.
-        if (screen is not (GameScreen.Battle or GameScreen.Loading))
-        {
-            Audio.ReleaseBGM();
-        }
     }
 
     private static string Describe(BGM? bgm) =>
@@ -861,7 +876,14 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         [
             new() { Label = "Jin vs Kazuya", Description = "A match against an easy CPU with low health.", OnTriggered = Test("Create battle", TestCreateBattle) },
             new() { Label = "Character Select on 2P", Description = "Versus CPU without side select.", OnTriggered = Test("Character select", TestCharacterSelect) },
-            new() { Label = "Custom Game Mode", Description = "One-round matches with a post menu of its own.", OnTriggered = Test("Custom game mode", TestCustomMode) },
+            new() { Label = "Custom Game Mode", Description = "One-round matches with a post menu of its own. Starts with the opening movie the first time.", OnTriggered = Test("Custom game mode", TestCustomMode) },
+            new()
+            {
+                Label = "Show the Video Again",
+                Description = "Forgets that you have seen the custom game mode's video, so it plays the next time.",
+                Transition = MenuTransition.None,
+                OnTriggered = () => Log.Info($"Custom game mode: the video plays again. It was seen: {Plugin.ClearKey(ApiTestMode.SeenIntroKey)}."),
+            },
             new() { Label = "Players Outside Battle", Description = "There should be none. Play a match first to test a kept one too.", OnTriggered = Test("Players outside battle", TestNoPlayers) },
         ],
     });
@@ -1240,7 +1262,6 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Battle.OnHeatEnded -= LogHeatEnded;
         GameFlow.ScreenChanged -= LogScreen;
         GameFlow.OnlineStateChanged -= LogOnline;
-        GameFlow.ScreenChanged -= ReleaseMusic;
         Audio.OnBGMStarted -= LogBGM;
 
         // The other entries are removed by Hemisphere when the plugin unloads.

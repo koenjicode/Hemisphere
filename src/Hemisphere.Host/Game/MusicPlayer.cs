@@ -1,10 +1,10 @@
+using System.Runtime.InteropServices;
 using Hemisphere.Data;
-using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Logging;
 using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Data;
 using PolarisStructs.Tekken.Sound;
-using Reloaded.Hooks.Definitions.X64;
+using PolarisStructs.Unreal.CoreUObject;
 
 namespace Hemisphere.Host.Framework;
 
@@ -13,25 +13,31 @@ namespace Hemisphere.Host.Framework;
 /// <list type="bullet">
 /// <item>The song that plays is read from the manager once per engine tick. The game changes music from inside its screens'
 /// fibers, where plugin code must not run.</item>
-/// <item>Every change goes through one function, PlayBgm. Its hook puts the held song in place of the one the game asks for,
-/// and remembers the latter for <see cref="Release"/>.</item>
+/// <item>One Wwise event plays all of the music, and the game picks the song with a state. Pausing pauses that event, so the game
+/// can go on changing the song meanwhile.</item>
 /// </list>
 /// </summary>
 internal sealed unsafe class MusicPlayer(Framework framework)
 {
     private const int NoSong = SoundManager.NoBgmId;
     private const int MaxBgmId = 0x1000; // the game's go up to 0x1F5
+
+    // AKRESULT AK::SoundEngine::ExecuteActionOnEvent(AkUniqueID, AkActionOnEventType, AkGameObjectID, AkTimeMs,
+    // AkCurveInterpolation, AkPlayingID) and AkUniqueID GetIDFromString(const char*), which the game exports.
+    private const string ActionExport =
+        "?ExecuteActionOnEvent@SoundEngine@AK@@YA?AW4AKRESULT@@IW4AkActionOnEventType@12@_KHW4AkCurveInterpolation@@I@Z";
+    private const string GetIdExport = "?GetIDFromString@SoundEngine@AK@@YAIPEBD@Z";
+    private const int ActionPause = 1;
+    private const int ActionResume = 2;
+    private const int ActionFadeMs = 200;
+    private const int CurveLinear = 4;
+    private const int ResultSuccess = 1;
+
     private const string FinalRoundSuffix = "_FinalRound";
     private const string LogoPrefix = "T_UI_JB_Logo_";
 
-    [Function(CallingConventions.Microsoft)]
-    public delegate void PlayBgmFn(nint manager, int bgmId);
-
-    private Hook<PlayBgmFn>? _playBgm;
+    private readonly HashSet<object> _pausers = [];
     private int _currentId = NoSong;
-    private int _heldId = NoSong;
-    private int _wantedId = NoSong; // what the game asked for while a song was held
-    private object? _holder;
 
     public bool IsInstalled { get; private set; }
 
@@ -53,56 +59,79 @@ internal sealed unsafe class MusicPlayer(Framework framework)
             return;
         }
 
-        _playBgm = new Hook<PlayBgmFn>((nint)SoundManager.Addresses.PlayBgm.Value, OnPlayBgm);
-        _playBgm.Enable();
         framework.Update += OnUpdate;
         IsInstalled = true;
     }
 
-    /// <summary>Plays a song until it is released. Game thread only.</summary>
-    /// <param name="bgm">The music.</param>
-    /// <param name="holder">Who holds it, for <see cref="Release"/>.</param>
-    public void Play(BGM bgm, object holder)
+    /// <summary>Plays a song, as the game does. Game thread only.</summary>
+    public static void Play(BGM bgm) => RequireManager()->PlayBgm(bgm.Id);
+
+    /// <summary>Stops the music, as the game does. Game thread only.</summary>
+    public static void Stop() => RequireManager()->StopBgm();
+
+    /// <summary>Pauses the music until everyone who paused it has resumed it. Game thread only.</summary>
+    /// <returns>False when it can't be paused.</returns>
+    public bool Pause(object pauser)
     {
-        var manager = Manager;
-        if (manager == null)
+        if (_pausers.Count == 0 && !RunMusicAction(ActionPause))
         {
-            throw new InvalidOperationException("The game's music is not available yet, or not on this game version.");
+            Logger.Warning("The game's music could not be paused.");
+            return false;
         }
 
-        if (_heldId == NoSong)
-        {
-            _wantedId = manager->CurrentBgmId;
-        }
-
-        _heldId = bgm.Id;
-        _holder = holder;
-        _playBgm!.Original((nint)manager, bgm.Id);
+        _pausers.Add(pauser);
+        return true;
     }
 
-    /// <summary>Lets the game choose the music again. Game thread only.</summary>
-    public void Release(object holder)
+    /// <summary>Lets the music go on. Does nothing when <paramref name="pauser"/> has not paused it. Game thread only.</summary>
+    public void Resume(object pauser)
     {
-        if (_holder != holder)
+        if (_pausers.Remove(pauser) && _pausers.Count == 0 && !RunMusicAction(ActionResume))
         {
-            return;
+            Logger.Warning("The game's music could not be resumed.");
         }
+    }
 
-        _holder = null;
-        _heldId = NoSong;
+    /// <summary>The player's Master volume, 0 to 1.</summary>
+    public static float MasterVolume
+    {
+        get
+        {
+            var manager = Manager;
+            return manager != null && manager->MasterVolume is >= 0 and <= 10 and var level ? level / 10f : 1;
+        }
+    }
+
+    private static bool RunMusicAction(int action)
+    {
         var manager = Manager;
-        if (manager == null || manager->CurrentBgmId == NoSong)
+        var game = NativeLibrary.GetMainProgramHandle();
+        if (manager == null || manager->Events == null || !NativeLibrary.TryGetExport(game, ActionExport, out var run)
+            || !NativeLibrary.TryGetExport(game, GetIdExport, out var getId))
         {
-            return; // the game has stopped the music since
+            return false;
         }
 
-        if (_wantedId != NoSong)
+        UObject* musicEvent = manager->Events->Find(SoundEventTable.Music);
+        if (musicEvent == null)
         {
-            _playBgm!.Original((nint)manager, _wantedId);
+            return false;
         }
-        else
+
+        // Wwise makes an event's ID from its name, which is also the name of its asset.
+        var eventName = musicEvent->GetName();
+        var name = Marshal.StringToHGlobalAnsi(eventName);
+        try
         {
-            manager->StopBgm();
+            var id = ((delegate* unmanaged<nint, uint>)getId)(name);
+            var result = ((delegate* unmanaged<uint, int, ulong, int, int, uint, int>)run)(
+                id, action, ulong.MaxValue, ActionFadeMs, CurveLinear, 0); // on all game objects, all of its sounds
+            Logger.Info($"Music: {(action == ActionPause ? "paused" : "resumed")} ({eventName}, result {result}).");
+            return result == ResultSuccess;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(name);
         }
     }
 
@@ -116,6 +145,16 @@ internal sealed unsafe class MusicPlayer(Framework framework)
         }
     }
 
+    /// <summary>Whether <see cref="Play"/> and <see cref="Stop"/> work now.</summary>
+    public static bool IsAvailable => SoundManager.Addresses.PlayBgm.Value != 0 && Manager != null;
+
+    private static SoundManager* RequireManager()
+    {
+        return IsAvailable
+            ? Manager
+            : throw new InvalidOperationException("The game's music is not available yet, or not on this game version.");
+    }
+
     private static SoundManager* Manager
     {
         get
@@ -123,23 +162,6 @@ internal sealed unsafe class MusicPlayer(Framework framework)
             var system = SoundSystem.Addresses.Instance.Value == 0 ? null : SoundSystem.Instance();
             return system == null ? null : system->Manager;
         }
-    }
-
-    // Can run inside a screen's fiber. IDs that aren't songs leave the music alone or stop it.
-    private void OnPlayBgm(nint manager, int bgmId)
-    {
-        var held = _heldId;
-        if (held != NoSong && BGMs.TryGetById(bgmId, out _))
-        {
-            if (bgmId != held)
-            {
-                _wantedId = bgmId;
-            }
-
-            bgmId = held;
-        }
-
-        _playBgm!.Original(manager, bgmId);
     }
 
     private void OnUpdate(FrameworkUpdate update)
@@ -159,7 +181,7 @@ internal sealed unsafe class MusicPlayer(Framework framework)
         _currentId = id;
         if (Current is { } bgm)
         {
-            Logger.Info($"Music: {bgm.Code} (ID {id}){(id == _heldId ? ", held by a plugin" : "")}.");
+            Logger.Info($"Music: {bgm.Code} (ID {id}).");
             BGMStarted?.Invoke(bgm);
         }
         else if (id != NoSong)

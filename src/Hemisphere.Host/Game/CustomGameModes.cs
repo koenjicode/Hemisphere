@@ -12,16 +12,18 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
     private readonly GameFlowHooks _hooks;
     private readonly Framework _framework;
     private readonly IPluginLog _log;
+    private readonly string _directory;
     private readonly CancellationTokenSource _disposed = new();
 
     private ModeSession? _session;
 
     [ServiceConstructor]
-    public CustomGameModes(GameFlowHooks hooks, Framework framework, IPluginLog log)
+    public CustomGameModes(GameFlowHooks hooks, Framework framework, IPluginLog log, PluginIdentity identity)
     {
         _hooks = hooks;
         _framework = framework;
         _log = log;
+        _directory = identity.Directory;
     }
 
     public bool IsRunning => _hooks.IsSessionRunning;
@@ -193,6 +195,30 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
         {
             ArgumentNullException.ThrowIfNull(options);
             return Request(new ModeStep.Battle(options, setup ?? new BattleSetup()));
+        }
+
+        public override Task PlayVideo(string path, VideoSetup? setup = null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(path);
+            var full = Path.GetFullPath(path, owner._directory);
+            CheckVideo(full);
+            return Request(new ModeStep.Video(full, setup ?? new VideoSetup()));
+        }
+
+        /// <summary>Finds the usual mistakes before the mode leaves the screen it is on.</summary>
+        private static void CheckVideo(string path)
+        {
+            if (!File.Exists(path))
+            {
+                throw new FileNotFoundException($"There is no video at '{path}'.", path);
+            }
+
+            using var file = File.OpenRead(path);
+            Span<byte> start = stackalloc byte[4];
+            if (file.ReadAtLeast(start, start.Length, throwOnEndOfStream: false) < start.Length || !start.SequenceEqual("CRID"u8))
+            {
+                throw new InvalidDataException($"'{path}' is not a CRI Sofdec video (.usm). The game can't play other formats.");
+            }
         }
 
         public override bool ApplyExtraProperty(BattlePlayer player, int propertyId, int value = 0)

@@ -138,6 +138,7 @@ public static class EntryPoint
         var widgets = new WidgetStore(_framework);
         _gameFlowHooks = new GameFlowHooks();
         _gameFlowHooks.Install(_framework, _mainMenuHooks, _gameData, widgets, scanner, addresses);
+        _gameFlowHooks.SetVideoServices(_music, _padReader);
         _modalHooks.CurrentScreen = () => _gameFlowHooks.CurrentScreen;
 
         var overlay = new GameOverlay(_framework, _modalHooks, () => _gameFlowHooks.CurrentScreen);

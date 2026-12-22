@@ -2,9 +2,14 @@ using Hemisphere.Helper;
 
 namespace Hemisphere.Plugin.Services;
 
-/// <summary>The options of the game's Versus pause menu. Each one does what it does in the game unless it has a bind.</summary>
+/// <summary>The options of the game's Versus pause menu, and of the one over its videos. Each one does what it does in the game
+/// unless it has a bind.</summary>
 public enum PauseMenuItem
 {
+    /// <summary>"Skip Movie": ends the video. Only for <see cref="ModeContext.PlayVideo"/>; in a match it is left out, unless
+    /// it has a bind.</summary>
+    SkipMovie = 1,
+
     /// <summary>"Move List".</summary>
     MoveList = 3,
 
@@ -128,7 +133,8 @@ public sealed class PauseMenuOption
     };
 }
 
-/// <summary>The options of the pause menu of a match, from top to bottom: see <see cref="BattleSetup.PauseMenu"/>.</summary>
+/// <summary>The options of the pause menu of a match, from top to bottom: see <see cref="BattleSetup.PauseMenu"/>. Also those of a
+/// video, see <see cref="VideoSetup.PauseMenu"/>.</summary>
 /// <remarks>
 /// The menu on screen is read from this when the player pauses, so a change shows the next time.
 /// <para>Back always resumes the match. There is room for about 20 options on the screen.</para>
@@ -162,6 +168,10 @@ public sealed class PauseMenu : BattleMenuOptions<PauseMenuOption>
             PauseMenuItem.StageSelect, PauseMenuItem.QuickSelect, PauseMenuItem.PhotoMode, PauseMenuItem.MainMenu,
         ];
 
+    /// <summary>The menu of a video, to change before it goes into <see cref="VideoSetup.PauseMenu"/>: Skip Movie and Main
+    /// Menu.</summary>
+    public static PauseMenu CreateVideoDefault() => [PauseMenuItem.SkipMovie, PauseMenuItem.MainMenu];
+
     /// <summary>Gives one of the game's options another action; its text stays. Nothing happens when it is not in the
     /// menu.</summary>
     /// <param name="item">The option.</param>
@@ -178,23 +188,24 @@ public sealed class PauseMenu : BattleMenuOptions<PauseMenuOption>
 }
 
 /// <summary>
-/// The match that is paused, for the bind of a <see cref="PauseMenuOption"/>. The first call counts, and takes effect when the
+/// The match or video that is paused, for the bind of a <see cref="PauseMenuOption"/>. The first call counts, and takes effect when the
 /// bind is done. Without a call, also when the bind failed, the pause menu comes back.
 /// </summary>
 public abstract class PausedMatch
 {
-    /// <summary>Closes the menu; the match goes on.</summary>
+    /// <summary>Closes the menu; the match or video goes on.</summary>
     public abstract void Resume();
 
     /// <summary>Plays the same match again from the first round, without a loading screen. <see cref="ModeContext.Battle"/> does
-    /// not return yet.</summary>
+    /// not return yet. A video plays from its start.</summary>
     public abstract void Restart();
 
     /// <summary>Ends the match undecided: <see cref="ModeContext.Battle"/> returns, and the mode decides what comes next.
-    /// <see cref="BattleSetup.OnCompleted"/> does not run.</summary>
+    /// <see cref="BattleSetup.OnCompleted"/> does not run. For a video this is skipping it: <see cref="ModeContext.PlayVideo"/>
+    /// returns.</summary>
     public abstract void End();
 
-    /// <summary>Ends the match and the mode, and goes to the main menu. <see cref="ModeContext.Battle"/> does not return: it
-    /// throws <see cref="OperationCanceledException"/>, see <see cref="CustomGameMode.RunAsync"/>.</summary>
+    /// <summary>Ends the match or video and the mode, and goes to the main menu. <see cref="ModeContext.Battle"/> or
+    /// <see cref="ModeContext.PlayVideo"/> does not return: it throws <see cref="OperationCanceledException"/>, see <see cref="CustomGameMode.RunAsync"/>.</summary>
     public abstract void MainMenu();
 }

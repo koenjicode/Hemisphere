@@ -4,8 +4,8 @@ using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>One plugin's <see cref="IAudio"/>, over the host-wide <see cref="MusicPlayer"/>. Disposing it gives back the music
-/// the plugin holds.</summary>
+/// <summary>One plugin's <see cref="IAudio"/>, over the host-wide <see cref="MusicPlayer"/>. Disposing it resumes the music
+/// the plugin has paused.</summary>
 [ScopedService(typeof(IAudio))]
 internal sealed class Audio : IAudio, IDisposable
 {
@@ -35,13 +35,25 @@ internal sealed class Audio : IAudio, IDisposable
     {
         ArgumentNullException.ThrowIfNull(bgm);
         RequireGameThread("The music can only be changed");
-        _player.Play(bgm, this);
+        MusicPlayer.Play(bgm);
     }
 
-    public void ReleaseBGM()
+    public void StopBGM()
     {
         RequireGameThread("The music can only be changed");
-        _player.Release(this);
+        MusicPlayer.Stop();
+    }
+
+    public bool PauseBGM()
+    {
+        RequireGameThread("The music can only be paused");
+        return _player.Pause(this);
+    }
+
+    public void ResumeBGM()
+    {
+        RequireGameThread("The music can only be resumed");
+        _player.Resume(this);
     }
 
     public void PlaySound(MenuSound sound)
@@ -53,7 +65,7 @@ internal sealed class Audio : IAudio, IDisposable
     public void Dispose()
     {
         _bgmStarted.Dispose();
-        _ = _framework.RunOnGameThread(() => _player.Release(this));
+        _ = _framework.RunOnGameThread(() => _player.Resume(this));
     }
 
     private void RequireGameThread(string what)

@@ -89,6 +89,32 @@ public abstract class ModeContext
     /// such as Main menu on the pause menu, ends the mode: the task is then cancelled, see <see cref="CustomGameMode.RunAsync"/>.</returns>
     public abstract Task Battle(BattleOptions options, BattleSetup? setup = null);
 
+    /// <summary>
+    /// Plays a video full screen, such as an introduction to the mode, and returns once it has ended or the player has skipped
+    /// it. The player skips it as they do the game's own: with the pause button, which pauses the video and opens the pause
+    /// menu. The game's music is paused meanwhile, unless <see cref="VideoSetup.BGM"/> has music for the video.
+    /// </summary>
+    /// <param name="path">The video: a CRI Sofdec file (<c>.usm</c>), as the game's own are. A relative path starts at the plugin's
+    /// folder.</param>
+    /// <param name="setup">The volume, the music and the pause menu; null for the defaults.</param>
+    /// <remarks>
+    /// Other formats, such as MP4, have to be converted first, for example with CRI's Sofdec Encoding Wizard (choose
+    /// Sofdec.Prime).
+    /// <para>To play it only the first time, save a key once it returns: see
+    /// <see cref="IHemispherePluginInterface.SetKey{T}"/>.</para>
+    /// <para>A video that the game can't play is written to the log, and the mode goes on as if it had ended.</para>
+    /// </remarks>
+    /// <exception cref="FileNotFoundException">There is no file at <paramref name="path"/>.</exception>
+    /// <exception cref="InvalidDataException">The file is not a <c>.usm</c> video.</exception>
+    /// <example><code>
+    /// if (!plugin.HasKey("SeenIntro"))
+    /// {
+    ///     await ctx.PlayVideo("intro.usm");
+    ///     plugin.SetKey("SeenIntro", true);
+    /// }
+    /// </code></example>
+    public abstract Task PlayVideo(string path, VideoSetup? setup = null);
+
     /// <summary>Fires a moveset extra property on a fighter, through the same game code a move uses: healing, damage, stocks,
     /// statuses and the rest.</summary>
     /// <param name="player">The fighter the property runs on. Properties that affect "the opponent" affect the other
@@ -107,6 +133,25 @@ public abstract class ModeContext
     /// ctx.ApplyExtraProperty(player.Opponent!, ExtraPropertyId.Weaken, 1);
     /// </code></example>
     public abstract bool ApplyExtraProperty(BattlePlayer player, int propertyId, int value = 0);
+}
+
+/// <summary>How <see cref="ModeContext.PlayVideo"/> plays a video.</summary>
+public sealed record VideoSetup
+{
+    /// <summary>The volume of the video's own sound, 0 to 1, on top of the player's Master volume.</summary>
+    public float Volume { get; init; } = 1;
+
+    /// <summary>One of the game's BGMs to play with the video, as the game does for its opening movie: see
+    /// <see cref="IAudio.BGMs"/>. Null for none.</summary>
+    /// <remarks>It starts with the video, pauses with it, and stops when the video ends or is skipped. The next screen then
+    /// starts its own music. The video's own sound plays too.</remarks>
+    public BGM? BGM { get; init; }
+
+    /// <summary>The options of the pause menu, from top to bottom. Null for <see cref="Services.PauseMenu.CreateVideoDefault"/>:
+    /// Skip Movie and Main Menu. With an empty one the video can't be paused or skipped.</summary>
+    /// <remarks>As on <see cref="BattleSetup.PauseMenu"/>. In the binds, <see cref="PausedMatch.End"/> skips the video. The game's
+    /// options that need a match, such as Move List, are left out unless they have a bind.</remarks>
+    public PauseMenu? PauseMenu { get; init; }
 }
 
 /// <summary>The menus and HUD of one match in a <see cref="CustomGameMode"/>, and what happens when it is

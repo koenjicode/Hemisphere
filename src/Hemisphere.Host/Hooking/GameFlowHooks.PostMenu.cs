@@ -52,14 +52,21 @@ internal sealed unsafe partial class GameFlowHooks
     /// closed.</summary>
     private Task<int> ShowPostMenu(DecidedMatch match, IReadOnlyList<SelectableOption> options, int cursor)
     {
-        if (ListDialog.Addresses.Create.Value == 0 || match != _decidedMatch)
+        return match == _decidedMatch
+            ? ShowDialog([.. options.Select(static o => o.Text)], cursor)
+            : Task.FromResult(-1); // the match is already over
+    }
+
+    /// <summary>As <see cref="ShowPostMenu"/>, for any texts. <see cref="UpdatePostMenu"/> has to run while it is open.</summary>
+    private Task<int> ShowDialog(HemisphereText[] texts, int cursor)
+    {
+        if (ListDialog.Addresses.Create.Value == 0)
         {
-            // Not available, or the match is already over.
             return Task.FromResult(-1);
         }
 
         ClosePostMenu();
-        _postMenu = new PostMenu([.. options.Select(static o => o.Text)], cursor);
+        _postMenu = new PostMenu(texts, cursor);
         return _postMenu.Picked.Task;
     }
 

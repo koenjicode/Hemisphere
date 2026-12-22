@@ -144,9 +144,9 @@ internal sealed unsafe partial class GameFlowHooks
     {
         var menu = _livePauseMenu;
         _livePauseMenu = null;
-        if (_pauseMenuState == null)
+        if (_pauseMenuState == null || _isVideoPlaying)
         {
-            return;
+            return; // a video has a menu of its own
         }
 
         if (sequence->CurrentScene != SceneId.Battle)
@@ -194,9 +194,15 @@ internal sealed unsafe partial class GameFlowHooks
         PauseMenuOption[] options =
         [
             .. (source ?? [.. PauseMenu.CreateDefault(step.Setup.Menus)])
-                .Where(option => hasPhotoMode || option is not { Item: PauseMenuItem.PhotoMode, OnSelected: null })
+                .Where(option => (hasPhotoMode || option is not { Item: PauseMenuItem.PhotoMode, OnSelected: null })
+                    && option is not { Item: PauseMenuItem.SkipMovie, OnSelected: null })
                 .Take(MaxPauseRows),
         ];
+
+        if (source?.Any(static option => option is { Item: PauseMenuItem.SkipMovie, OnSelected: null }) == true)
+        {
+            session.Log.Warning("Skip Movie does nothing in a match, so the pause menu leaves it out.");
+        }
 
         if (!SetPauseRows((byte)Math.Max((int)PauseRows, options.Length)))
         {

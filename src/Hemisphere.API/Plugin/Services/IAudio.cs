@@ -23,15 +23,27 @@ public interface IAudio : IHemisphereService
     /// starts again after the music had stopped is raised again.</remarks>
     event Action<BGM>? OnBGMStarted;
 
-    /// <summary>Plays a BGM and keeps it: when the game would change the music, this one plays on. The game can still stop
-    /// the music; the BGM comes back when the game next starts some.</summary>
-    /// <remarks>Lasts until <see cref="ReleaseBGM"/>, until another BGM is played, or until the plugin unloads. The last plugin
-    /// to play one has the music. Locked ones play too: check <see cref="BGM.IsUnlocked"/>. Use it on the game thread.</remarks>
+    /// <summary>Plays a BGM in place of the one that plays now.</summary>
+    /// <remarks>The game goes on choosing its music, so it can change this one, such as on the next screen. To keep a BGM, play
+    /// it again from <see cref="OnBGMStarted"/> when another one has started. Locked ones play too: check
+    /// <see cref="BGM.IsUnlocked"/>. Use it on the game thread.</remarks>
     void PlayBGM(BGM bgm);
 
-    /// <summary>Gives the music back to the game, which goes on with the BGM it last asked for. Does nothing when the music is
-    /// not this plugin's. Use it on the game thread.</summary>
-    void ReleaseBGM();
+    /// <summary>Stops the music.</summary>
+    /// <remarks>The game can start new music later, such as on the next screen. To go on with the music from where it was, use
+    /// <see cref="PauseBGM"/>. Use it on the game thread.</remarks>
+    void StopBGM();
+
+    /// <summary>Pauses the music, whoever plays it, until <see cref="ResumeBGM"/>. <see cref="CurrentBGM"/> stays, and a BGM that
+    /// starts meanwhile is paused too.</summary>
+    /// <remarks>When more than one plugin has paused the music, it goes on once all of them have resumed it. A plugin that
+    /// unloads resumes it. Use it on the game thread.</remarks>
+    /// <returns>False when the music can't be paused on this game version.</returns>
+    bool PauseBGM();
+
+    /// <summary>Goes on with the music from where <see cref="PauseBGM"/> paused it. Does nothing when this plugin has not paused
+    /// it. Use it on the game thread.</summary>
+    void ResumeBGM();
 
     /// <summary>Plays one of the game's menu sounds once, on any screen. The music plays on. Use it on the game thread.</summary>
     void PlaySound(MenuSound sound);
