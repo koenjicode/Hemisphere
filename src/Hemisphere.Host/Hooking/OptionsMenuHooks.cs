@@ -1034,7 +1034,7 @@ internal sealed unsafe partial class OptionsMenuHooks
             }
 
             var widgetIndex = *index;
-            var delta = *step < 0 ? -1 : 1;
+            var delta = *step == 0 ? -1 : 1; // which arrow was clicked: 0 left, 1 right
             _actions.Enqueue(() => Change(session, row, widgetIndex, delta));
             return 0;
         }
