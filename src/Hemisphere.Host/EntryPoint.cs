@@ -151,6 +151,7 @@ public static class EntryPoint
             addresses.TryGet(GameAddress.MainMenuUpdateDescription, out var updateDescription) ? updateDescription : 0,
             addresses.TryGet(GameAddress.MainMenuUpdateButtonHelp, out var updateButtonHelp) ? updateButtonHelp : 0);
         _mainMenuHooks.Wipe = mainMenuWipe;
+        _mainMenuHooks.Banners = new MainMenuBanners(_framework, widgets, _mainMenuHooks, mainMenuController);
         _mainMenuHooks.MenuReplaced = () =>
         {
             mainMenuWipe.Forget();

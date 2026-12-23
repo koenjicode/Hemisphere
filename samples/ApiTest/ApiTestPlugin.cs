@@ -171,6 +171,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
     // ---- Menu entries ------------------------------------------------------------------------------------------
 
+    private bool _isBannerLong;
+
     private void AddMenuTests(IMainMenuTab tab)
     {
         _menuEntry = MainMenu.AddEntry(tab, new MainMenuEntryOptions
@@ -219,6 +221,35 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             Description = "Hidden until \"Show or Hide an Entry\" is chosen.",
             Visible = false,
             OnTriggered = () => Log.Info("Menu: 'Hidden Entry' triggered."),
+        });
+
+        // Check by eye: the clock alone, the clock and the new icon in turns, and banners as wide as their text.
+        MainMenu.AddEntry(tab, new MainMenuEntryOptions
+        {
+            Label = "Event Icon",
+            Description = "Should show the clock icon.",
+            ShowEventIcon = true,
+        });
+        MainMenu.AddEntry(tab, new MainMenuEntryOptions
+        {
+            Label = "Event and New Icon",
+            Description = "Should fade between the clock and the new icon.",
+            ShowNewIcon = true,
+            ShowEventIcon = true,
+        });
+        IMainMenuEntry banner = null!;
+        banner = MainMenu.AddEntry(tab, new MainMenuEntryOptions
+        {
+            Label = "Banner",
+            Description = "Should show a banner with \"API TEST\". Choosing it makes the text longer or shorter from the next time the main menu opens.",
+            ShowEventIcon = true,
+            BannerText = "API TEST",
+            OnTriggered = () =>
+            {
+                _isBannerLong = !_isBannerLong;
+                banner.BannerText = _isBannerLong ? "A MUCH LONGER BANNER" : "API TEST";
+                Log.Info($"Menu: the banner says \"{banner.BannerText}\" from the next time the main menu opens.");
+            },
         });
 
         // The game changes every entry in its Online tab when it opens offline and when it connects. This one should stay

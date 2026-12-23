@@ -235,6 +235,12 @@ internal sealed class MainMenuEntry : IMainMenuEntry
         RequiresInternetAccess = options.RequiresInternetAccess;
         Visible = options.Visible;
         ShowNewIcon = options.ShowNewIcon;
+        if (options is MainMenuEntryOptions entryOptions)
+        {
+            ShowEventIcon = entryOptions.ShowEventIcon;
+            BannerText = entryOptions.BannerText;
+        }
+
         Transition = options.Transition;
         Log = log;
         SubEntries = new SubEntryList(this);
@@ -292,6 +298,10 @@ internal sealed class MainMenuEntry : IMainMenuEntry
     public bool Visible { get; set; }
 
     public bool ShowNewIcon { get; set; }
+
+    public bool ShowEventIcon { get; set; }
+
+    public HemisphereText? BannerText { get; set; }
 
     public MenuTransition? Transition { get; set; }
 

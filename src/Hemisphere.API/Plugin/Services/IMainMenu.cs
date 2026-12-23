@@ -7,7 +7,8 @@ namespace Hemisphere.Plugin.Services;
 /// <remarks>
 /// The game rebuilds the main menu every time it opens, so an added entry appears the next time the main menu
 /// opens, and changes to an entry's <see cref="IMainMenuItem.Enabled"/>, <see cref="IMainMenuItem.Visible"/>,
-/// <see cref="IMainMenuItem.ShowNewIcon"/>, <see cref="IMainMenuItem.RequiresInternetAccess"/> or <see cref="IMainMenuEntry.SubEntries"/> show from then on too. Entries are removed when disposed or when the plugin unloads.
+/// <see cref="IMainMenuItem.ShowNewIcon"/>, <see cref="IMainMenuEntry.ShowEventIcon"/>, <see cref="IMainMenuEntry.BannerText"/>,
+/// <see cref="IMainMenuItem.RequiresInternetAccess"/> or <see cref="IMainMenuEntry.SubEntries"/> show from then on too. Entries are removed when disposed or when the plugin unloads.
 /// <para>
 /// Menus are picked by the game's own menu id; <see cref="MainMenuTabId"/> names the tabs. Hemisphere also logs every
 /// menu id with its items the first time the main menu is built, and each tab's title when the game shows it.
@@ -160,6 +161,16 @@ public sealed class MainMenuEntryOptions : MainMenuItemOptions
     /// or on entries added to a sub menu: the game has no sub menus inside sub menus.
     /// <see cref="IMainMenuEntry.SubEntries"/> changes them later.</summary>
     public IReadOnlyList<MainMenuSubEntryOptions> SubEntries { get; init; } = [];
+
+    /// <summary>Shows the game's event icon, a clock, on the entry. With <see cref="MainMenuItemOptions.ShowNewIcon"/> on
+    /// too, the game fades between both icons.</summary>
+    /// <remarks>Only entries in a tab have it: the game has no event icon in sub menus or on the bottom bar.</remarks>
+    public bool ShowEventIcon { get; init; }
+
+    /// <summary>Text of the game's event banner after the entry's label, such as "EVENT". The banner is as wide as the text.
+    /// Null shows no banner.</summary>
+    /// <remarks>Only entries in a tab have it: the game has no banner in sub menus or on the bottom bar.</remarks>
+    public HemisphereText? BannerText { get; init; }
 }
 
 /// <summary>What a new entry of a sub menu looks like. It can't have sub entries of its own, because the game has no
@@ -215,6 +226,12 @@ public interface IMainMenuItem : IDisposable
 /// <summary>An entry added through <see cref="IMainMenu"/>. Dispose it to remove it.</summary>
 public interface IMainMenuEntry : IMainMenuItem
 {
+    /// <summary>See <see cref="MainMenuEntryOptions.ShowEventIcon"/>. Takes effect the next time the main menu opens.</summary>
+    bool ShowEventIcon { get; set; }
+
+    /// <summary>See <see cref="MainMenuEntryOptions.BannerText"/>. Takes effect the next time the main menu opens.</summary>
+    HemisphereText? BannerText { get; set; }
+
     /// <summary>The entries of this entry's sub menu: those declared in <see cref="MainMenuEntryOptions.SubEntries"/>,
     /// then those added since.</summary>
     /// <remarks>While at least one is visible, choosing this entry opens a sub menu, titled with the entry's label,

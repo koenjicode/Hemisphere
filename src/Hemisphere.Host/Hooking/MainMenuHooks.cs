@@ -110,6 +110,8 @@ internal sealed unsafe class MainMenuHooks
     private const int ItemSelectableA = 0x19;  // bool: selectable (one of two modes, picked by the controller)
     private const int ItemSelectableB = 0x1A;  // bool: selectable (other mode)
     private const int ItemNewIcon = 0x1F;      // bool
+    private const int ItemEventIcon = 0x20;    // bool: the clock; fades with the new icon when both are on
+    private const int ItemEventBanner = 0x21;  // bool: only sent when the game updates the item, so MainMenuBanners shows it
     private const int ItemAssistSetting = 0x1D; // bool: shows the Assist Setting prompt before leaving (until it was seen)
     private const int ItemExtraHelp = 0x1E;    // bool: shows a first-time help before leaving (one item uses it)
     private const int ItemLocked = 0x22;       // bool: drawn greyed out; the cursor still reaches it and ItemEnabled decides what choosing does
@@ -428,6 +430,7 @@ internal sealed unsafe class MainMenuHooks
     private void OnBuildMenuTree(nint controller)
     {
         _builtItems = []; // they belong to the menu that is being replaced
+        Banners?.Expect([]);
         _wipedEntry = null;
         MenuReplaced?.Invoke();
         _buildMenuTree!.Original(controller);
@@ -449,6 +452,7 @@ internal sealed unsafe class MainMenuHooks
     private void OnUpdateDescription(nint controller)
     {
         _updateDescription!.Original(controller);
+        Banners?.OnMenuDrawn();
 
         // Also called for redraws without a cursor move, such as after a modal.
         var itemId = ItemUnderCursor(controller);
@@ -470,6 +474,12 @@ internal sealed unsafe class MainMenuHooks
 
     /// <summary>Called when the game is about to build a new main menu.</summary>
     public Action? MenuReplaced { get; set; }
+
+    /// <summary>Set after the hooks are installed: the entries' banners.</summary>
+    public MainMenuBanners? Banners { get; set; }
+
+    /// <summary>The text of an entry's banner; null when it has none.</summary>
+    public string? ResolveBannerText(int itemId) => Find(itemId)?.BannerText.Resolve();
 
     /// <summary>Set after the hooks are installed: the main menu's wipe.</summary>
     public MainMenuWipe? Wipe { get; set; }
@@ -1121,6 +1131,10 @@ internal sealed unsafe class MainMenuHooks
                     e.Item, e.Entry.Enabled, NeedsInternet(e.Entry), *(int*)(e.Item + ItemChildMenu))),
         ];
         ApplyStates(controller);
+
+        // Sub menu and bottom bar rows have no place for a banner.
+        Banners?.Expect(entries.Where(e => e.BannerText is not null && e.MenuId != MainMenuTabId.Shortcuts
+            && !IsSubMenu(e.MenuId) && FindValue(items, e.ItemId) != 0).Select(static e => e.ItemId));
     }
 
     /// <summary>Adds an ItemDef node to the item map, laid out like the game's own, with no next mode.
@@ -1137,6 +1151,8 @@ internal sealed unsafe class MainMenuHooks
         *(byte*)(item + ItemSelectableA) = 1;
         *(byte*)(item + ItemSelectableB) = 1;
         *(byte*)(item + ItemNewIcon) = entry.ShowNewIcon ? (byte)1 : (byte)0;
+        *(byte*)(item + ItemEventIcon) = entry.ShowEventIcon ? (byte)1 : (byte)0;
+        *(byte*)(item + ItemEventBanner) = entry.BannerText is not null ? (byte)1 : (byte)0;
         *(int*)(item + ItemChildMenu) = childMenu; // non-zero: deciding the item opens that menu
         *(nint*)(item + ItemActionImpl) = _itemAction;
 
