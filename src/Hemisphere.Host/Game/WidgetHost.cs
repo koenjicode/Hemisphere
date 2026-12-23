@@ -97,6 +97,20 @@ internal static unsafe class WidgetHost
         }
     }
 
+    /// <summary>The widget's animation with this name in its Blueprint, or 0. Every animation has a variable of its name.</summary>
+    public static nint FindAnimation(UObject* widget, string name)
+    {
+        var animation = UnrealReflection.FindObjectVariable(widget, name);
+        return animation != 0 && ((UObject*)animation)->IsA("WidgetAnimation") ? animation : 0;
+    }
+
+    /// <summary>Plays an animation from <see cref="FindAnimation"/> once, forward.</summary>
+    public static void PlayAnimation(UObject* widget, nint animation) =>
+        UnrealReflection.Call(widget, "PlayAnimation", [animation, 0f, 1, 0, 1f], null); // start time, loops, play mode, speed
+
+    public static bool IsPlaying(UObject* widget, nint animation) =>
+        UnrealReflection.Call(widget, "IsAnimationPlaying", [animation], typeof(bool)) is true;
+
     /// <summary>Whether the object at <paramref name="index"/> is still <paramref name="widget"/>.</summary>
     public static bool IsAlive(UObject* widget, int index) => FUObjectArray.Instance()->GetObject(index) == widget;
 

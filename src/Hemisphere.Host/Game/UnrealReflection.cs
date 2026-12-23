@@ -272,12 +272,24 @@ internal static unsafe class UnrealReflection
         return (TArray<nint>*)((byte*)target + property.Offset);
     }
 
-    private static Property FindVariable(UObject* target, string name)
+    /// <summary>The object in a variable of <paramref name="target"/>, or 0 when there is none or no such variable.</summary>
+    public static nint FindObjectVariable(UObject* target, string name)
+    {
+        var property = LookUpVariable(target, name);
+        return property is { Address: not 0, Kind: "ObjectProperty" } ? *(nint*)((byte*)target + property.Offset) : 0;
+    }
+
+    private static Property LookUpVariable(UObject* target, string name)
     {
         CheckLayout(target);
         // Unreal's names ignore case, and keep the spelling the game made first (the class's "friendList" reads "FriendList").
-        var property = GetProperties((UStruct*)target->ClassPrivate, includeParents: true)
+        return GetProperties((UStruct*)target->ClassPrivate, includeParents: true)
             .LastOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static Property FindVariable(UObject* target, string name)
+    {
+        var property = LookUpVariable(target, name);
         if (property.Address == 0)
         {
             throw new InvalidOperationException($"'{target->GetName()}' has no variable '{name}'.");

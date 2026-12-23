@@ -38,12 +38,14 @@ public interface IWidgets : IHemisphereService
     void LogTree(IWidget widget);
 
     /// <summary>Shows a plugin's screen on top of the menu that asked, until it closes. See
-    /// <see cref="PluginScreen{TResult}"/>.</summary>
+    /// <see cref="PluginScreen{TResult}"/>. From an open screen of the same plugin, it takes that one's place until it
+    /// closes.</summary>
     /// <param name="screen">The screen.</param>
     /// <param name="cancellation">Ends the screen at once, as when the game leaves the screen.</param>
     /// <returns>What the screen gave to <see cref="ScreenContext{TResult}.Close"/>, or the default when it ended without
     /// closing.</returns>
-    /// <exception cref="InvalidOperationException">Not on the game thread, another screen or list is open, the widget class
+    /// <exception cref="InvalidOperationException">Not on the game thread, a list or a screen of another plugin is open, the
+    /// open screen is closing or already shows another one, the widget class
     /// could not be loaded, or screens are not available on this game version. Loading errors come through the task.</exception>
     Task<TResult?> Show<TResult>(PluginScreen<TResult> screen, CancellationToken cancellation = default);
 }

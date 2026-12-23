@@ -12,6 +12,8 @@ namespace Hemisphere.Host.Framework;
 /// keeps it to one at a time and hides the Practice menu.
 /// From the main menu (<see cref="MainMenuFade"/>), the navigation bar goes out too: it comes in again with the widget's
 /// entrance, and goes out once more after the widget, before the menu comes back with it.
+/// A screen can show another one of the same plugin: it is hidden and paused then, and the menu stays away until the first
+/// one closes. That is no stack to manage: each screen only knows the one it came from.
 /// Runs on the engine tick, one step per frame.
 /// </summary>
 internal sealed class PluginScreens(
@@ -19,10 +21,20 @@ internal sealed class PluginScreens(
     MainMenuFade mainMenu, Func<GameScreen> currentScreen, Func<nint> optionsPageWidget)
 {
     private const int FadeTimeoutTicks = 90;
+    private const int ReleaseTicks = 2; // so the press that closed a modal or another screen doesn't reach the screen
+    private const int EndTimeoutTicks = 300;
+    private const int HiddenVisibility = 2; // ESlateVisibility::Hidden
     private const uint PageNavBarPreset = unchecked((uint)-295881789); // what Hemisphere's Options pages show: Back, Decide
 
-    /// <summary>Shows a screen. <paramref name="wrap"/> makes the plugin's <see cref="IWidget"/> for the created widget.</summary>
-    public Task<TResult?> Show<TResult>(PluginScreen<TResult> screen, Func<nint, IWidget> wrap, IPluginLog log,
+    private OpenScreen? _top; // the screen the player is in, once its widget is there
+
+    /// <summary>Shows a screen, on top of the menu that asked or in place of the plugin's screen that is open.</summary>
+    /// <param name="screen">The screen.</param>
+    /// <param name="owner">The plugin's side, to keep one plugin from opening screens from another's.</param>
+    /// <param name="wrap">Makes the plugin's <see cref="IWidget"/> for the created widget.</param>
+    /// <param name="log">The plugin's log.</param>
+    /// <param name="cancellation">Ends the screen at once.</param>
+    public Task<TResult?> Show<TResult>(PluginScreen<TResult> screen, object owner, Func<nint, IWidget> wrap, IPluginLog log,
         CancellationToken cancellation)
     {
         if (!WidgetHost.IsAvailable || !pad.IsInstalled)
@@ -32,20 +44,45 @@ internal sealed class PluginScreens(
 
         var path = screen.WidgetClass;
         ArgumentException.ThrowIfNullOrEmpty(path, nameof(screen.WidgetClass));
-        return overlay.Show(session => Run(screen, path, wrap, log, session, cancellation), cancellation);
+        if (_top is not { } previous || previous.Owner != owner)
+        {
+            return overlay.Show(session => Run(screen, path, owner, wrap, log, session, null, cancellation), cancellation);
+        }
+
+        if (previous.IsCovered || previous.IsClosing())
+        {
+            throw new InvalidOperationException($"{previous.Screen.GetType().Name} is closing or already shows another screen.");
+        }
+
+        var task = framework.Run(async () =>
+        {
+            await framework.DelayTicks(1, CancellationToken.None); // out of the call that asked
+            using var ending = CancellationTokenSource.CreateLinkedTokenSource(previous.Ending, cancellation);
+            return await Run(screen, path, owner, wrap, log, previous.Session, previous, ending.Token);
+        }, CancellationToken.None);
+        previous.Next = task;
+        return task;
     }
 
-    private async Task<TResult?> Run<TResult>(PluginScreen<TResult> screen, string path, Func<nint, IWidget> wrap,
-        IPluginLog log, GameOverlay.Session session, CancellationToken cancellation)
+    private async Task<TResult?> Run<TResult>(PluginScreen<TResult> screen, string path, object owner, Func<nint, IWidget> wrap,
+        IPluginLog log, GameOverlay.Session session, OpenScreen? previous, CancellationToken cancellation)
     {
         var name = screen.GetType().Name;
         Caller? caller = null;
         nint widget = 0;
         var objectIndex = 0;
         Context<TResult>? context = null;
+        OpenScreen? open = null;
         try
         {
-            if (screen.Transition == MenuTransition.Wipe)
+            if (previous is not null)
+            {
+                if (screen.Transition == MenuTransition.Wipe)
+                {
+                    caller = await HidePrevious(previous);
+                }
+            }
+            else if (screen.Transition == MenuTransition.Wipe)
             {
                 caller = await HideCaller(); // the menu goes first, as the game's own sub screens do
             }
@@ -59,23 +96,28 @@ internal sealed class PluginScreens(
                 });
             }
 
-            (widget, objectIndex) = Create(path, screen.ZOrder);
+            var zOrder = Math.Max(screen.ZOrder, previous is null ? int.MinValue : previous.ZOrder + 1);
+            (widget, objectIndex) = Create(path, zOrder);
             var shown = screen.NavBarPreset is { } preset ? navBar.PushPreset(preset) : navBar.PushPreset(PageNavBarPreset);
             if (caller is { HidNavBar: true })
             {
                 navBar.SetVisible(true); // fades in while the widget plays its entrance
             }
 
-            context = new Context<TResult>(framework, pad, navBar, wrap(widget), shown,
-                () => session.CanGoOn && IsAlive(widget, objectIndex), function => HasFunction(widget, function), cancellation);
-            Logger.Info($"Screens: opened {name} ({path}).");
+            context = new Context<TResult>(framework, modals, pad, navBar, screen, previous?.Screen, widget, wrap(widget), shown,
+                () => session.CanGoOn && IsAlive(widget, objectIndex), cancellation);
+            open = new OpenScreen(screen, owner, session, context.Widget, zOrder, () => context.IsClosing,
+                name => context.PlayAnimation(name), context.Ending);
+            _top = open;
+            Logger.Info($"Screens: opened {name} ({path}){(previous is null ? "" : $" from {previous.Screen.GetType().Name}")}.");
 
             if (!await Step(() => screen.OnOpenAsync(context), context, log, name, nameof(screen.OnOpenAsync)))
             {
                 return default;
             }
 
-            while (!context.IsClosing)
+            var held = 0;
+            while (!context.IsClosing || open.IsCovered)
             {
                 await framework.DelayTicks(1, CancellationToken.None);
                 if (!context.Check())
@@ -84,14 +126,24 @@ internal sealed class PluginScreens(
                     return default;
                 }
 
-                context.Input = pad.Current;
+                if (open.IsCovered)
+                {
+                    context.Input = default;
+                    held = ReleaseTicks;
+                    continue; // hidden, or under the other screen
+                }
+
+                // A modal takes the buttons, as in the game's own menus.
+                held = modals.IsAnyOpen ? ReleaseTicks + 1 : held;
+                context.Input = held > 0 ? default : pad.Current;
+                held = Math.Max(0, held - 1);
                 var what = nameof(screen.OnUpdate);
                 try
                 {
                     if (context.IsPressed(context.Back))
                     {
-                        what = nameof(screen.OnBack);
-                        screen.OnBack(context);
+                        what = context.HasLevels ? nameof(screen.OnBack) : nameof(screen.OnExit);
+                        context.GoBack();
                     }
                     else if (context.IsPressed(context.Decide))
                     {
@@ -99,7 +151,7 @@ internal sealed class PluginScreens(
                         screen.OnDecide(context);
                     }
 
-                    if (!context.IsClosing)
+                    if (!context.IsClosing && !open.IsCovered)
                     {
                         what = nameof(screen.OnUpdate);
                         screen.OnUpdate(context);
@@ -120,6 +172,22 @@ internal sealed class PluginScreens(
         finally
         {
             context?.End();
+            if (open is { IsCovered: true })
+            {
+                // The other screen ends with this one: its widget goes first.
+                await framework.WaitWhile(() => open.IsCovered, EndTimeoutTicks, "the screen on top to end");
+            }
+
+            if (open is not null && _top == open)
+            {
+                _top = previous;
+            }
+
+            if (session.IsOnScreen)
+            {
+                context?.PopLevels(); // before the bar goes out: they would bring it back visible
+            }
+
             if (widget != 0 && IsAlive(widget, objectIndex))
             {
                 Remove(widget);
@@ -198,6 +266,33 @@ internal sealed class PluginScreens(
         return null;
     }
 
+    /// <summary>Hides the screen another one was shown from. It plays its closing animation only when it has an opening one to
+    /// come back with; it would stay faded out otherwise.</summary>
+    private async Task<Caller> HidePrevious(OpenScreen previous)
+    {
+        var (opening, closing) = (previous.Screen.OpenAnimation, previous.Screen.CloseAnimation);
+        if (!string.IsNullOrEmpty(opening) && !string.IsNullOrEmpty(closing))
+        {
+            await previous.Play(closing);
+        }
+
+        var visibility = previous.Widget.IsValid ? previous.Widget.Call<int>("GetVisibility") : 0;
+        previous.Widget.Call("SetVisibility", HiddenVisibility);
+        return new Caller(async () =>
+        {
+            if (previous.Ending.IsCancellationRequested || !previous.Session.CanGoOn || !previous.Widget.IsValid)
+            {
+                return;
+            }
+
+            previous.Widget.Call("SetVisibility", visibility);
+            if (!string.IsNullOrEmpty(opening))
+            {
+                await previous.Play(opening);
+            }
+        });
+    }
+
     private Task WaitForMenu(Func<bool> isBusy) => framework.WaitWhile(isBusy, FadeTimeoutTicks, "the menu's animation");
 
     private unsafe WidgetStore.Ref? FindOptionsPage()
@@ -240,8 +335,6 @@ internal sealed class PluginScreens(
 
     private static unsafe bool IsAlive(nint widget, int index) => WidgetHost.IsAlive((UObject*)widget, index);
 
-    private static unsafe bool HasFunction(nint widget, string function) => ((UObject*)widget)->FindFunction(function) != null;
-
     private static unsafe void Remove(nint widget) => WidgetHost.Remove((UObject*)widget);
 
     /// <summary>The menu that opened a screen, once it is hidden.</summary>
@@ -249,10 +342,25 @@ internal sealed class PluginScreens(
     /// <param name="HidNavBar">The navigation bar went out with it and comes back with it.</param>
     private sealed record Caller(Func<Task> Restore, bool HidNavBar = false);
 
-    private sealed class Context<TResult>(
-        Framework framework, PadReader pad, NavBarHooks navBar, IWidget widget, bool hasNavBar, Func<bool> canGoOn,
-        Func<string, bool> hasFunction, CancellationToken cancellation) : ScreenContext<TResult>
+    /// <summary>A screen whose widget is there, for the one it may show.</summary>
+    private sealed record OpenScreen(PluginScreen Screen, object Owner, GameOverlay.Session Session, IWidget Widget, int ZOrder,
+        Func<bool> IsClosing, Func<string, Task> Play, CancellationToken Ending)
     {
+        /// <summary>The last screen shown from this one.</summary>
+        public Task? Next { get; set; }
+
+        /// <summary>Whether that screen is still there, or on its way in or out.</summary>
+        public bool IsCovered => Next is { IsCompleted: false };
+    }
+
+    private sealed class Context<TResult>(
+        Framework framework, ModalHooks modals, PadReader pad, NavBarHooks navBar, PluginScreen<TResult> screen,
+        PluginScreen? previous, nint address, IWidget widget, bool hasNavBar, Func<bool> canGoOn,
+        CancellationToken cancellation) : ScreenContext<TResult>
+    {
+        private readonly Stack<(Action Close, bool HasNavBar)> _levels = [];
+        private bool _isExiting;
+
         private readonly CancellationTokenSource _ending = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
 
         public override IWidget Widget { get; } = widget;
@@ -264,6 +372,12 @@ internal sealed class PluginScreens(
         public override PadButtons Decide => pad.Decide;
 
         public override PadButtons Back => pad.Decide == PadButtons.FaceRight ? PadButtons.FaceBottom : PadButtons.FaceRight;
+
+        public override PluginScreen? Previous { get; } = previous;
+
+        public override int Depth => _levels.Count + (modals.IsAnyOpen ? 1 : 0);
+
+        public bool HasLevels => _levels.Count != 0;
 
         public override bool IsClosing => _isClosing;
 
@@ -308,6 +422,81 @@ internal sealed class PluginScreens(
             }
         }
 
+        public override void PushLevel(Action open, Action close, string? navBarPreset = null)
+        {
+            ArgumentNullException.ThrowIfNull(open);
+            ArgumentNullException.ThrowIfNull(close);
+            if (_isClosing || !Check())
+            {
+                return;
+            }
+
+            // Also without a preset: the level may show one later, and going back has to undo that.
+            var hasNavBar = navBar.Push();
+            try
+            {
+                if (hasNavBar && !string.IsNullOrEmpty(navBarPreset))
+                {
+                    navBar.ShowPreset(navBarPreset);
+                }
+
+                open();
+            }
+            catch
+            {
+                if (hasNavBar)
+                {
+                    navBar.PopPreset();
+                }
+
+                throw;
+            }
+
+            _levels.Push((close, hasNavBar));
+        }
+
+        public override void GoBack()
+        {
+            if (_isClosing || _isExiting || !Check())
+            {
+                return;
+            }
+
+            if (_levels.TryPop(out var level))
+            {
+                if (level.HasNavBar)
+                {
+                    navBar.PopPreset();
+                }
+
+                level.Close();
+                screen.OnBack(this);
+                return;
+            }
+
+            _isExiting = true; // an OnExit that calls GoBack would never end
+            try
+            {
+                screen.OnExit(this);
+            }
+            finally
+            {
+                _isExiting = false;
+            }
+        }
+
+        /// <summary>Forgets the open levels when the screen goes, and what they showed on the navigation bar.</summary>
+        public void PopLevels()
+        {
+            while (_levels.TryPop(out var level))
+            {
+                if (level.HasNavBar)
+                {
+                    navBar.PopPreset();
+                }
+            }
+        }
+
         public override void PlaySound(MenuSound sound) => MusicPlayer.PlaySoundEffect((int)sound);
 
         public override void ShowNavBar(string preset)
@@ -323,17 +512,42 @@ internal sealed class PluginScreens(
             }
         }
 
-        public override async Task<bool> PlayAnimation(string function, int maxFrames = 180)
+        public override async Task<bool> PlayAnimation(string name, int maxFrames = 180)
         {
-            ArgumentException.ThrowIfNullOrEmpty(function);
-            if (!Check() || !hasFunction(function))
+            ArgumentException.ThrowIfNullOrEmpty(name);
+            if (!Check())
             {
                 return false;
             }
 
-            Widget.Call(function);
+            if (Start(name) is not { } isPlaying)
+            {
+                Logger.Warning($"Screens: {Widget} has no animation or function '{name}'.");
+                return false;
+            }
+
             await framework.DelayTicks(1, CancellationToken.None);
-            return await WaitUntil(() => !Widget.Call<bool>("IsAnyAnimationPlaying"), maxFrames);
+            return await WaitUntil(() => !isPlaying(), maxFrames);
+        }
+
+        /// <summary>Starts an animation, or calls the function that does.</summary>
+        /// <returns>What tells whether it still plays; null when the widget has neither.</returns>
+        private unsafe Func<bool>? Start(string name)
+        {
+            var animation = WidgetHost.FindAnimation((UObject*)address, name);
+            if (animation != 0)
+            {
+                WidgetHost.PlayAnimation((UObject*)address, animation);
+                return () => WidgetHost.IsPlaying((UObject*)address, animation);
+            }
+
+            if (((UObject*)address)->FindFunction(name) == null)
+            {
+                return null;
+            }
+
+            Widget.Call(name);
+            return () => Widget.Call<bool>("IsAnyAnimationPlaying");
         }
 
         public override Task NextFrame() => framework.DelayTicks(1, CancellationToken.None);

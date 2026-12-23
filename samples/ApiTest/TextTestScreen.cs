@@ -15,6 +15,9 @@ internal sealed class TextTestScreen(IPluginLog log) : PluginScreen<int>
 
     public override string WidgetClass => "/Game/UI/Widget/Hemisphere/WBP_TextTest.WBP_TextTest_C";
 
+    /// <summary>The function in the widget that plays its closing animation. The animation's own name would do too.</summary>
+    public override string? CloseAnimation => "PlayAnimOut";
+
     /// <summary>True from the start until the screen closes, for the navigation bar prompt.</summary>
     public bool IsOpen { get; private set; } = true;
 
@@ -24,7 +27,7 @@ internal sealed class TextTestScreen(IPluginLog log) : PluginScreen<int>
         return Task.CompletedTask;
     }
 
-    public override void OnBack(ScreenContext<int> screen)
+    public override void OnExit(ScreenContext<int> screen)
     {
         screen.PlaySound(MenuSound.Cancel);
         screen.Close(_calls);
@@ -43,9 +46,9 @@ internal sealed class TextTestScreen(IPluginLog log) : PluginScreen<int>
 
     public override async Task OnCloseAsync(ScreenContext<int> screen)
     {
-        // As the default does, with a log line: the widget's PlayAnimOut, when it has one.
-        var isPlayed = await screen.PlayAnimation(CloseFunction!);
-        log.Info($"Text screen: {CloseFunction} {(isPlayed ? "finished" : "is not there or did not finish")}.");
+        // As the default does, with a log line.
+        var isPlayed = await screen.PlayAnimation(CloseAnimation!);
+        log.Info($"Text screen: {CloseAnimation} {(isPlayed ? "finished" : "is not there or did not finish")}.");
         IsOpen = false;
     }
 

@@ -164,6 +164,17 @@ internal sealed unsafe class ModalHooks
         }
     }
 
+    /// <summary>Whether a modal is open or waiting to open, Hemisphere's or one of the game's through its dialog and help
+    /// launchers. Game thread only.</summary>
+    public bool IsAnyOpen
+    {
+        get
+        {
+            var launcher = _launcher == 0 ? 0 : *(nint*)_launcher;
+            return IsBusy || (launcher != 0 && !IsLauncherIdle(launcher)) || IsHelpLauncherOpen();
+        }
+    }
+
     public bool IsHelpInstalled => IsInstalled && _createHelpWidget != null;
 
     public bool IsTextInputInstalled => IsInstalled && TextInputWindow.IsAvailable;
@@ -441,7 +452,6 @@ internal sealed unsafe class ModalHooks
             return; // still open
         }
 
-        var help = _helpLauncher == 0 ? 0 : *(nint*)_helpLauncher;
         var launcher = *(nint*)_launcher;
         if (launcher == 0)
         {
@@ -461,7 +471,7 @@ internal sealed unsafe class ModalHooks
             && first?.Options is not null;
         var needsLauncher = !useDialog && !(_queue.TryPeek(out var next) && next.Input is not null);
         if ((launcher == 0 ? needsLauncher : (!useDialog || (isWait && !isInBattle)) && !IsLauncherIdle(launcher))
-            || (help != 0 && ((delegate* unmanaged<nint, byte>)Vt(help, HelpLauncherVtIsClosed))(help) == 0))
+            || IsHelpLauncherOpen())
         {
             return;
         }
@@ -753,6 +763,12 @@ internal sealed unsafe class ModalHooks
     }
 
     private bool IsLauncherIdle(nint launcher) => ((delegate* unmanaged<nint, byte>)Vt(launcher, VtIsIdle))(launcher) != 0;
+
+    private bool IsHelpLauncherOpen()
+    {
+        var help = _helpLauncher == 0 ? 0 : *(nint*)_helpLauncher;
+        return help != 0 && ((delegate* unmanaged<nint, byte>)Vt(help, HelpLauncherVtIsClosed))(help) == 0;
+    }
 
     /// <summary>A screen that closes deletes the launcher with its open requests, which then never finish.</summary>
     private void CancelLostRequests()

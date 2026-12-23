@@ -42,7 +42,7 @@ internal sealed class TestScreen(IPluginLog log, Action<string, bool> check, Men
         return Task.CompletedTask;
     }
 
-    public override void OnBack(ScreenContext<int> screen)
+    public override void OnExit(ScreenContext<int> screen)
     {
         screen.PlaySound(MenuSound.Cancel);
         screen.Close(_swaps);

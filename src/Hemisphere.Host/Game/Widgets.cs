@@ -60,7 +60,7 @@ internal sealed class Widgets : IWidgets, IDisposable, IOwnedReport
         Task<TResult?> task;
         try
         {
-            task = _screens.Show(screen, WrapAddress, _log, linked.Token);
+            task = _screens.Show(screen, this, WrapAddress, _log, linked.Token);
         }
         catch
         {

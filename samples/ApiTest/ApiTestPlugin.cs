@@ -118,7 +118,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 new()
                 {
                     Label = "Friend list",
-                    Description = "The game's friend list, as Player Match shows it. Back closes it. Its parts are logged.",
+                    Description = "The game's friend list, as Player Match shows it. It handles back itself. Its parts are logged.",
                     OnTriggered = Test("Plugin screen: friend list", async () =>
                     {
                         var closedItself = await Widgets.Show(new FriendListScreen(Log, Widgets));
@@ -130,6 +130,16 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                     Label = "Text test",
                     Description = "Hemisphere's own widget, WBP_TextTest. Triangle shows a random text, back closes it.",
                     OnTriggered = Test("Plugin screen: text test", ShowTextTestScreen),
+                },
+                new()
+                {
+                    Label = "Levels",
+                    Description = "Triangle opens a level, Square a second screen, select a modal. Back goes up one at a time.",
+                    OnTriggered = Test("Plugin screen: levels", async () =>
+                    {
+                        var backs = await Widgets.Show(new LevelTestScreen(Log, Modal, Widgets, Check));
+                        Log.Info($"Levels: closed after {backs} levels; back on the main menu.");
+                    }),
                 },
             ],
         });
