@@ -60,8 +60,8 @@ public abstract class PluginScreen
 /// </para>
 /// <para>
 /// A screen with sub menus or panels in its widget opens them with <see cref="ScreenContext{TResult}.PushLevel"/>. The back
-/// button then closes the last one, and only leaves the screen when none is open. While a modal is open, the game's or
-/// Hemisphere's, the screen gets no buttons.
+/// button then closes the last one, and only leaves the screen when none is open. A right click counts as the back button.
+/// While a modal is open, the game's or Hemisphere's, the screen gets no buttons.
 /// </para>
 /// <para>
 /// A screen can show another one of the same plugin with <see cref="IWidgets.Show{TResult}"/>. It is hidden and gets no calls

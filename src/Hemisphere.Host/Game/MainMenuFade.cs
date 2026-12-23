@@ -121,16 +121,22 @@ internal sealed class MainMenuFade(
     /// way already, or outside the main menu. Doesn't throw.</summary>
     public void FadeDescription(bool isShown)
     {
+        if (controller() != 0)
+        {
+            FadeDescriptionBar(isShown);
+        }
+    }
+
+    /// <summary>As <see cref="FadeDescription"/>, for any menu: the Options pages use the same bar. Doesn't throw.</summary>
+    public void FadeDescriptionBar(bool isShown)
+    {
         try
         {
-            if (controller() != 0)
-            {
-                ShowDescriptionBar(isShown);
-            }
+            ShowDescriptionBar(isShown);
         }
         catch (Exception ex)
         {
-            Logger.Warning($"Main menu: fading the description failed: {ex.Message}");
+            Logger.Warning($"Fading the description failed: {ex.Message}");
         }
     }
 

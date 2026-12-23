@@ -136,11 +136,12 @@ internal sealed class PluginScreens(
                 // A modal takes the buttons, as in the game's own menus.
                 held = modals.IsAnyOpen ? ReleaseTicks + 1 : held;
                 context.Input = held > 0 ? default : pad.Current;
+                var isMouseBack = held <= 0 && pad.IsMouseBack;
                 held = Math.Max(0, held - 1);
                 var what = nameof(screen.OnUpdate);
                 try
                 {
-                    if (context.IsPressed(context.Back))
+                    if (isMouseBack || context.IsPressed(context.Back))
                     {
                         what = context.HasLevels ? nameof(screen.OnBack) : nameof(screen.OnExit);
                         context.GoBack();
@@ -230,10 +231,16 @@ internal sealed class PluginScreens(
         if (modals.HideMenu?.Invoke() is { } showPage)
         {
             Logger.Info("Screens: hiding the Options page.");
+            mainMenu.FadeDescriptionBar(false); // the game's own Options screens take it along too
             await WaitForMenu(() => page is { } shown && widgets.IsAnimating(shown));
             return new Caller(() =>
             {
                 showPage();
+                if (FindOptionsPage() is not null)
+                {
+                    mainMenu.FadeDescriptionBar(true);
+                }
+
                 return Task.CompletedTask;
             });
         }

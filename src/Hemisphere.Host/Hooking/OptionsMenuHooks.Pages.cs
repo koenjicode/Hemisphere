@@ -638,7 +638,7 @@ internal sealed unsafe partial class OptionsMenuHooks
         var decide = (uint)_pad.Decide;
         var cancel = decide == (uint)PadButtons.FaceRight ? (uint)PadButtons.FaceBottom : (uint)PadButtons.FaceRight;
 
-        if ((pressed & cancel) != 0)
+        if ((pressed & cancel) != 0 || _pad.IsMouseBack)
         {
             if (!session.Busy)
             {

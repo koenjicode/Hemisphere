@@ -18,6 +18,11 @@ internal sealed unsafe class PadReader
     private const int PressedOffset = 0x3B8;
     private const int RepeatOffset = 0x3BC;
 
+    // The mouse, apart from the pad slots. The game's menus read it next to their pad (menu pad vtable +0x40).
+    private const int MousePressedOffset = 0x394; // bit 0: right click, which goes back
+    private const int HasMouseOffset = 0x3A8;     // byte
+    private const int MouseBlockOffset = 0x1BEC;  // int: the game leaves bit 0 out while it is not 0
+
     private nint _padManager; // address of the game's pad manager pointer
     private delegate* unmanaged<uint*, byte> _isDecide;
     private uint _loggedBits;
@@ -60,6 +65,18 @@ internal sealed unsafe class PadReader
 
             var bits = (uint)PadButtons.FaceRight;
             return _isDecide(&bits) != 0 ? PadButtons.FaceRight : PadButtons.FaceBottom;
+        }
+    }
+
+    /// <summary>Whether the player right clicked this frame, which the game's menus take as cancel. Read as they do
+    /// (+5A852D0 in 3.03). Game thread.</summary>
+    public bool IsMouseBack
+    {
+        get
+        {
+            var pads = _padManager == 0 ? 0 : *(nint*)_padManager;
+            return pads != 0 && *(byte*)(pads + HasMouseOffset) != 0 && *(int*)(pads + MouseBlockOffset) == 0
+                && (*(uint*)(pads + MousePressedOffset) & 1) != 0;
         }
     }
 
