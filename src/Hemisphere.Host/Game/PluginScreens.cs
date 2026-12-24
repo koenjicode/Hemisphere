@@ -28,7 +28,6 @@ internal sealed class PluginScreens(
     private const int ReleaseTicks = 2; // so the press that closed a modal or another screen doesn't reach the screen
     private const int EndTimeoutTicks = 300;
     private const int HiddenVisibility = 2; // ESlateVisibility::Hidden
-    private const uint PageNavBarPreset = unchecked((uint)-295881789); // what Hemisphere's Options pages show: Back, Decide
 
     private OpenScreen? _top; // the screen the player is in, once its widget is there
 
@@ -103,8 +102,8 @@ internal sealed class PluginScreens(
 
             var zOrder = Math.Max(screen.ZOrder, previous is null ? int.MinValue : previous.ZOrder + 1);
             (widget, objectIndex) = Create(path, zOrder);
-            var shown = screen.NavBarPreset is { } preset ? navBar.PushPreset(preset) : navBar.PushPreset(PageNavBarPreset);
-            if (caller is { HidNavBar: true })
+            var shown = screen.NavBarPreset is { } preset ? navBar.PushPreset(preset) : navBar.PushConfirmAndBack();
+            if (caller is { HidNavBar: true } or { IsNavBarGone: true })
             {
                 navBar.SetVisible(true); // fades in while the widget plays its entrance
             }
@@ -234,14 +233,14 @@ internal sealed class PluginScreens(
     {
         if (isOptionsEntryScreen())
         {
-            // The game has taken the Options list out already, and makes a new one when the screen is gone. Only its description
-            // is still there.
+            // The game has taken the Options list out already, with the navigation bar, and makes a new one when the screen is
+            // gone. Only its description is still there.
             mainMenu.FadeDescriptionBar(false);
             return new Caller(() =>
             {
                 mainMenu.FadeDescriptionBar(true);
                 return Task.CompletedTask;
-            });
+            }, IsNavBarGone: true);
         }
 
         var page = FindOptionsPage();
@@ -366,7 +365,9 @@ internal sealed class PluginScreens(
     /// <summary>The menu that opened a screen, once it is hidden.</summary>
     /// <param name="Restore">Fades it back in and waits for it.</param>
     /// <param name="HidNavBar">The navigation bar went out with it and comes back with it.</param>
-    private sealed record Caller(Func<Task> Restore, bool HidNavBar = false);
+    /// <param name="IsNavBarGone">The game took the navigation bar out before, so the screen has to show it. Going back to the
+    /// buttons from before takes it out again.</param>
+    private sealed record Caller(Func<Task> Restore, bool HidNavBar = false, bool IsNavBarGone = false);
 
     /// <summary>A screen whose widget is there, for the one it may show.</summary>
     private sealed record OpenScreen(PluginScreen Screen, object Owner, GameOverlay.Session Session, IWidget Widget, int ZOrder,

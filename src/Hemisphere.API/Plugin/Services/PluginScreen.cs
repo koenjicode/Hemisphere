@@ -27,7 +27,7 @@ public abstract class PluginScreen
     public virtual MenuTransition Transition => MenuTransition.Wipe;
 
     /// <summary>The game's navigation bar preset to show while the screen is open, such as <c>juke_box_mylist_bgm</c>. Null
-    /// shows the one of Hemisphere's Options pages (select and back).</summary>
+    /// shows select and back.</summary>
     /// <remarks>Plugin entries from <see cref="INavBar"/> are added to it as on any other screen.</remarks>
     public virtual string? NavBarPreset => null;
 

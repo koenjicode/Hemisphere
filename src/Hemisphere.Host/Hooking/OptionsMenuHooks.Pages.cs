@@ -38,7 +38,6 @@ internal sealed unsafe partial class OptionsMenuHooks
     private const int TopRowSize = 0x58;
     private const int PageRecordSize = 0x48;
     private const uint OtherPlatformFilter = 0x33747215;
-    private const int PageNavBarPreset = -295881789; // the button help of most settings rows (Back, Decide, change value)
     private const int CancelSound = 0xEF;            // what the top list plays on Cancel
     private const int PageWidget = 0x38;             // page window impl: TWeakObjectPtr of the widget
 
@@ -140,7 +139,7 @@ internal sealed unsafe partial class OptionsMenuHooks
     private Hook<TopListBuildFn>? _topListBuild;
     private PageStubState* _pageStub;
     private (PluginPage Page, Session Session)? _shownPage; // the plugin page being driven (game thread)
-    private nint _buttonHelp;     // address of the button help manager's pointer variable
+    private NavBarHooks? _navBar;
     private bool _loggedWindow;
     private int _strayTicks;
     private int _entryScreenRun;
@@ -159,8 +158,6 @@ internal sealed unsafe partial class OptionsMenuHooks
             Logger.Warning("No Options list hooks on this game version: IOptionsMenu.AddPage will not add entries.");
             return;
         }
-
-        addresses.TryGet(GameAddress.ButtonHelpManager, out _buttonHelp);
 
         ReadOnlySpan<byte> code =
         [
@@ -826,17 +823,10 @@ internal sealed unsafe partial class OptionsMenuHooks
         _pageStub->Open = 0;
     }
 
-    /// <summary>Shows the button help the game's settings rows use, since the page has no game row to set it.</summary>
+    /// <summary>Shows select and back for the whole page, since it has no game row to set the navigation bar.</summary>
     private void ShowNavBar()
     {
-        var manager = _buttonHelp == 0 ? 0 : *(nint*)_buttonHelp;
-        if (manager == 0)
-        {
-            return;
-        }
-
-        var vtable = *(nint**)manager;
-        ((delegate* unmanaged<nint, int, void>)vtable[0x68 / 8])(manager, PageNavBarPreset);
-        ((delegate* unmanaged<nint, byte, void>)vtable[0x28 / 8])(manager, 1);
+        _navBar!.ShowConfirmAndBack();
+        _navBar.SetVisible(true);
     }
 }

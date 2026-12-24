@@ -226,8 +226,9 @@ internal sealed unsafe partial class OptionsMenuHooks
     /// destroyed the page.</summary>
     public event Action<string>? PageClosed;
 
-    public void Install(GameAddresses addresses, MainMenuHooks text, ModalHooks modal, PadReader pad, WidgetStore widgets, Framework.Framework framework)
+    public void Install(GameAddresses addresses, MainMenuHooks text, ModalHooks modal, PadReader pad, WidgetStore widgets, NavBarHooks navBar, Framework.Framework framework)
     {
+        _navBar = navBar;
         string[] needed =
         [
             GameAddress.OptionsPageBuild, GameAddress.OptionsPageDestroy, GameAddress.OptionsPageSelect,

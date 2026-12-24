@@ -165,7 +165,7 @@ public static class EntryPoint
         _practiceMenuHooks.Install(scanner, _mainMenuHooks, _modalHooks, overlay, _framework, () => _gameFlowHooks.CurrentScreen);
 
         _optionsMenuHooks = new OptionsMenuHooks();
-        _optionsMenuHooks.Install(addresses, _mainMenuHooks, _modalHooks, _padReader, widgets, _framework);
+        _optionsMenuHooks.Install(addresses, _mainMenuHooks, _modalHooks, _padReader, widgets, _navBarHooks, _framework);
 
         var battleState = new BattleState(_framework, _gameFlowHooks);
         var gameStates = new GameStates(_framework, _gameFlowHooks, _mainMenuHooks);

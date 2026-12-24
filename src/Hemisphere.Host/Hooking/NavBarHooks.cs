@@ -33,6 +33,9 @@ internal sealed unsafe class NavBarHooks
     private const int EntriesOffset = 0x348; // std::vector<Entry>: the current entries
     private const int WidgetOffset = 0x3A0;  // TWeakObjectPtr<UPolarisUMGButtonHelp>
     private const int WidgetStateOffset = 0x3A8; // int: 0 = never shown, 1 = shown or fading in, 2 = faded out
+    private const int SetEntriesListSlot = 0x58; // vtable, C varargs: (manager, count, icon, text id, icon, text id, ...)
+    private const int DecideIcon = 1;
+    private const int CancelIcon = 2;
     private const int SetVisibleSlot = 0x28; // vtable: (manager, visible): plays the widget's in or out animation
 
     // Entry (0x28 bytes): int icon, then an MSVC std::string text id.
@@ -260,6 +263,34 @@ internal sealed unsafe class NavBarHooks
 
         OnSetById(*(nint*)_manager, id);
         return true;
+    }
+
+    /// <summary>As <see cref="PushPreset(string)"/>, with <see cref="ShowConfirmAndBack"/>.</summary>
+    public bool PushConfirmAndBack()
+    {
+        if (!Push())
+        {
+            return false;
+        }
+
+        ShowConfirmAndBack();
+        return true;
+    }
+
+    /// <summary>Shows the select and back buttons, as the game's simple dialogs do. Game thread only.</summary>
+    public void ShowConfirmAndBack()
+    {
+        var manager = _manager == 0 ? 0 : *(nint*)_manager;
+        if (manager == 0)
+        {
+            return;
+        }
+
+        fixed (byte* decide = "TEXT_000_UI_COMMON_GUIDE_DECIDE_001\0"u8, cancel = "TEXT_000_UI_COMMON_GUIDE_CANCEL_001\0"u8)
+        {
+            ((delegate* unmanaged<nint, int, int, byte*, int, byte*, void>)(*(nint*)(*(nint*)manager + SetEntriesListSlot)))(
+                manager, 2, DecideIcon, decide, CancelIcon, cancel); // copies the texts
+        }
     }
 
     /// <summary>Remembers what the bar shows and whether it is visible, for game code that changes it, until
