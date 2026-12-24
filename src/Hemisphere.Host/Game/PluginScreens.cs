@@ -284,6 +284,9 @@ internal sealed class PluginScreens(
         if (widgets.FindShown("WBP_UI_PracticeMenu") is { } practice)
         {
             await WaitForMenu(() => widgets.IsAlive(practice) && practice.CallBool("IsPlayAnimOut"));
+
+            // PracticeMenuHooks brings the menu back when the screens are gone.
+            return new Caller(static () => Task.CompletedTask, IsNavBarGone: true);
         }
 
         return null;
@@ -365,7 +368,7 @@ internal sealed class PluginScreens(
     /// <summary>The menu that opened a screen, once it is hidden.</summary>
     /// <param name="Restore">Fades it back in and waits for it.</param>
     /// <param name="HidNavBar">The navigation bar went out with it and comes back with it.</param>
-    /// <param name="IsNavBarGone">The game took the navigation bar out before, so the screen has to show it. Going back to the
+    /// <param name="IsNavBarGone">The navigation bar can be out already, so the screen has to show it. Going back to the
     /// buttons from before takes it out again.</param>
     private sealed record Caller(Func<Task> Restore, bool HidNavBar = false, bool IsNavBarGone = false);
 

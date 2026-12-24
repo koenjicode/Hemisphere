@@ -29,7 +29,7 @@ namespace Hemisphere.Host.Hooking;
 /// </list>
 /// The managed hooks run inside the menu's fiber, where managed code must not throw: they only copy memory, write fields and
 /// call menu functions that do not wait. They and the engine tick all run on the game thread.
-/// Layouts are from static analysis of the game build with PE timestamp 1794591136.
+/// Layouts are from static analysis of the game build with PE timestamp 1794591136, and checked against 1796739071.
 /// </summary>
 internal sealed unsafe class PracticeMenuHooks
 {
@@ -42,7 +42,7 @@ internal sealed unsafe class PracticeMenuHooks
     private const string OptionDescriptionIdPrefix = "HEMI_PRACTICE_OPTION_DESC_";
 
     private const int GameRowCapacity = 21; // with the end row; the game has an item list for each of the others
-    private const int MaxEntries = 44;
+    private const int MaxEntries = 45; // 44 for plugins and Hemisphere's own
     private const int RowCapacity = GameRowCapacity + MaxEntries;
 
     private const short ReturnToMainMenuId = 0x13;
@@ -105,9 +105,11 @@ internal sealed unsafe class PracticeMenuHooks
     private const string ShowDescription =
         "4C 8B C9 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 58 85 D2 74 31 83 FA 01 75 4F 4D 63 41 54";
 
-    // `lea rsi, [rows]` and `lea r15, [itemLists]` in the builder.
-    private const int BuilderRows = 0x113E;
-    private const int BuilderItemLists = 0x12E0;
+    // Where the menu's loop has `lea rax, [rows + 10h]`, and the item count function `lea rdx, [itemLists]`. The builder has
+    // `lea rsi, [rows]` and `lea r15, [itemLists]` too, but game updates move them around in it.
+    private const int RunRows = 0x34C;
+    private const int CountItemLists = 0x12;
+    private const int BuilderSize = 0x1F00; // a little less than the shortest seen
 
     private const int UnblockDelayTicks = 2; // so the press that closed a modal doesn't reach the menu
 
@@ -362,8 +364,18 @@ internal sealed unsafe class PracticeMenuHooks
             return "menu functions not found";
         }
 
+        var run = slots[VtRun / 8];
+        var itemCount = slots[VtItemCount / 8];
+        if (!Matches(run + RunRows, [0x48, 0x8D, 0x05]) || !Matches(itemCount + CountItemLists, [0x48, 0x8D, 0x15]))
+        {
+            return "the menu's rows not found";
+        }
+
+        var gameRows = scanner.ResolveRelative(run + RunRows, 3, 7) - 0x10;
+        var gameItemLists = scanner.ResolveRelative(itemCount + CountItemLists, 3, 7);
         var build = slots[VtBuild / 8];
-        if (!Matches(build + BuilderRows, [0x48, 0x8D, 0x35]) || !Matches(build + BuilderItemLists, [0x4C, 0x8D, 0x3D]))
+        if (!scanner.Contains(build + BuilderSize) || !HasLea(build, [0x48, 0x8D, 0x35], gameRows)
+            || !HasLea(build, [0x4C, 0x8D, 0x3D], gameItemLists))
         {
             return "the builder is different";
         }
@@ -385,16 +397,15 @@ internal sealed unsafe class PracticeMenuHooks
             return "the list of options is different";
         }
 
-        _gameRows = (PracticeMenuRow*)scanner.ResolveRelative(build + BuilderRows, 3, 7);
-        _gameItemLists = (PracticeMenuRow**)scanner.ResolveRelative(build + BuilderItemLists, 3, 7);
+        _gameRows = (PracticeMenuRow*)gameRows;
+        _gameItemLists = (PracticeMenuRow**)gameItemLists;
 
-        var run = slots[VtRun / 8];
         var dispatch = slots[VtDispatch / 8];
         var checkItem = slots[VtCheckItem / 8];
         sites =
         [
             // Rows: the label is at 0, the description at 8, the ID at 10h, the disabled flag at 12h.
-            new(run + 0x34C, [0x48, 0x8D, 0x05], false, false, 0x10),                   // +5F723EC lea rax
+            new(run + RunRows, [0x48, 0x8D, 0x05], false, false, 0x10),                   // +5F723EC lea rax
             new(run + 0x54D, [0x41, 0x80, 0xBC, 0xCC], true, false, 0x12),              // +5F725ED cmp byte [r12+rcx*8], 0
             new(run + 0x56D, [0x41, 0x80, 0xBC, 0xCC], true, false, 0x12),              // +5F7260D
             new(run + 0x593, [0x41, 0x80, 0xBC, 0xCC], true, false, 0x12),              // +5F72633
@@ -407,7 +418,7 @@ internal sealed unsafe class PracticeMenuHooks
 
             // Item lists.
             new(slots[VtMoveItem / 8] + 0x46, [0x4B, 0x8B, 0x8C, 0xC1], true, true, 0), // +5F6FCE6 mov rcx, [r9+r8*8]
-            new(slots[VtItemCount / 8] + 0x12, [0x48, 0x8D, 0x15], false, true, 0),     // +5F7CCF2 lea rdx
+            new(itemCount + CountItemLists, [0x48, 0x8D, 0x15], false, true, 0),     // +5F7CCF2 lea rdx
             new(checkItem + 0x44, [0x49, 0x8B, 0xAC, 0xDF], true, true, 0),             // +5F80D74 mov rbp, [r15+rbx*8]
             new(dispatch + 0xA9, [0x48, 0x8B, 0x84, 0xDA], true, true, 0),              // +5F88ED9 mov rax, [rdx+rbx*8]
             new(showDescription + 0x2D, [0x4F, 0x8B, 0x84, 0xC3], true, true, 0),       // +5F8FD8D mov r8, [r11+r8*8]
@@ -435,6 +446,23 @@ internal sealed unsafe class PracticeMenuHooks
 
     private static bool Matches(nint address, ReadOnlySpan<byte> code) =>
         new ReadOnlySpan<byte>((void*)address, code.Length).SequenceEqual(code);
+
+    /// <summary>Whether the builder has this <c>lea</c> of the address.</summary>
+    private static bool HasLea(nint build, ReadOnlySpan<byte> opcode, nint target)
+    {
+        var code = new ReadOnlySpan<byte>((void*)build, BuilderSize);
+        for (var at = 0; code[at..].IndexOf(opcode) is >= 0 and var next; at++)
+        {
+            at += next;
+            var end = at + opcode.Length + sizeof(int);
+            if (end <= code.Length && build + end + *(int*)(build + at + opcode.Length) == target)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static nint TargetOf(Site site, nint rows, nint itemLists) => (site.IsItemLists ? itemLists : rows) + site.Field;
 
@@ -595,7 +623,8 @@ internal sealed unsafe class PracticeMenuHooks
         return GameFlowHooks.RtlAddFunctionTable((nint)function, 1, (ulong)address) ? address + DispatchCode : 0;
     }
 
-    /// <summary>Gives the entry or sub entry its ID. Entries are shown in the order they were added.</summary>
+    /// <summary>Gives the entry or sub entry its ID. Entries are shown in the order they were added, with
+    /// <see cref="PracticeMenuEntry.IsLast"/> ones after the others.</summary>
     public void Add(PracticeMenuItem item)
     {
         lock (_gate)
@@ -825,13 +854,16 @@ internal sealed unsafe class PracticeMenuHooks
         }
 
         _isChanged = false; // before reading, so a change made meanwhile is seen next time
-        PracticeMenuEntry[] entries;
         PracticeMenuLists lists;
+        int left;
         lock (_gate)
         {
-            entries = [.. _items.Values.OfType<PracticeMenuEntry>().Where(static e => e.Visible)];
+            var visible = _items.Values.OfType<PracticeMenuEntry>().Where(static e => e.Visible).OrderBy(static e => e.ItemId).ToArray();
+            var last = Array.FindAll(visible, static e => e.IsLast);
+            var others = Array.FindAll(visible, static e => !e.IsLast);
+            left = others.Length + last.Length - MaxEntries;
             lists = PracticeMenuLists.Create(
-                entries.Length > MaxEntries ? entries[..MaxEntries] : entries, id => _textIds[id], id => _optionTextIds[id], _noText);
+                [.. others.Take(MaxEntries - last.Length), .. last], id => _textIds[id], id => _optionTextIds[id], _noText);
         }
 
         if (_prepared != _shownItems && _prepared != _shownRows)
@@ -840,10 +872,9 @@ internal sealed unsafe class PracticeMenuHooks
         }
 
         _prepared = lists;
-        var left = entries.Length - MaxEntries;
         if (left > 0 && !_isFull)
         {
-            Logger.Warning($"The Practice menu has room for {MaxEntries} plugin entries: {left} will not appear.");
+            Logger.Warning($"The Practice menu has room for {MaxEntries} entries: {left} of plugins will not appear.");
         }
 
         _isFull = left > 0;

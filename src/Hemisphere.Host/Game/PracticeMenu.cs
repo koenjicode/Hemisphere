@@ -33,7 +33,10 @@ internal sealed class PracticeMenu : IPracticeMenu, IDisposable, IOwnedReport
         _log = log;
     }
 
-    public IPracticeMenuEntry AddEntry(PracticeMenuEntryOptions options)
+    public IPracticeMenuEntry AddEntry(PracticeMenuEntryOptions options) => AddEntry(options, isLast: false);
+
+    /// <summary>The same, for an entry of Hemisphere that can stay below those of plugins.</summary>
+    internal IPracticeMenuEntry AddEntry(PracticeMenuEntryOptions options, bool isLast)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Label);
@@ -48,7 +51,7 @@ internal sealed class PracticeMenu : IPracticeMenu, IDisposable, IOwnedReport
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            entry = new PracticeMenuEntry(this, options, _log);
+            entry = new PracticeMenuEntry(this, options, _log) { IsLast = isLast };
             _hooks.Add(entry);
             _entries.Add(entry);
         }
@@ -282,6 +285,9 @@ internal sealed class PracticeMenuEntry : PracticeMenuItem, IPracticeMenuEntry
         _triggered = options.OnTriggered;
         SubEntries = new SubEntryList(this);
     }
+
+    /// <summary>Goes below the entries of plugins, just above Return to Main Menu.</summary>
+    public bool IsLast { get; init; }
 
     public IPracticeMenuSubEntries SubEntries { get; }
 

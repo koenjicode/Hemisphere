@@ -195,9 +195,10 @@ public static class EntryPoint
             holdChanges: () => gameFlowHooks.Online.Match != OnlineMatchType.None,
             reloadAlert);
         var hotReload = HemisphereSettings.IsHotReloadEnabled(hemisphereDirectory);
-        HemisphereSettings.Install(_optionsMenuHooks, _modalHooks, _framework, _plugins,
-            new Widgets(widgets, _framework, screens, new PluginLog("Hemisphere")), _mainMenuHooks.IsOnline, hemisphereDirectory,
-            canHotReload: _engineHooks.TickInstalled);
+        var ownWidgets = new Widgets(widgets, _framework, screens, new PluginLog("Hemisphere"));
+        HemisphereSettings.Install(_optionsMenuHooks, _modalHooks, _framework, _plugins, ownWidgets, _mainMenuHooks.IsOnline,
+            hemisphereDirectory, canHotReload: _engineHooks.TickInstalled);
+        HemisphereSettings.InstallPracticeEntry(_practiceMenuHooks, _modalHooks, _plugins, ownWidgets, _mainMenuHooks.IsOnline);
 
         // Plugins initialise on the game thread so they can touch game state straight away. Without the tick
         // hook (unknown game version) there is no game thread to wait for, so load them here instead.

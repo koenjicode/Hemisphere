@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Hemisphere.Host.Framework;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Plugins;
@@ -22,6 +23,27 @@ internal static class HemisphereSettings
     /// key is missing.</summary>
     public static bool IsHotReloadEnabled(string hemisphereDirectory) =>
         GetPrivateProfileIntW(Section, HotReloadKey, 1, Path.Combine(hemisphereDirectory, "Hemisphere.ini")) != 0;
+
+    private const string PluginsTitle = "Hemisphere Plugins";
+    private const string PluginsDescription = "Enable, disable and configure your plugins.";
+
+    /// <summary>Adds Hemisphere Plugins to the Practice menu, just above Return to Main Menu.</summary>
+    public static void InstallPracticeEntry(
+        PracticeMenuHooks practiceMenu, ModalHooks modal, PluginManager plugins, IWidgets widgets, Func<bool> isOnline)
+    {
+        if (!practiceMenu.IsInstalled)
+        {
+            return;
+        }
+
+        var log = new PluginLog("Hemisphere");
+        new PracticeMenu(practiceMenu, log).AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = PluginsTitle,
+            Description = PluginsDescription,
+            OnTriggered = () => widgets.Show(new PluginInstallerScreen(widgets, plugins, modal, log, isOnline)),
+        }, isLast: true);
+    }
 
     public static void Install(
         OptionsMenuHooks options,
@@ -59,8 +81,8 @@ internal static class HemisphereSettings
         // Before the same entry as the one above, so it goes below that one.
         options.AddPage(new OptionPageOptions
         {
-            Title = "Hemisphere Plugins",
-            Description = "Enable, disable and configure your plugins.",
+            Title = PluginsTitle,
+            Description = PluginsDescription,
             InsertBefore = OptionTopKey.GameOptions,
         }, log, openScreen: () => widgets.Show(new PluginInstallerScreen(widgets, plugins, modal, log, isOnline)));
 
