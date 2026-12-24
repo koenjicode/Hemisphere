@@ -27,6 +27,8 @@ internal sealed class PluginInterface : IHemispherePluginInterface
 
     public string GetPluginDirectory { get; }
 
+    public Func<Task>? OpenSettings { get; set; }
+
     public void SetKey<T>(string key, T value) where T : notnull => keys.Set(key, value);
 
     public T GetKey<T>(string key, T fallback) where T : notnull =>

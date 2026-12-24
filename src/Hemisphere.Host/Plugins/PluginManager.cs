@@ -17,6 +17,7 @@ namespace Hemisphere.Host.Plugins;
 internal sealed class PluginManager(
     string pluginsDirectory,
     string shadowDirectory,
+    DisabledPlugins disabled,
     ScopedServiceRegistry services,
     GameStates states,
     Framework.Framework framework,
@@ -32,6 +33,8 @@ internal sealed class PluginManager(
 
     private const int UnloadCheckIntervalTicks = 30;
 
+    private const string LoadProblem = "It failed to load. Hemisphere.log says why.";
+
     private readonly List<LoadedPlugin> _plugins = [];
 
     /// <summary>Folders with a change waiting for the next game-thread pass (see <see cref="QueueChange"/>).</summary>
@@ -39,6 +42,9 @@ internal sealed class PluginManager(
     private readonly Lock _pendingGate = new();
     private readonly Dictionary<string, int> _debounce = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (DateTime, long, DateTime, long)> _loadedStamps = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Why enabled plugins are not running, for the plugin list.</summary>
+    private readonly Dictionary<string, string> _problems = new(StringComparer.OrdinalIgnoreCase);
     private FileSystemWatcher? _watcher;
     private bool _holdLogged;
     private int _generation;
@@ -53,7 +59,14 @@ internal sealed class PluginManager(
         ClearShadowCopies();
         foreach (var folder in Directory.EnumerateDirectories(pluginsDirectory).Order(StringComparer.OrdinalIgnoreCase))
         {
-            Load(Path.GetFileName(folder));
+            var name = Path.GetFileName(folder);
+            if (disabled.Contains(name))
+            {
+                Logger.Info($"plugins/{name} is disabled.");
+                continue;
+            }
+
+            Load(name);
         }
 
         var waiting = _plugins.Count(static p => p.State == PluginState.Waiting);
@@ -113,7 +126,94 @@ internal sealed class PluginManager(
         _watcher = null;
     }
 
-    /// <summary>Loads, reloads or unloads <paramref name="name"/> so it matches what is on disk. Runs on the next
+    /// <summary>Every plugin folder with a plugin DLL in it, by name, also the disabled ones. Reads the disk.</summary>
+    public IReadOnlyList<InstalledPlugin> GetInstalled()
+    {
+        if (!Directory.Exists(pluginsDirectory))
+        {
+            return [];
+        }
+
+        var installed = new List<InstalledPlugin>();
+        foreach (var folder in Directory.EnumerateDirectories(pluginsDirectory))
+        {
+            var name = Path.GetFileName(folder);
+            if (!File.Exists(AssemblyPath(name)))
+            {
+                continue;
+            }
+
+            var manifest = PluginManifest.Read(ManifestPath(name));
+            var icon = Path.Combine(folder, "icon.png");
+            installed.Add(new InstalledPlugin(name, FirstText(manifest.Name, RunningName(name), name), manifest,
+                File.Exists(icon) ? icon : null));
+        }
+
+        return [.. installed.OrderBy(static p => p.Name, StringComparer.CurrentCultureIgnoreCase)];
+    }
+
+    public PluginStatus GetStatus(string name)
+    {
+        var loaded = InFolder(name).ToArray();
+        var isEnabled = !disabled.Contains(name);
+        if (isEnabled != loaded.Length > 0)
+        {
+            lock (_pendingGate)
+            {
+                if (_pending.Contains(name))
+                {
+                    return PluginStatus.Pending;
+                }
+            }
+
+            return isEnabled ? PluginStatus.Failed : PluginStatus.Disabled;
+        }
+
+        return !isEnabled ? PluginStatus.Disabled
+            : loaded.Any(static p => p.State == PluginState.Running) ? PluginStatus.Enabled
+            : PluginStatus.Waiting;
+    }
+
+    public bool IsEnabled(string name) => !disabled.Contains(name);
+
+    /// <summary>Why an enabled plugin is not running, or null.</summary>
+    public string? GetProblem(string name) => _problems.GetValueOrDefault(name);
+
+    /// <summary>Turns a plugin on or off, for the next starts too. It loads or unloads at once, or once
+    /// <c>holdChanges</c> is false.</summary>
+    public void SetEnabled(string name, bool isEnabled)
+    {
+        Logger.Info($"plugins/{name} was {(isEnabled ? "enabled" : "disabled")} by the player.");
+        disabled.Set(name, !isEnabled);
+        QueueChange(name);
+    }
+
+    /// <summary>What the plugin opens for its settings (<see cref="IHemispherePluginInterface.OpenSettings"/>), or null. Don't
+    /// keep it: it is the plugin's code, which would stay in memory.</summary>
+    public Func<Task>? GetSettings(string name) => InFolder(name)
+        .Where(static p => p.State == PluginState.Running)
+        .Select(static p => ((IHemispherePluginInterface)p.Scope.Get(typeof(IHemispherePluginInterface), "Hemisphere")).OpenSettings)
+        .FirstOrDefault(static open => open is not null);
+
+    private IEnumerable<LoadedPlugin> InFolder(string name) =>
+        _plugins.Where(p => string.Equals(p.Folder, name, StringComparison.OrdinalIgnoreCase));
+
+    private string? RunningName(string name)
+    {
+        try
+        {
+            return InFolder(name).FirstOrDefault(static p => p.State == PluginState.Running)?.Instance.Name;
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"plugins/{name}: its Name threw.", ex);
+            return null;
+        }
+    }
+
+    private static string FirstText(params string?[] texts) => texts.First(static t => !string.IsNullOrWhiteSpace(t))!.Trim();
+
+    /// <summary>Loads, reloads or unloads <paramref name="name"/> so it matches what is on disk and turned on. Runs on the next
     /// game-thread pass, or once <c>holdChanges</c> is false.</summary>
     public void QueueChange(string name)
     {
@@ -206,7 +306,13 @@ internal sealed class PluginManager(
         {
             var loaded = _plugins.Any(p => string.Equals(p.Folder, name, StringComparison.OrdinalIgnoreCase));
             var onDisk = File.Exists(AssemblyPath(name));
-            if (loaded && onDisk && _loadedStamps.TryGetValue(name, out var stamp) && stamp == Stamp(name))
+            var isWanted = onDisk && !disabled.Contains(name);
+            if (!loaded && !isWanted)
+            {
+                continue;
+            }
+
+            if (loaded && isWanted && _loadedStamps.TryGetValue(name, out var stamp) && stamp == Stamp(name))
             {
                 continue; // nothing that matters changed (the event was for another file of the folder)
             }
@@ -216,16 +322,18 @@ internal sealed class PluginManager(
                 Unload(name, checkMemory: true);
             }
 
-            if (onDisk)
+            if (isWanted)
             {
-                Logger.Info(loaded ? $"Reloading plugins/{name}." : $"Loading new plugin plugins/{name}.");
+                Logger.Info(loaded ? $"Reloading plugins/{name}." : $"Loading plugins/{name}.");
                 Load(name);
             }
 
             var running = _plugins.Any(p => string.Equals(p.Folder, name, StringComparison.OrdinalIgnoreCase));
-            alert.EndChange(!onDisk ? "unloaded" : running ? "reloaded" : "failed to reload");
+            alert.EndChange(!onDisk ? "unloaded" : !isWanted ? "disabled" : running ? "reloaded" : "failed to reload");
         }
     }
+
+    private string ManifestPath(string name) => Path.Combine(pluginsDirectory, name, name + ".json");
 
     private string AssemblyPath(string name) => Path.Combine(pluginsDirectory, name, name + ".dll");
 
@@ -324,6 +432,14 @@ internal sealed class PluginManager(
         }
 
         _loadedStamps[name] = Stamp(name);
+        if (PluginManifest.Read(ManifestPath(name)).Incompatibility is { } incompatibility)
+        {
+            _problems[name] = incompatibility;
+            Logger.Error($"Skipping plugins/{name}: {incompatibility}");
+            return;
+        }
+
+        _problems[name] = LoadProblem; // until it is through
         PluginLoadContext loadContext;
         Assembly assembly;
         try
@@ -411,6 +527,10 @@ internal sealed class PluginManager(
         }
 
         ReleaseIfUnused(loadContext);
+        if (InFolder(name).Any())
+        {
+            _problems.Remove(name);
+        }
     }
 
     /// <summary>Unloads a context none of whose plugins loaded or initialised.</summary>
@@ -452,6 +572,7 @@ internal sealed class PluginManager(
             Logger.Error($"Plugin {plugin.Type.FullName} failed to initialise; it is disabled.", cause);
             plugin.State = PluginState.Failed;
             _plugins.Remove(plugin);
+            _problems[plugin.Folder] = LoadProblem;
             SafeDispose(plugin.Instance, plugin.Scope);
             ReleaseIfUnused(plugin.LoadContext);
         }

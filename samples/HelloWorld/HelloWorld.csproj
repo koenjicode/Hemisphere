@@ -2,6 +2,9 @@
 
   <!-- Built like any plugin; see samples/Directory.Build.props. -->
   <PropertyGroup>
+    <Name>Hello World</Name>
+    <Author>Hemisphere</Author>
+    <Punchline>Logs engine and battle frames.</Punchline>
     <Description>Minimal Hemisphere plugin: logs engine and battle frames.</Description>
   </PropertyGroup>
 

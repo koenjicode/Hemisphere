@@ -52,6 +52,9 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Plugin.SetKey(LaunchCountKey, launches);
         Log.Info($"Launch number {launches}, counted with a saved key.");
 
+        // What Plugin Settings opens for this plugin on the Hemisphere Plugins page.
+        Plugin.OpenSettings = () => Widgets.Show(new TextTestScreen(Log));
+
         Battle.OnPlayerIntroStarted += LogIntro;
         Battle.OnRoundStarted += LogRound;
         Battle.OnKo += LogKo;
@@ -128,7 +131,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 new()
                 {
                     Label = "Text test",
-                    Description = "Hemisphere's own widget, WBP_TextTest. Triangle shows a random text, back closes it.",
+                    Description = "Hemisphere's own widget, WBP_UI_TextTest. Triangle shows a random text, back closes it.",
                     OnTriggered = Test("Plugin screen: text test", ShowTextTestScreen),
                 },
                 new()

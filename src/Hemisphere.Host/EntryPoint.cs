@@ -187,13 +187,16 @@ public static class EntryPoint
         _plugins = new PluginManager(
             Path.Combine(hemisphereDirectory, "plugins"),
             Path.Combine(hemisphereDirectory, ".shadow"),
+            new DisabledPlugins(Path.Combine(hemisphereDirectory, "disabled-plugins.json")),
             services,
             gameStates,
             _framework,
             holdChanges: () => gameFlowHooks.Online.Match != OnlineMatchType.None,
             reloadAlert);
         var hotReload = HemisphereSettings.IsHotReloadEnabled(hemisphereDirectory);
-        HemisphereSettings.Install(_optionsMenuHooks, _modalHooks, _framework, _plugins, hemisphereDirectory, canHotReload: _engineHooks.TickInstalled);
+        HemisphereSettings.Install(_optionsMenuHooks, _modalHooks, _framework, _plugins,
+            new Widgets(widgets, _framework, screens, new PluginLog("Hemisphere")), _mainMenuHooks.IsOnline, hemisphereDirectory,
+            canHotReload: _engineHooks.TickInstalled);
 
         // Plugins initialise on the game thread so they can touch game state straight away. Without the tick
         // hook (unknown game version) there is no game thread to wait for, so load them here instead.

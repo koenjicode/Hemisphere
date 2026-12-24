@@ -14,6 +14,9 @@ internal static unsafe class WidgetHost
 {
     private static UObject* s_systemLibrary;     // class default objects: they stay for as long as the game runs
     private static UObject* s_widgetLibrary;
+    private static UObject* s_renderingLibrary;
+    private static UObject* s_gameInstance;     // checked before use: finding it looks through every object
+    private static int s_gameInstanceIndex;
 
     public static bool IsAvailable =>
         FUObjectArray.Addresses.Instance.Value != 0 && FName.Addresses.Ctor.Value != 0
@@ -57,7 +60,23 @@ internal static unsafe class WidgetHost
     /// <param name="zOrder">Higher is on top. The game uses 255 for screens that cover others.</param>
     public static UObject* Create(UObject* type, int zOrder)
     {
-        var gameInstance = FindObject("PolarisGameInstance", isClassName: true);
+        var widget = Create(type);
+        Call(widget, "AddToViewport", &zOrder);
+        if (widget->IsA("PolarisUserWidget"))
+        {
+            // As the game sets them for the widgets it adds to the viewport itself.
+            ((PolarisUserWidget*)widget)->IsInActor = false;
+            ((PolarisUserWidget*)widget)->IsManaged = true;
+        }
+
+        return widget;
+    }
+
+    /// <summary>Creates a widget of a loaded class, on no screen. Nothing keeps it alive until it is added to one.</summary>
+    /// <param name="type">The class, from <see cref="LoadClass"/>.</param>
+    public static UObject* Create(UObject* type)
+    {
+        var gameInstance = FindGameInstance();
         s_widgetLibrary = s_widgetLibrary != null ? s_widgetLibrary : FindObject("Default__WidgetBlueprintLibrary");
         if (gameInstance == null || s_widgetLibrary == null)
         {
@@ -73,15 +92,34 @@ internal static unsafe class WidgetHost
             throw new InvalidOperationException($"The game could not create a '{type->GetName()}'.");
         }
 
-        Call(widget, "AddToViewport", &zOrder);
-        if (widget->IsA("PolarisUserWidget"))
+        return widget;
+    }
+
+    /// <summary>Makes a texture of a picture file on disk, such as a PNG.</summary>
+    /// <returns>The texture, or 0 when the file is no picture the game can read. The game deletes it unless something uses it by
+    /// the end of the frame.</returns>
+    public static nint LoadImage(string path)
+    {
+        s_renderingLibrary = s_renderingLibrary != null ? s_renderingLibrary : FindObject("Default__KismetRenderingLibrary");
+        var gameInstance = FindGameInstance();
+        if (s_renderingLibrary == null || gameInstance == null)
         {
-            // As the game sets them for the widgets it adds to the viewport itself.
-            ((PolarisUserWidget*)widget)->IsInActor = false;
-            ((PolarisUserWidget*)widget)->IsManaged = true;
+            throw new InvalidOperationException("The game can't load pictures now.");
         }
 
-        return widget;
+        return UnrealReflection.Call(s_renderingLibrary, "ImportFileAsTexture2D", [(nint)gameInstance, path], typeof(nint)) is nint texture
+            ? texture : 0;
+    }
+
+    private static UObject* FindGameInstance()
+    {
+        if (s_gameInstance == null || !IsAlive(s_gameInstance, s_gameInstanceIndex))
+        {
+            s_gameInstance = FindObject("PolarisGameInstance", isClassName: true);
+            s_gameInstanceIndex = s_gameInstance == null ? 0 : s_gameInstance->InternalIndex;
+        }
+
+        return s_gameInstance;
     }
 
     /// <summary>Takes a widget off the screen for good, the game's way for its own widgets.</summary>

@@ -7,7 +7,7 @@ using Hemisphere.Plugin.Services;
 namespace Hemisphere.Host.Internal;
 
 /// <summary>
-/// Shows a modal before the starting logos. For now a test text on every start; later the place for warnings about game
+/// Shows a modal before the starting logos. For now a test text on every start, which closes by itself; later the place for warnings about game
 /// updates and broken plugins.
 /// <para>
 /// The logos are a scene (LogoScene) that starts its work on its first update, so skipping that update
@@ -29,9 +29,10 @@ internal sealed unsafe class StartupModal
     private const int VtSetBlack = 0x28;        // void (fader, int layer): at once
     private const int VtSetClear = 0x58;        // void (fader, int layer): at once
 
-    private const int ReleaseDelayTicks = 10; // so the press that closed the modal doesn't skip the logos
+    private const int ReleaseDelayTicks = 10; // so a press while the modal closes doesn't skip the logos
+    private static readonly TimeSpan TestWait = TimeSpan.FromSeconds(5); // stands in for real work
     private static readonly TimeSpan TextTimeout = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(30);
 
     private readonly ModalHooks _modal;
     private readonly nint _fader; // address of the fader pointer variable
@@ -41,7 +42,7 @@ internal sealed unsafe class StartupModal
     private bool _isHoldLogged;
     private long _heldSince;
     private long _openedAt;
-    private Task<int>? _answer;
+    private Task? _shown;
     private int _releaseIn;
     private readonly List<int> _clearedLayers = [];
 
@@ -114,7 +115,7 @@ internal sealed unsafe class StartupModal
             return;
         }
 
-        if (_answer is null)
+        if (_shown is null)
         {
             if (GameLanguageSwitch.IsReady)
             {
@@ -129,16 +130,16 @@ internal sealed unsafe class StartupModal
             return;
         }
 
-        if (_answer.IsCompleted)
+        if (_shown.IsCompleted)
         {
-            Logger.Info(_answer.IsCompletedSuccessfully
-                ? $"Startup modal: closed with option {_answer.Result}."
-                : $"Startup modal: could not open ({_answer.Exception?.GetBaseException().Message}).");
+            Logger.Info(_shown.IsCompletedSuccessfully
+                ? $"Startup modal: closed after {Environment.TickCount64 - _openedAt} ms."
+                : $"Startup modal: could not open ({_shown.Exception?.GetBaseException().Message}).");
             _releaseIn = ReleaseDelayTicks;
         }
-        else if (Environment.TickCount64 - _openedAt > AnswerTimeout.TotalMilliseconds)
+        else if (Environment.TickCount64 - _openedAt > CloseTimeout.TotalMilliseconds)
         {
-            Logger.Warning("Startup modal: no answer in time; the logos play now.");
+            Logger.Warning("Startup modal: did not close in time; the logos play now.");
             Release();
         }
     }
@@ -147,11 +148,7 @@ internal sealed unsafe class StartupModal
     {
         ClearTopLayers();
         _openedAt = Environment.TickCount64;
-        _answer = _modal.ShowChoice(new ModalChoiceOptions
-        {
-            Text = "Hemisphere test modal.\nThe logos play once you close this.",
-            Options = ["OK"],
-        }, _log);
+        _shown = _modal.ShowUntil("Hemisphere test modal.\nThis closes by itself in 5 seconds.", Task.Delay(TestWait), _log);
         Logger.Info("Startup modal: opening.");
     }
 

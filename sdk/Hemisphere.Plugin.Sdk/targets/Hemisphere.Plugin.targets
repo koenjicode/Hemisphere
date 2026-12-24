@@ -1,5 +1,10 @@
 <Project>
-  <!-- References and deployment for a Hemisphere plugin.
+  <Import Project="$(MSBuildThisFileDirectory)Hemisphere.ApiLevel.props" />
+
+  <!-- References, manifest and deployment for a Hemisphere plugin.
+
+       Properties for the plugin list (all optional): Name (the assembly's name by default), Author, Punchline (one short line),
+       Description, Version, RepoUrl and Tags (separated by ;). An icon.png in the project folder is the plugin's picture.
 
        Properties a plugin can set (in its project file, or as environment variables):
          HemisphereGameDir     The TEKKEN 8 folder, for example C:\Program Files (x86)\Steam\steamapps\common\TEKKEN 8.
@@ -34,6 +39,88 @@
                                Condition="'%(Filename)' == 'Hemisphere.API' Or '%(Filename)' == 'PolarisStructs' Or '%(Filename)' == 'InteropGenerator.Runtime'" />
     </ItemGroup>
   </Target>
+
+  <ItemGroup>
+    <None Update="icon.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- <AssemblyName>.json: what Hemisphere's plugin list shows, also while the plugin is disabled. It is written only when it
+       changes. -->
+  <Target Name="HemisphereWriteManifest" BeforeTargets="AssignTargetPaths">
+    <PropertyGroup>
+      <_HemisphereManifest>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)$(AssemblyName).json</_HemisphereManifest>
+      <_HemisphereManifest Condition="$([System.IO.Path]::IsPathRooted('$(IntermediateOutputPath)'))">$(IntermediateOutputPath)$(AssemblyName).json</_HemisphereManifest>
+    </PropertyGroup>
+    <ItemGroup>
+      <_HemisphereText Include="Name" Text="$(Name)" />
+      <_HemisphereText Include="Author" Text="$(Author)" />
+      <_HemisphereText Include="Punchline" Text="$(Punchline)" />
+      <_HemisphereText Include="Description" Text="$(Description)" />
+      <_HemisphereText Include="Version" Text="$(Version)" />
+      <_HemisphereText Include="RepoUrl" Text="$(RepoUrl)" />
+    </ItemGroup>
+    <WriteHemisphereManifest Path="$(_HemisphereManifest)" Texts="@(_HemisphereText)" Tags="$(Tags)"
+                             DefaultName="$(AssemblyName)" ApiLevel="$(HemisphereApiLevel)" />
+    <ItemGroup>
+      <None Include="$(_HemisphereManifest)" Link="$(AssemblyName).json"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <FileWrites Include="$(_HemisphereManifest)" />
+    </ItemGroup>
+  </Target>
+
+  <UsingTask TaskName="WriteHemisphereManifest" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Path ParameterType="System.String" Required="true" />
+      <Texts ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Tags ParameterType="System.String" />
+      <DefaultName ParameterType="System.String" Required="true" />
+      <ApiLevel ParameterType="System.Int32" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        Func<string, string> quote = text =>
+        {
+            var json = new StringBuilder("\"");
+            foreach (var c in text)
+            {
+                json.Append(c == '"' || c == '\\' ? "\\" + c : c < ' ' ? "\\u" + ((int)c).ToString("x4") : c.ToString());
+            }
+
+            return json.Append('"').ToString();
+        };
+
+        var lines = new System.Collections.Generic.List<string>();
+        foreach (var item in Texts)
+        {
+            // Lines in the project file are indented; the text's own are not.
+            var text = string.Join("\n", item.GetMetadata("Text").Split('\n').Select(l => l.Trim())).Trim();
+            if (text.Length == 0 && item.ItemSpec == "Name")
+            {
+                text = DefaultName;
+            }
+
+            if (text.Length != 0)
+            {
+                lines.Add("  " + quote(item.ItemSpec) + ": " + quote(text));
+            }
+        }
+
+        var tags = (Tags ?? "").Split(';').Select(t => t.Trim()).Where(t => t.Length != 0).Select(quote);
+        lines.Add("  \"Tags\": [" + string.Join(", ", tags) + "]");
+        lines.Add("  \"ApiLevel\": " + ApiLevel);
+        var manifest = "{\n" + string.Join(",\n", lines) + "\n}\n";
+        if (!File.Exists(Path) || File.ReadAllText(Path) != manifest)
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path));
+            File.WriteAllText(Path, manifest);
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
 
   <!-- Hemisphere loads plugins/<Name>/<Name>.dll, so the folder is named after the assembly. Files already in the folder
        that the build does not make, such as the plugin's keys.json, are left alone. -->

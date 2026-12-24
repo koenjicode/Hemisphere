@@ -15,6 +15,12 @@
     <ProjectReference Include="$(PolarisStructsProject)" />
   </ItemGroup>
 
+  <!-- The API level plugins have to be built for (see PluginManifest). -->
+  <Import Project="..\..\sdk\Hemisphere.Plugin.Sdk\targets\Hemisphere.ApiLevel.props" />
+  <ItemGroup>
+    <AssemblyMetadata Include="HemisphereApiLevel" Value="$(HemisphereApiLevel)" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Reloaded.Hooks" Version="4.3.3" />
   </ItemGroup>

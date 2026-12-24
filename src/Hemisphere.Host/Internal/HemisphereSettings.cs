@@ -7,8 +7,8 @@ using Hemisphere.Plugin.Services;
 namespace Hemisphere.Host.Internal;
 
 /// <summary>
-/// Hemisphere's own entry at the top of the Options list, Hemisphere Settings. Its page holds Plugin Settings (does nothing
-/// yet) and Developer Settings, a sub page with Hot Reloading (applies at once) and Log Console (the <c>Console</c> key of
+/// Hemisphere's own entry at the top of the Options list, Hemisphere Settings. Its page holds Plugin Settings (opens
+/// <see cref="PluginInstallerScreen"/>) and Developer Settings, a sub page with Hot Reloading (applies at once) and Log Console (the <c>Console</c> key of
 /// <c>Hemisphere.ini</c>, read by the native loader at startup). Leaving Developer Settings with a setting that only applies at
 /// startup changed offers to quit the game.
 /// </summary>
@@ -28,6 +28,8 @@ internal static class HemisphereSettings
         ModalHooks modal,
         Framework.Framework framework,
         PluginManager plugins,
+        IWidgets widgets,
+        Func<bool> isOnline,
         string hemisphereDirectory,
         bool canHotReload)
     {
@@ -67,7 +69,8 @@ internal static class HemisphereSettings
         options.AddRow(settings.Key, new OptionButtonOptions
         {
             Text = "Plugin Settings",
-            Description = "Not available yet.",
+            Description = "Enable, disable and configure your plugins.",
+            OnPressed = () => widgets.Show(new PluginInstallerScreen(widgets, plugins, modal, log, isOnline)),
         }, log);
 
         options.AddRow(settings.Key, new OptionButtonOptions

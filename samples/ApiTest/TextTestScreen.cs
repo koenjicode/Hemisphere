@@ -4,7 +4,7 @@ using Hemisphere.Plugin.Services;
 namespace ApiTest;
 
 /// <summary>
-/// A plugin screen on a widget that is not the game's: <c>WBP_TextTest</c>, from <c>HemispherePakContent</c> in the game's
+/// A plugin screen on a widget that is not the game's: <c>WBP_UI_TextTest</c>, from <c>HemispherePakContent</c> in the game's
 /// <c>Paks/Mods</c> folder. It has one text, and its <c>RandomText</c> function puts a random line from a list in it: the top
 /// face button (Triangle, Y) calls it. The same line can come up twice in a row. Its entrance animation is its own, from its
 /// <c>Event Construct</c>; its closing one is its <c>PlayAnimOut</c> function.
@@ -13,7 +13,8 @@ internal sealed class TextTestScreen(IPluginLog log) : PluginScreen<int>
 {
     private int _calls;
 
-    public override string WidgetClass => "/Game/UI/Widget/Hemisphere/WBP_TextTest.WBP_TextTest_C";
+    public override string WidgetClass =>
+        "/Game/UI/Widget/Hemisphere/Internal/UI/Widget/Debug/WBP_UI_TextTest.WBP_UI_TextTest_C";
 
     /// <summary>The function in the widget that plays its closing animation. The animation's own name would do too.</summary>
     public override string? CloseAnimation => "PlayAnimOut";

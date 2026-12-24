@@ -52,6 +52,19 @@ internal sealed class Widgets : IWidgets, IDisposable, IOwnedReport
         _log.Info(text.ToString());
     }
 
+    public unsafe IWidget Create(string widgetClass)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(widgetClass);
+        _store.CheckUsable();
+        var type = WidgetHost.LoadClass(widgetClass);
+        if (type == null)
+        {
+            throw new InvalidOperationException($"The widget class '{widgetClass}' was not found.");
+        }
+
+        return WrapAddress((nint)WidgetHost.Create(type));
+    }
+
     public Task<TResult?> Show<TResult>(PluginScreen<TResult> screen, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(screen);

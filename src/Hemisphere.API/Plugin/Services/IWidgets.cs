@@ -37,6 +37,20 @@ public interface IWidgets : IHemisphereService
     /// version.</exception>
     void LogTree(IWidget widget);
 
+    /// <summary>Makes a new widget of a Blueprint, to put in a widget of a <see cref="PluginScreen{TResult}"/>. It is on no
+    /// screen until it is added to a panel there, which has to happen in the same frame, or the game may delete it:
+    /// <code>
+    /// var tab = Widgets.Create("/Game/UI/Widget/.../WBP_Example.WBP_Example_C");
+    /// screen.Widget.Get&lt;IWidget&gt;("Tabs")?.Call("AddChildToHorizontalBox", tab);
+    /// </code></summary>
+    /// <param name="widgetClass">The path of its class, as for <see cref="PluginScreen.WidgetClass"/>.</param>
+    /// <returns>The widget. It goes away with the widget it was added to.</returns>
+    /// <remarks>Call it from a screen's own methods, such as <see cref="PluginScreen{TResult}.OnOpenAsync"/>, and not from a
+    /// menu's handlers, where the game can't load assets. The first time, the game waits until the class is loaded.</remarks>
+    /// <exception cref="InvalidOperationException">Not on the game thread, there is no such class, or the widgets are not
+    /// available on this game version.</exception>
+    IWidget Create(string widgetClass);
+
     /// <summary>Shows a plugin's screen on top of the menu that asked, until it closes. See
     /// <see cref="PluginScreen{TResult}"/>. From an open screen of the same plugin, it takes that one's place until it
     /// closes.</summary>

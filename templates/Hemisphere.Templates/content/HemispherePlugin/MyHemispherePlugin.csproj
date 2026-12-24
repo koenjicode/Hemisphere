@@ -3,6 +3,10 @@
   <!-- Hemisphere.Plugin.Sdk sets up the rest: net10.0 x64, loadable as a plugin, and Hemisphere.API and PolarisStructs to
        compile against (the game's copies are used at run time). -->
   <PropertyGroup>
+    <!-- Shown on the Hemisphere Plugins page. An icon.png next to this file is the plugin's picture. -->
+    <Name>MyHemispherePlugin</Name>
+    <Author></Author>
+    <Punchline></Punchline>
     <Description>A Hemisphere plugin.</Description>
 <!--#if (hasGameDir) -->
     <!-- Each build copies the plugin to <this folder>\Polaris\Binaries\Win64\Hemisphere\plugins\MyHemispherePlugin. -->

@@ -4,7 +4,7 @@ using Hemisphere.Plugin.Services;
 namespace ApiTest;
 
 /// <summary>
-/// Going back on Hemisphere's own widget, <c>WBP_TextTest</c>, whose one text shows where the player is. The top face button
+/// Going back on Hemisphere's own widget, <c>WBP_UI_TextTest</c>, whose one text shows where the player is. The top face button
 /// opens a level, up to three; select opens a modal, and the left face button shows a second screen of the same kind. Back
 /// closes one level at a time. At the root it asks before it leaves, on the first screen only.
 /// </summary>
@@ -17,7 +17,8 @@ internal sealed class LevelTestScreen(IPluginLog log, IModalGui modals, IWidgets
     private int _backs;
     private bool _isAsking;
 
-    public override string WidgetClass => "/Game/UI/Widget/Hemisphere/WBP_TextTest.WBP_TextTest_C";
+    public override string WidgetClass =>
+        "/Game/UI/Widget/Hemisphere/Internal/UI/Widget/Debug/WBP_UI_TextTest.WBP_UI_TextTest_C";
 
     public override string? CloseAnimation => "PlayAnimOut";
 

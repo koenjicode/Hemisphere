@@ -2,6 +2,9 @@
 
   <!-- Built like any plugin; see samples/Directory.Build.props. -->
   <PropertyGroup>
+    <Name>API Test</Name>
+    <Author>Hemisphere</Author>
+    <Punchline>Tries out the Hemisphere API.</Punchline>
     <Description>Tries out the Hemisphere API in the game and logs the results.</Description>
   </PropertyGroup>
 

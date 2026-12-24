@@ -18,6 +18,15 @@ public interface IHemispherePluginInterface : IServiceProvider
     string GetPluginDirectory { get; }
 
     /// <summary>
+    /// Opens the plugin's settings, when the player chooses Plugin Settings on the Hemisphere Plugins page. Set it in
+    /// <see cref="IHemispherePlugin.Initialize"/>; without it the plugin has no such option. It is usually a screen of the
+    /// plugin's own, which takes the page's place until it closes:
+    /// <code>pluginInterface.OpenSettings = () => Widgets.Show(new MySettingsScreen());</code>
+    /// </summary>
+    /// <remarks>Called on the game thread. The page takes no buttons until the task completes.</remarks>
+    Func<Task>? OpenSettings { get; set; }
+
+    /// <summary>
     /// Saves a value under a key, replacing the one it had. Keys belong to this plugin, so other plugins can use the same
     /// names, and they are kept between game starts, in <c>keys.json</c> in the plugin's folder.
     /// </summary>

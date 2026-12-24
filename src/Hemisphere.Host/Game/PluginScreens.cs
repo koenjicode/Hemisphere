@@ -5,6 +5,9 @@ using PolarisStructs.Unreal.CoreUObject;
 
 namespace Hemisphere.Host.Framework;
 
+/// <summary>A screen of Hemisphere's own that plugins' screens can be shown from, such as the plugin list.</summary>
+internal interface IHostScreen;
+
 /// <summary>
 /// Host-wide side of <see cref="IWidgets.Show{TResult}"/>: runs a <see cref="PluginScreen{TResult}"/> the way the game runs
 /// its own sub screens (+5F12710): hide the menu that asked and hold it still, create the widget, drive it every frame until
@@ -30,7 +33,8 @@ internal sealed class PluginScreens(
 
     /// <summary>Shows a screen, on top of the menu that asked or in place of the plugin's screen that is open.</summary>
     /// <param name="screen">The screen.</param>
-    /// <param name="owner">The plugin's side, to keep one plugin from opening screens from another's.</param>
+    /// <param name="owner">The plugin's side, to keep one plugin from opening screens from another's. Any plugin can from an
+    /// <see cref="IHostScreen"/>.</param>
     /// <param name="wrap">Makes the plugin's <see cref="IWidget"/> for the created widget.</param>
     /// <param name="log">The plugin's log.</param>
     /// <param name="cancellation">Ends the screen at once.</param>
@@ -44,7 +48,7 @@ internal sealed class PluginScreens(
 
         var path = screen.WidgetClass;
         ArgumentException.ThrowIfNullOrEmpty(path, nameof(screen.WidgetClass));
-        if (_top is not { } previous || previous.Owner != owner)
+        if (_top is not { } previous || (previous.Owner != owner && previous.Screen is not IHostScreen))
         {
             return overlay.Show(session => Run(screen, path, owner, wrap, log, session, null, cancellation), cancellation);
         }
