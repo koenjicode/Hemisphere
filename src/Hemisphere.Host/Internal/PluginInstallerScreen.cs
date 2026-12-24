@@ -12,7 +12,7 @@ namespace Hemisphere.Host.Internal;
 /// fills with a <c>WBP_UI_PluginInstaller_Entry</c> for each plugin.
 /// <para>
 /// Installed Plugins lists the plugin folders. Up and down (or the mouse) select one, and select opens its options: enable or
-/// disable it, and its own settings. Downloadable Plugins has no content yet, and can only be chosen while the game is online.
+/// disable it, and its own settings. Downloadable Plugins has no content yet, so it is disabled.
 /// </para>
 /// </summary>
 internal sealed class PluginInstallerScreen(
@@ -23,6 +23,7 @@ internal sealed class PluginInstallerScreen(
         "/Game/UI/Widget/Hemisphere/Internal/UI/Widget/PluginInstaller/WBP_UI_PluginInstaller_Entry.WBP_UI_PluginInstaller_Entry_C";
     private const float DisabledOpacity = 0.4f;
     private const int InstalledTab = 0;
+    private const bool HasDownloads = false; // Downloadable Plugins has nothing to show yet, so its tab stays disabled
 
     private static readonly byte[] White = MemoryMarshal.AsBytes<float>([1f, 1f, 1f, 1f]).ToArray(); // an FLinearColor
 
@@ -333,7 +334,7 @@ internal sealed class PluginInstallerScreen(
 
     private void UpdateTabs()
     {
-        var online = isOnline();
+        var online = HasDownloads && isOnline();
         foreach (var tab in _tabs)
         {
             var isEnabled = online || !tab.NeedsOnline;
