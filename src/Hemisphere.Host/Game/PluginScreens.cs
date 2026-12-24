@@ -21,7 +21,8 @@ internal interface IHostScreen;
 /// </summary>
 internal sealed class PluginScreens(
     Framework framework, GameOverlay overlay, ModalHooks modals, PadReader pad, NavBarHooks navBar, WidgetStore widgets,
-    MainMenuFade mainMenu, Func<GameScreen> currentScreen, Func<nint> optionsPageWidget)
+    MainMenuFade mainMenu, Func<GameScreen> currentScreen, Func<nint> optionsPageWidget,
+    Func<bool> isOptionsEntryScreen)
 {
     private const int FadeTimeoutTicks = 90;
     private const int ReleaseTicks = 2; // so the press that closed a modal or another screen doesn't reach the screen
@@ -111,7 +112,7 @@ internal sealed class PluginScreens(
             context = new Context<TResult>(framework, modals, pad, navBar, screen, previous?.Screen, widget, wrap(widget), shown,
                 () => session.CanGoOn && IsAlive(widget, objectIndex), cancellation);
             open = new OpenScreen(screen, owner, session, context.Widget, zOrder, () => context.IsClosing,
-                name => context.PlayAnimation(name), context.Ending);
+                (name, isReversed) => isReversed ? context.PlayAnimationReversed(name) : context.PlayAnimation(name), context.Ending);
             _top = open;
             Logger.Info($"Screens: opened {name} ({path}){(previous is null ? "" : $" from {previous.Screen.GetType().Name}")}.");
 
@@ -231,6 +232,18 @@ internal sealed class PluginScreens(
     /// <returns>The hidden menu; null when there is nothing to bring back.</returns>
     private async Task<Caller?> HideCaller()
     {
+        if (isOptionsEntryScreen())
+        {
+            // The game has taken the Options list out already, and makes a new one when the screen is gone. Only its description
+            // is still there.
+            mainMenu.FadeDescriptionBar(false);
+            return new Caller(() =>
+            {
+                mainMenu.FadeDescriptionBar(true);
+                return Task.CompletedTask;
+            });
+        }
+
         var page = FindOptionsPage();
         if (modals.HideMenu?.Invoke() is { } showPage)
         {
@@ -281,10 +294,12 @@ internal sealed class PluginScreens(
     /// come back with; it would stay faded out otherwise.</summary>
     private async Task<Caller> HidePrevious(OpenScreen previous)
     {
-        var (opening, closing) = (previous.Screen.OpenAnimation, previous.Screen.CloseAnimation);
+        var isReversed = previous.Screen.ClosesInReverse;
+        var opening = previous.Screen.OpenAnimation;
+        var closing = isReversed ? opening : previous.Screen.CloseAnimation;
         if (!string.IsNullOrEmpty(opening) && !string.IsNullOrEmpty(closing))
         {
-            await previous.Play(closing);
+            await previous.Play(closing, isReversed);
         }
 
         var visibility = previous.Widget.IsValid ? previous.Widget.Call<int>("GetVisibility") : 0;
@@ -299,7 +314,7 @@ internal sealed class PluginScreens(
             previous.Widget.Call("SetVisibility", visibility);
             if (!string.IsNullOrEmpty(opening))
             {
-                await previous.Play(opening);
+                await previous.Play(opening, false);
             }
         });
     }
@@ -355,7 +370,7 @@ internal sealed class PluginScreens(
 
     /// <summary>A screen whose widget is there, for the one it may show.</summary>
     private sealed record OpenScreen(PluginScreen Screen, object Owner, GameOverlay.Session Session, IWidget Widget, int ZOrder,
-        Func<bool> IsClosing, Func<string, Task> Play, CancellationToken Ending)
+        Func<bool> IsClosing, Func<string, bool, Task> Play, CancellationToken Ending)
     {
         /// <summary>The last screen shown from this one.</summary>
         public Task? Next { get; set; }
@@ -523,7 +538,11 @@ internal sealed class PluginScreens(
             }
         }
 
-        public override async Task<bool> PlayAnimation(string name, int maxFrames = 180)
+        public override Task<bool> PlayAnimation(string name, int maxFrames = 180) => PlayAnimation(name, maxFrames, false);
+
+        public override Task<bool> PlayAnimationReversed(string name, int maxFrames = 180) => PlayAnimation(name, maxFrames, true);
+
+        private async Task<bool> PlayAnimation(string name, int maxFrames, bool isReversed)
         {
             ArgumentException.ThrowIfNullOrEmpty(name);
             if (!Check())
@@ -531,9 +550,9 @@ internal sealed class PluginScreens(
                 return false;
             }
 
-            if (Start(name) is not { } isPlaying)
+            if (Start(name, isReversed) is not { } isPlaying)
             {
-                Logger.Warning($"Screens: {Widget} has no animation or function '{name}'.");
+                Logger.Warning($"Screens: {Widget} has no animation {(isReversed ? "" : "or function ")}'{name}'.");
                 return false;
             }
 
@@ -543,16 +562,16 @@ internal sealed class PluginScreens(
 
         /// <summary>Starts an animation, or calls the function that does.</summary>
         /// <returns>What tells whether it still plays; null when the widget has neither.</returns>
-        private unsafe Func<bool>? Start(string name)
+        private unsafe Func<bool>? Start(string name, bool isReversed)
         {
             var animation = WidgetHost.FindAnimation((UObject*)address, name);
             if (animation != 0)
             {
-                WidgetHost.PlayAnimation((UObject*)address, animation);
+                WidgetHost.PlayAnimation((UObject*)address, animation, isReversed);
                 return () => WidgetHost.IsPlaying((UObject*)address, animation);
             }
 
-            if (((UObject*)address)->FindFunction(name) == null)
+            if (isReversed || ((UObject*)address)->FindFunction(name) == null)
             {
                 return null;
             }

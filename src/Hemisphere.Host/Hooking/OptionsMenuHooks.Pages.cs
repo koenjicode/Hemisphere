@@ -24,6 +24,8 @@ namespace Hemisphere.Host.Hooking;
 /// <item>The page is the game's own page window (create, set page, frame in; frame out with the title wipe), built from a page record
 /// Hemisphere serves for the length of the build. Every row is a plugin row, so Hemisphere moves the cursor and handles the
 /// pad itself, from the engine tick. Cancel tells the stub to close the page.</item>
+/// <item>An entry can open a screen of Hemisphere's in place of a page (<see cref="PluginPage.OpenScreen"/>): the stub then only
+/// waits, with the list gone, until the screen has closed.</item>
 /// </list>
 /// Layouts from static analysis of the 3.03 build; the signatures match 3.03 and 3.03.05.
 /// </summary>
@@ -42,10 +44,10 @@ internal sealed unsafe partial class OptionsMenuHooks
 
     private const int PageStubCode = 0x60;
     private const int PageStubDispatch = 0x60;
-    private const int PageStubRun = 0xB0;
-    private const int PageStubEnd = 0x1B8;
-    private const int PageStubNoPage = 0x1C0;      // bit per entry number: the entry opens no page
-    private const int PageStubSize = 0x1E0;
+    private const int PageStubRun = 0x90;
+    private const int PageStubEnd = 0x1CF;
+    private const int PageStubScreens = 0x1D0;     // bit per entry number: the entry opens a screen, not a page
+    private const int PageStubSize = 0x1F0;
     private const int PageStubUnwindInfo = 0x4C;
     private const int UnknownEntryReturn = 0x19;     // from the patched branch to the scene's check of its result
 
@@ -55,6 +57,12 @@ internal sealed unsafe partial class OptionsMenuHooks
         Opening,
         Open,
         Closing,
+
+        /// <summary>An entry of a screen was picked: the stub waits, and Hemisphere has to open the screen.</summary>
+        Screen,
+
+        /// <summary>Hemisphere has seen it; the stub waits on until <see cref="PageStubState.Open"/> is 0.</summary>
+        ScreenOpen,
     }
 
     /// <summary>What the stub reads and writes; its code comes right after.</summary>
@@ -97,8 +105,9 @@ internal sealed unsafe partial class OptionsMenuHooks
         public required IPluginLog Log { get; init; }
         public bool Removed { get; set; }
 
-        /// <summary>False for an entry that opens nothing yet: choosing it shows the list again.</summary>
-        public bool OpensPage { get; init; } = true;
+        /// <summary>For an entry that shows a screen in place of a page: opens it, once the list is gone. The list comes back
+        /// when the task ends.</summary>
+        public Func<Task>? OpenScreen { get; init; }
 
         /// <summary>The page this one opens from; null for an entry of the Options list. Cancel goes back to it.</summary>
         public PluginPage? Parent { get; init; }
@@ -134,6 +143,7 @@ internal sealed unsafe partial class OptionsMenuHooks
     private nint _buttonHelp;     // address of the button help manager's pointer variable
     private bool _loggedWindow;
     private int _strayTicks;
+    private int _entryScreenRun;
 
     /// <summary>A plugin page opened, by its key. Raised on the game thread.</summary>
     public event Action<string>? PageOpened;
@@ -159,83 +169,91 @@ internal sealed unsafe partial class OptionsMenuHooks
             0x2D, 0x00, 0x4D, 0x45, 0x48,                                // 062 sub eax, 48454D00h
             0x3D, 0x00, 0x01, 0x00, 0x00,                                // 067 cmp eax, 100h
             0x72, 0x0D,                                                  // 06C jb plugin
-            0xC7, 0x43, 0x2C, 0x30, 0x00, 0x00, 0x00,                    // 06E mov dword [rbx+2Ch], 30h
+            0xC7, 0x43, 0x2C, 0x30, 0x00, 0x00, 0x00,                    // 06E mov [rbx+2Ch], 30h
             0xFF, 0x25, 0x9D, 0xFF, 0xFF, 0xFF,                          // 075 jmp [Back]
-            0x0F, 0xA3, 0x05, 0x3E, 0x01, 0x00, 0x00,                    // 07B bt [NoPage], eax
-            0x48, 0x8B, 0x43, 0x20,                                      // 082 mov rax, [rbx+20h]
-            0x89, 0x78, 0x60,                                            // 086 mov [rax+60h], edi
-            0x72, 0x10,                                                  // 089 jc back
-            0x48, 0x8B, 0xCE,                                            // 08B mov rcx, rsi
-            0x8B, 0xD7,                                                  // 08E mov edx, edi
-            0xFF, 0x35, 0x82, 0xFF, 0xFF, 0xFF,                          // 090 push qword [Back]
-            0xE9, 0x15, 0x00, 0x00, 0x00,                                // 096 jmp run
-            0xFF, 0x25, 0x77, 0xFF, 0xFF, 0xFF,                          // 09B jmp [Back]
-            0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,              // 0A1
-            0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,                    // 0A9
+            0x48, 0x8B, 0x43, 0x20,                                      // 07B mov rax, [rbx+20h]
+            0x89, 0x78, 0x60,                                            // 07F mov [rax+60h], edi
+            0x48, 0x8B, 0xCE,                                            // 082 mov rcx, rsi
+            0x8B, 0xD7,                                                  // 085 mov edx, edi
+            0xFF, 0x35, 0x8B, 0xFF, 0xFF, 0xFF,                          // 087 push [Back]
+            0xEB, 0x01,                                                  // 08D jmp run
+            0x90,                                                        // 08F nop
             // run(fiber, page id); after a page closes it opens [Next] in its place when that is set
-            0x53,                                                        // 0B0 push rbx
-            0x56,                                                        // 0B1 push rsi
-            0x57,                                                        // 0B2 push rdi
-            0x48, 0x83, 0xEC, 0x20,                                      // 0B3 sub rsp, 20h
-            0x48, 0x8B, 0xF1,                                            // 0B7 mov rsi, rcx
-            0x8B, 0xFA,                                                  // 0BA mov edi, edx
-            0x48, 0x89, 0x35, 0x65, 0xFF, 0xFF, 0xFF,                    // 0BC mov [Fiber], rsi
-            0x89, 0x3D, 0x67, 0xFF, 0xFF, 0xFF,                          // 0C3 mov [PageId], edi
-            0xC7, 0x05, 0x61, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00,  // 0C9 mov dword [Open], 1
-            0xC7, 0x05, 0x5B, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00,  // 0D3 mov dword [Phase], Opening
-            0xB9, 0xC0, 0x01, 0x00, 0x00,                                // 0DD mov ecx, 1C0h
-            0xFF, 0x15, 0x20, 0xFF, 0xFF, 0xFF,                          // 0E2 call [Alloc]
-            0x48, 0x85, 0xC0,                                            // 0E8 test rax, rax
-            0x0F, 0x84, 0x90, 0x00, 0x00, 0x00,                          // 0EB je done
-            0x48, 0x8B, 0xC8,                                            // 0F1 mov rcx, rax
-            0xFF, 0x15, 0x16, 0xFF, 0xFF, 0xFF,                          // 0F4 call [Construct]
-            0x48, 0x8B, 0xD8,                                            // 0FA mov rbx, rax
-            0x48, 0x89, 0x1D, 0x1C, 0xFF, 0xFF, 0xFF,                    // 0FD mov [Window], rbx
+            0x53,                                                        // 090 push rbx
+            0x56,                                                        // 091 push rsi
+            0x57,                                                        // 092 push rdi
+            0x48, 0x83, 0xEC, 0x20,                                      // 093 sub rsp, 20h
+            0x48, 0x8B, 0xF1,                                            // 097 mov rsi, rcx
+            0x8B, 0xFA,                                                  // 09A mov edi, edx
+            0x48, 0x89, 0x35, 0x85, 0xFF, 0xFF, 0xFF,                    // 09C mov [Fiber], rsi
+            0x89, 0x3D, 0x87, 0xFF, 0xFF, 0xFF,                          // 0A3 mov [PageId], edi
+            0xC7, 0x05, 0x81, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00,  // 0A9 mov [Open], 1
+            0xC7, 0x05, 0x7B, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00,  // 0B3 mov [Phase], Opening
+            0x8B, 0xC7,                                                  // 0BD mov eax, edi
+            0x2D, 0x00, 0x4D, 0x45, 0x48,                                // 0BF sub eax, 48454D00h
+            0x0F, 0xA3, 0x05, 0x05, 0x01, 0x00, 0x00,                    // 0C4 bt [Screens], eax
+            0x0F, 0x82, 0xBF, 0x00, 0x00, 0x00,                          // 0CB jc screen
+            0xB9, 0xC0, 0x01, 0x00, 0x00,                                // 0D1 mov ecx, 1C0h
+            0xFF, 0x15, 0x2C, 0xFF, 0xFF, 0xFF,                          // 0D6 call [Alloc]
+            0x48, 0x85, 0xC0,                                            // 0DC test rax, rax
+            0x0F, 0x84, 0xCE, 0x00, 0x00, 0x00,                          // 0DF je done
+            0x48, 0x8B, 0xC8,                                            // 0E5 mov rcx, rax
+            0xFF, 0x15, 0x22, 0xFF, 0xFF, 0xFF,                          // 0E8 call [Construct]
+            0x48, 0x8B, 0xD8,                                            // 0EE mov rbx, rax
+            0x48, 0x89, 0x1D, 0x28, 0xFF, 0xFF, 0xFF,                    // 0F1 mov [Window], rbx
+            0x48, 0x8B, 0xCB,                                            // 0F8 mov rcx, rbx
+            0x48, 0x8B, 0xD6,                                            // 0FB mov rdx, rsi
+            0x48, 0x8B, 0x03,                                            // 0FE mov rax, [rbx]
+            0xFF, 0x50, 0x10,                                            // 101 call [rax+10h]  ; open
             0x48, 0x8B, 0xCB,                                            // 104 mov rcx, rbx
-            0x48, 0x8B, 0xD6,                                            // 107 mov rdx, rsi
-            0x48, 0x8B, 0x03,                                            // 10A mov rax, [rbx]
-            0xFF, 0x50, 0x10,                                            // 10D call [rax+10h]  ; open
-            0x48, 0x8B, 0xCB,                                            // 110 mov rcx, rbx
-            0x8B, 0xD7,                                                  // 113 mov edx, edi
-            0x45, 0x33, 0xC0,                                            // 115 xor r8d, r8d
-            0x48, 0x8B, 0x03,                                            // 118 mov rax, [rbx]
-            0xFF, 0x50, 0x20,                                            // 11B call [rax+20h]  ; set page
-            0x48, 0x8B, 0xCB,                                            // 11E mov rcx, rbx
-            0x48, 0x8B, 0xD6,                                            // 121 mov rdx, rsi
-            0x41, 0xB0, 0x01,                                            // 124 mov r8b, 1
-            0x48, 0x8B, 0x03,                                            // 127 mov rax, [rbx]
-            0xFF, 0x50, 0x30,                                            // 12A call [rax+30h]  ; frame in, with the title
-            0xC7, 0x05, 0x01, 0xFF, 0xFF, 0xFF, 0x02, 0x00, 0x00, 0x00,  // 12D mov dword [Phase], Open
-            0x83, 0x3D, 0xF6, 0xFE, 0xFF, 0xFF, 0x00,                    // 137 cmp dword [Open], 0
-            0x74, 0x10,                                                  // 13E je close
-            0x48, 0x8B, 0xCE,                                            // 140 mov rcx, rsi
-            0xBA, 0x01, 0x00, 0x00, 0x00,                                // 143 mov edx, 1
-            0xFF, 0x15, 0xB2, 0xFE, 0xFF, 0xFF,                          // 148 call [Wait]
-            0xEB, 0xE7,                                                  // 14E jmp wait
-            0xC7, 0x05, 0xDE, 0xFE, 0xFF, 0xFF, 0x03, 0x00, 0x00, 0x00,  // 150 mov dword [Phase], Closing
-            0x48, 0x8B, 0xCB,                                            // 15A mov rcx, rbx
-            0x48, 0x8B, 0xD6,                                            // 15D mov rdx, rsi
-            0x41, 0xB0, 0x01,                                            // 160 mov r8b, 1
-            0x48, 0x8B, 0x03,                                            // 163 mov rax, [rbx]
-            0xFF, 0x50, 0x38,                                            // 166 call [rax+38h]  ; frame out, with the title wipe
-            0x48, 0xC7, 0x05, 0xAC, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, // 169 mov qword [Window], 0
-            0x48, 0x8B, 0xCB,                                            // 174 mov rcx, rbx
-            0xBA, 0x01, 0x00, 0x00, 0x00,                                // 177 mov edx, 1
-            0x48, 0x8B, 0x03,                                            // 17C mov rax, [rbx]
-            0xFF, 0x10,                                                  // 17F call [rax]  ; delete
-            0x8B, 0x05, 0xB5, 0xFE, 0xFF, 0xFF,                          // 181 mov eax, [Next]
-            0x85, 0xC0,                                                  // 187 test eax, eax
-            0x74, 0x11,                                                  // 189 jz finish
-            0xC7, 0x05, 0xA7, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 18B mov dword [Next], 0
-            0x8B, 0xF8,                                                  // 195 mov edi, eax
-            0xE9, 0x20, 0xFF, 0xFF, 0xFF,                                // 197 jmp reopen
-            0xC7, 0x05, 0x8E, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 19C mov dword [Open], 0
-            0xC7, 0x05, 0x88, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 1A6 mov dword [Phase], Idle
-            0x48, 0x83, 0xC4, 0x20,                                      // 1B0 add rsp, 20h
-            0x5F,                                                        // 1B4 pop rdi
-            0x5E,                                                        // 1B5 pop rsi
-            0x5B,                                                        // 1B6 pop rbx
-            0xC3,                                                        // 1B7 ret
+            0x8B, 0xD7,                                                  // 107 mov edx, edi
+            0x45, 0x33, 0xC0,                                            // 109 xor r8d, r8d
+            0x48, 0x8B, 0x03,                                            // 10C mov rax, [rbx]
+            0xFF, 0x50, 0x20,                                            // 10F call [rax+20h]  ; set page
+            0x48, 0x8B, 0xCB,                                            // 112 mov rcx, rbx
+            0x48, 0x8B, 0xD6,                                            // 115 mov rdx, rsi
+            0x41, 0xB0, 0x01,                                            // 118 mov r8b, 1
+            0x48, 0x8B, 0x03,                                            // 11B mov rax, [rbx]
+            0xFF, 0x50, 0x30,                                            // 11E call [rax+30h]  ; frame in, with the title
+            0xC7, 0x05, 0x0D, 0xFF, 0xFF, 0xFF, 0x02, 0x00, 0x00, 0x00,  // 121 mov [Phase], Open
+            0x83, 0x3D, 0x02, 0xFF, 0xFF, 0xFF, 0x00,                    // 12B cmp [Open], 0
+            0x74, 0x10,                                                  // 132 je close
+            0x48, 0x8B, 0xCE,                                            // 134 mov rcx, rsi
+            0xBA, 0x01, 0x00, 0x00, 0x00,                                // 137 mov edx, 1
+            0xFF, 0x15, 0xBE, 0xFE, 0xFF, 0xFF,                          // 13C call [Wait]
+            0xEB, 0xE7,                                                  // 142 jmp wait
+            0xC7, 0x05, 0xEA, 0xFE, 0xFF, 0xFF, 0x03, 0x00, 0x00, 0x00,  // 144 mov [Phase], Closing
+            0x48, 0x8B, 0xCB,                                            // 14E mov rcx, rbx
+            0x48, 0x8B, 0xD6,                                            // 151 mov rdx, rsi
+            0x41, 0xB0, 0x01,                                            // 154 mov r8b, 1
+            0x48, 0x8B, 0x03,                                            // 157 mov rax, [rbx]
+            0xFF, 0x50, 0x38,                                            // 15A call [rax+38h]  ; frame out, with the title wipe
+            0x48, 0xC7, 0x05, 0xB8, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, // 15D mov [Window], 0
+            0x48, 0x8B, 0xCB,                                            // 168 mov rcx, rbx
+            0xBA, 0x01, 0x00, 0x00, 0x00,                                // 16B mov edx, 1
+            0x48, 0x8B, 0x03,                                            // 170 mov rax, [rbx]
+            0xFF, 0x10,                                                  // 173 call [rax]  ; delete
+            0x8B, 0x05, 0xC1, 0xFE, 0xFF, 0xFF,                          // 175 mov eax, [Next]
+            0x85, 0xC0,                                                  // 17B test eax, eax
+            0x74, 0x34,                                                  // 17D je done
+            0xC7, 0x05, 0xB3, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 17F mov [Next], 0
+            0x8B, 0xF8,                                                  // 189 mov edi, eax
+            0xE9, 0x0C, 0xFF, 0xFF, 0xFF,                                // 18B jmp reopen
+            // an entry of a screen: no page, only wait until Hemisphere has closed the screen
+            0xC7, 0x05, 0x9E, 0xFE, 0xFF, 0xFF, 0x04, 0x00, 0x00, 0x00,  // 190 mov [Phase], Screen
+            0x83, 0x3D, 0x93, 0xFE, 0xFF, 0xFF, 0x00,                    // 19A cmp [Open], 0
+            0x74, 0x10,                                                  // 1A1 je done
+            0x48, 0x8B, 0xCE,                                            // 1A3 mov rcx, rsi
+            0xBA, 0x01, 0x00, 0x00, 0x00,                                // 1A6 mov edx, 1
+            0xFF, 0x15, 0x4F, 0xFE, 0xFF, 0xFF,                          // 1AB call [Wait]
+            0xEB, 0xE7,                                                  // 1B1 jmp wait for screen
+            0xC7, 0x05, 0x77, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 1B3 mov [Open], 0
+            0xC7, 0x05, 0x71, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 1BD mov [Phase], Idle
+            0x48, 0x83, 0xC4, 0x20,                                      // 1C7 add rsp, 20h
+            0x5F,                                                        // 1CB pop rdi
+            0x5E,                                                        // 1CC pop rsi
+            0x5B,                                                        // 1CD pop rbx
+            0xC3,                                                        // 1CE ret
         ];
 
         // The game cancels a fiber by throwing a C++ exception out of the wait, which has to pass through run.
@@ -296,7 +314,7 @@ internal sealed unsafe partial class OptionsMenuHooks
 
     // ---- Registry (any thread) ----
 
-    public PluginPage? AddPage(OptionPageOptions options, IPluginLog log, bool opensPage = true, PluginPage? parent = null)
+    public PluginPage? AddPage(OptionPageOptions options, IPluginLog log, Func<Task>? openScreen = null, PluginPage? parent = null)
     {
         lock (_gate)
         {
@@ -307,7 +325,7 @@ internal sealed unsafe partial class OptionsMenuHooks
                 return null;
             }
 
-            var page = new PluginPage { Number = number, TextId = _nextRowId++, Options = options, Log = log, OpensPage = opensPage, Parent = parent };
+            var page = new PluginPage { Number = number, TextId = _nextRowId++, Options = options, Log = log, OpenScreen = openScreen, Parent = parent };
             _texts[page.TextId * 2] = options.Title;
             _texts[page.TextId * 2 + 1] = options.Description;
             _pages = [.. _pages, page];
@@ -392,12 +410,12 @@ internal sealed unsafe partial class OptionsMenuHooks
             _topRowsDirty = false;
         }
 
-        // The stub skips the page of entries whose bit is set.
-        var noPage = (byte*)_pageStub + PageStubNoPage;
-        new Span<byte>(noPage, 32).Clear();
-        foreach (var page in pages.Where(p => !p.OpensPage))
+        // The stub opens no page for entries whose bit is set.
+        var screens = (byte*)_pageStub + PageStubScreens;
+        new Span<byte>(screens, 32).Clear();
+        foreach (var page in pages.Where(static p => p.OpenScreen is not null))
         {
-            noPage[page.Number >> 3] |= (byte)(1 << (page.Number & 7));
+            screens[page.Number >> 3] |= (byte)(1 << (page.Number & 7));
         }
 
         var old = _topRows;
@@ -571,6 +589,11 @@ internal sealed unsafe partial class OptionsMenuHooks
             return;
         }
 
+        if (_pageStub->Phase == PagePhase.Screen)
+        {
+            OpenEntryScreen();
+        }
+
         if (_pageStub->Phase != PagePhase.Open)
         {
             _shownPage = null;
@@ -684,6 +707,58 @@ internal sealed unsafe partial class OptionsMenuHooks
         else if ((pressed & decide) != 0)
         {
             Press(session, row, at);
+        }
+    }
+
+    /// <summary>Whether a screen that an entry of the list opened is on screen, or on its way in or out. The list is gone
+    /// then. Game thread.</summary>
+    public bool IsEntryScreenOpen => _pageStub != null && _pageStub->Phase == PagePhase.ScreenOpen;
+
+    /// <summary>Opens the screen of the entry that was picked. Whatever happens to it, the stub has to be let go in the end, or
+    /// the list never comes back.</summary>
+    private void OpenEntryScreen()
+    {
+        _pageStub->Phase = PagePhase.ScreenOpen;
+        var run = ++_entryScreenRun; // the game can end the fiber while the screen is open, and the player pick another entry
+        if (FindPage(_pageStub->PageId) is not { OpenScreen: { } open } page)
+        {
+            CloseEntryScreen(run); // the entry went away while the list was on screen
+            return;
+        }
+
+        Logger.Info($"Options: opening the screen of '{page.Options.Title.Resolve()}'.");
+        Task task;
+        _modal!.CallingScreenFiber = _pageStub->Fiber; // the screen holds the Options scene still
+        try
+        {
+            task = open() ?? Task.CompletedTask;
+        }
+        catch (Exception ex)
+        {
+            task = Task.FromException(ex);
+        }
+        finally
+        {
+            _modal.CallingScreenFiber = 0;
+        }
+
+        task.ContinueWith(done =>
+        {
+            if (done.IsFaulted)
+            {
+                page.Log.Error($"The screen of '{page.Options.Title.Resolve()}' failed.", done.Exception);
+            }
+
+            _framework!.RunOnGameThread(() => CloseEntryScreen(run));
+        }, TaskScheduler.Default);
+    }
+
+    private void CloseEntryScreen(int run)
+    {
+        if (run == _entryScreenRun && _pageStub->Phase == PagePhase.ScreenOpen)
+        {
+            _pageStub->Open = 0;
+            _pageStub->Phase = PagePhase.Idle; // the stub does this too, unless the game ended its fiber
         }
     }
 

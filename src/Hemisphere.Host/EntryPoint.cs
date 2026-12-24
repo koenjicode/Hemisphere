@@ -159,7 +159,8 @@ public static class EntryPoint
         };
         _mainMenuHooks.Overlay = overlay;
         var screens = new PluginScreens(_framework, overlay, _modalHooks, _padReader, _navBarHooks, widgets, mainMenuFade,
-            () => _gameFlowHooks.CurrentScreen, () => _optionsMenuHooks?.TopPageWidget ?? 0);
+            () => _gameFlowHooks.CurrentScreen, () => _optionsMenuHooks?.TopPageWidget ?? 0,
+            () => _optionsMenuHooks?.IsEntryScreenOpen ?? false);
         _practiceMenuHooks = new PracticeMenuHooks();
         _practiceMenuHooks.Install(scanner, _mainMenuHooks, _modalHooks, overlay, _framework, () => _gameFlowHooks.CurrentScreen);
 

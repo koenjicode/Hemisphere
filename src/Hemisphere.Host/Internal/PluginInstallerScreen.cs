@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Plugins;
@@ -7,8 +8,8 @@ namespace Hemisphere.Host.Internal;
 
 /// <summary>
 /// The Hemisphere Plugins page, on Hemisphere's own widget <c>WBP_UI_PluginInstaller</c> from <c>HemispherePakContent</c>. The
-/// widget has an empty row, <c>Tabs</c>, and an empty scroll box, <c>List</c>, which this fills with the game's friend list tabs
-/// and rows. <c>TB_Description</c> and <c>TB_Downloads</c>, for the selected plugin, may be missing.
+/// widget has an empty row, <c>Tabs</c>, which this fills with the game's friend list tabs, and a scroll box, <c>List</c>, which it
+/// fills with a <c>WBP_UI_PluginInstaller_Entry</c> for each plugin.
 /// <para>
 /// Installed Plugins lists the plugin folders. Up and down (or the mouse) select one, and select opens its options: enable or
 /// disable it, and its own settings. Downloadable Plugins has no content yet, and can only be chosen while the game is online.
@@ -18,14 +19,16 @@ internal sealed class PluginInstallerScreen(
     IWidgets widgets, PluginManager plugins, ModalHooks modals, IPluginLog log, Func<bool> isOnline) : PluginScreen<bool>, IHostScreen
 {
     private const string TabClass = "/Game/UI/Widget/LobbyCommunity/WBP_UI_Lobby_FL_Tab_Button.WBP_UI_Lobby_FL_Tab_Button_C";
-    private const string RowClass = "/Game/UI/Widget/LobbyCommunity/WBP_UI_Lobby_Friend_List_Button.WBP_UI_Lobby_Friend_List_Button_C";
+    private const string RowClass =
+        "/Game/UI/Widget/Hemisphere/Internal/UI/Widget/PluginInstaller/WBP_UI_PluginInstaller_Entry.WBP_UI_PluginInstaller_Entry_C";
     private const float DisabledOpacity = 0.4f;
     private const int InstalledTab = 0;
+
+    private static readonly byte[] White = MemoryMarshal.AsBytes<float>([1f, 1f, 1f, 1f]).ToArray(); // an FLinearColor
 
     private readonly List<Tab> _tabs = [];
     private readonly List<Row> _rows = [];
     private IWidget? _list;
-    private IWidget? _description;
     private int _selectedTab;
     private int _selectedRow = -1;
     private int _hoveredRow = -1;
@@ -34,17 +37,19 @@ internal sealed class PluginInstallerScreen(
     public override string WidgetClass =>
         "/Game/UI/Widget/Hemisphere/Internal/UI/Widget/PluginInstaller/WBP_UI_PluginInstaller.WBP_UI_PluginInstaller_C";
 
+    public override string? OpenAnimation => "FadeIn";
+
+    public override bool ClosesInReverse => true;
+
     public override async Task OnOpenAsync(ScreenContext<bool> screen)
     {
+        screen.Widget.Call("SetRenderOpacity", 0f); // the animation's first frame comes a frame after it starts
         var tabs = screen.Widget.Get<IWidget>("Tabs") ?? throw new InvalidOperationException("The widget's Tabs is empty.");
         AddTab(tabs, "Installed Plugins", needsOnline: false);
         AddTab(tabs, "Downloadable Plugins", needsOnline: true);
         UpdateTabs();
         ShowSelected(_tabs[_selectedTab], true);
 
-        _description = screen.Widget.FindPart("TB_Description");
-        SetText(_description, "");
-        SetText(screen.Widget.FindPart("TB_Downloads"), "");
         _list = screen.Widget.FindPart("List");
         if (_list is null)
         {
@@ -52,17 +57,17 @@ internal sealed class PluginInstallerScreen(
         }
         else
         {
-            foreach (var plugin in plugins.GetInstalled())
-            {
-                var widget = widgets.Create(RowClass);
-                _list.Call("AddChild", widget);
-                _rows.Add(new Row(plugin, widget));
-            }
-
-            await FillRows(screen);
+            FillList(_list);
         }
 
-        await base.OnOpenAsync(screen);
+        var entrance = base.OnOpenAsync(screen);
+        await screen.NextFrame();
+        if (!screen.Ending.IsCancellationRequested)
+        {
+            screen.Widget.Call("SetRenderOpacity", 1f);
+        }
+
+        await entrance;
     }
 
     public override void OnDecide(ScreenContext<bool> screen)
@@ -79,11 +84,6 @@ internal sealed class PluginInstallerScreen(
         if (!_tabs[_selectedTab].IsEnabled)
         {
             SelectTab(InstalledTab); // the connection dropped; the first tab always works
-        }
-
-        foreach (var row in _rows)
-        {
-            ShowStatus(row);
         }
 
         // Not while a modal is open: the mouse is read from the buttons themselves.
@@ -119,7 +119,7 @@ internal sealed class PluginInstallerScreen(
             // Only a new press goes around the ends, so holding the button stops there.
             var next = _selectedRow + step;
             var isNewPress = screen.IsPressed(PadButtons.Down | PadButtons.Up);
-            SelectRow(isNewPress ? (next + _rows.Count) % _rows.Count : Math.Clamp(next, 0, _rows.Count - 1));
+            MoveTo(screen, isNewPress ? (next + _rows.Count) % _rows.Count : Math.Clamp(next, 0, _rows.Count - 1));
             return;
         }
 
@@ -130,7 +130,7 @@ internal sealed class PluginInstallerScreen(
             _hoveredRow = hovered;
             if (hovered >= 0)
             {
-                SelectRow(hovered);
+                MoveTo(screen, hovered);
             }
         }
 
@@ -210,49 +210,47 @@ internal sealed class PluginInstallerScreen(
         !string.IsNullOrWhiteSpace(manifest.Description) ? manifest.Description
         : !string.IsNullOrWhiteSpace(manifest.Punchline) ? manifest.Punchline : null;
 
-    private async Task FillRows(ScreenContext<bool> screen)
+    private void FillList(IWidget list)
     {
-        if (_rows.Count == 0)
+        list.Call("ClearChildren"); // entries placed in the editor, to see the layout
+        try
         {
-            return;
-        }
-
-        // The rows empty themselves when they come up, and fill in the friend's name again when the player's choice of which
-        // name to show (DisplayNameMode) is not the one they know. A row that has been drawn knows it, so the others get it
-        // from the first one: those out of view would otherwise lose their name when they are scrolled to.
-        await screen.NextFrame();
-        await screen.NextFrame();
-        if (screen.Ending.IsCancellationRequested)
-        {
-            return;
-        }
-
-        var nameMode = _rows[0].Widget.Get<int>("DisplayNameMode");
-        foreach (var row in _rows)
-        {
-            row.Widget.Set("DisplayNameMode", nameMode);
-            foreach (var part in (string[])["Rep_T_UI_LB_Icon", "Rep_T_UI_CMN_RNK_S", "Rep_T_UI_CMN_Platform"])
+            foreach (var plugin in plugins.GetInstalled())
             {
-                Hide(row.Widget.Get<IWidget>(part));
+                var row = new Row(plugin, widgets.Create(RowClass));
+                list.Call("AddChild", row.Widget);
+                _rows.Add(row);
+                SetText(row.Widget.Get<IWidget>("TB_Name"), plugin.Name);
+                SetText(row.Widget.Get<IWidget>("TB_Info"), GetInfo(plugin.Manifest));
+                SetText(row.Widget.Get<IWidget>("TB_Description"), GetSummary(plugin.Manifest) ?? "");
+                Hide(row.Widget.Get<IWidget>("Img_New")); // no updates or download counts yet
+                Hide(row.Widget.Get<IWidget>("Img_Download"));
+                ShowIcon(row);
             }
-
-            SetText(row.Widget.Get<IWidget>("TB_PlayerName"), row.Plugin.Name);
-            SetText(row.Widget.Get<IWidget>("TB_Lounge"), row.Plugin.Manifest.Author ?? "");
-            ShowIcon(row);
-            ShowStatus(row);
+        }
+        catch (InvalidOperationException ex)
+        {
+            log.Warning($"The plugins can't be shown: {ex.Message} Is HemispherePakContent up to date?");
         }
 
-        SelectRow(0);
+        if (_rows.Count > 0)
+        {
+            SelectRow(0);
+        }
     }
+
+    private static string GetInfo(PluginManifest manifest) =>
+        string.Join(" | ", new[] { manifest.Author, manifest.Version }.Where(static part => !string.IsNullOrWhiteSpace(part)));
 
     private void ShowIcon(Row row)
     {
-        var image = row.Widget.Get<IWidget>("Rep_T_UI_CMN_Character_Icon_ListCharacter_Icon_List");
+        var image = row.Widget.Get<IWidget>("Img_Icon");
         try
         {
             if (row.Plugin.IconPath is { } path && WidgetHost.LoadImage(path) is var texture and not 0)
             {
-                image?.Call("SetBrushFromTexture", texture, false); // false: keeps the row's size for it
+                image?.Call("SetBrushFromTexture", texture, false); // false: keeps the entry's size for it
+                image?.Call("SetColorAndOpacity", White); // without a picture it is a dark square
                 return;
             }
         }
@@ -260,32 +258,14 @@ internal sealed class PluginInstallerScreen(
         {
             log.Warning($"The icon of plugins/{row.Plugin.Folder} can't be shown: {ex.Message}");
         }
-
-        Hide(image); // an image without a texture is a white box
     }
 
-    private void ShowStatus(Row row)
+    private void MoveTo(ScreenContext<bool> screen, int index)
     {
-        var status = plugins.GetStatus(row.Plugin.Folder);
-        if (status == row.Status || row.StatusWidget is not { } widget)
+        if (index != _selectedRow)
         {
-            return;
-        }
-
-        row.Status = status;
-        var (text, color) = status switch
-        {
-            PluginStatus.Enabled => ("Enabled", StatusColor.Blue),
-            PluginStatus.Disabled => ("Disabled", StatusColor.Grey),
-            PluginStatus.Waiting => ("Waiting", StatusColor.Blue),
-            PluginStatus.Pending => ("Pending", StatusColor.Grey),
-            _ => ("Failed", StatusColor.Red),
-        };
-        SetText(widget.Get<IWidget>("TB_Status"), text);
-        widget.Call("SetStatus", (int)color);
-        if (_selectedRow >= 0 && _rows[_selectedRow] == row)
-        {
-            widget.Call("OnHover"); // SetStatus puts back the look of a row that is not selected
+            screen.PlaySound(MenuSound.Move);
+            SelectRow(index);
         }
     }
 
@@ -298,14 +278,13 @@ internal sealed class PluginInstallerScreen(
 
         if (_selectedRow >= 0)
         {
-            _rows[_selectedRow].Widget.Call("OnUnhovered");
+            _rows[_selectedRow].Widget.Call("SetSelected", false);
         }
 
         _selectedRow = index;
         var row = _rows[index];
-        row.Widget.Call("OnHuvered"); // the game's spelling; also plays its sound
+        row.Widget.Call("SetSelected", true);
         _list!.Call("ScrollWidgetIntoView", row.Widget, true);
-        SetText(_description, GetSummary(row.Plugin.Manifest) ?? "");
     }
 
     private void AddTab(IWidget tabs, string title, bool needsOnline)
@@ -343,9 +322,7 @@ internal sealed class PluginInstallerScreen(
         _selectedTab = index;
         ShowSelected(_tabs[_selectedTab], true);
         _hoveredRow = -1;
-        var isInstalled = index == InstalledTab;
-        _list?.Call("SetVisibility", (int)(isInstalled ? WidgetVisibility.Visible : WidgetVisibility.Collapsed));
-        SetText(_description, isInstalled && _selectedRow >= 0 ? GetSummary(_rows[_selectedRow].Plugin.Manifest) ?? "" : "");
+        _list?.Call("SetVisibility", (int)(index == InstalledTab ? WidgetVisibility.Visible : WidgetVisibility.Collapsed));
     }
 
     private static void ShowSelected(Tab tab, bool isSelected)
@@ -373,14 +350,6 @@ internal sealed class PluginInstallerScreen(
 
     private static void Hide(IWidget? widget) => widget?.Call("SetVisibility", (int)WidgetVisibility.Collapsed);
 
-    /// <summary>The friend list's statuses, by the color they give.</summary>
-    private enum StatusColor
-    {
-        Grey = 0, // offline
-        Blue = 1, // online
-        Red = 3,  // in battle
-    }
-
     private sealed class Tab(IWidget widget, IWidget button, bool needsOnline)
     {
         public IWidget Widget { get; } = widget;
@@ -399,10 +368,5 @@ internal sealed class PluginInstallerScreen(
         public IWidget Widget { get; } = widget;
 
         public IWidget Button { get; } = widget.Get<IWidget>("Button_Input")!;
-
-        public IWidget? StatusWidget { get; } = widget.Get<IWidget>("WBP_UI_Lobby_FL_Status");
-
-        /// <summary>The status it shows; null before the first.</summary>
-        public PluginStatus? Status { get; set; }
     }
 }

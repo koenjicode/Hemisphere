@@ -42,6 +42,11 @@ public abstract class PluginScreen
     /// (the default) plays nothing: the widget just goes.</summary>
     /// <remarks>With <see cref="OpenAnimation"/> set too, it also plays when the screen makes room for another one it shows.</remarks>
     public virtual string? CloseAnimation => null;
+
+    /// <summary>Whether the widget goes out by playing <see cref="OpenAnimation"/> backwards, in place of
+    /// <see cref="CloseAnimation"/>. False unless overridden.</summary>
+    /// <remarks>Only for an animation: a function can't be played backwards.</remarks>
+    public virtual bool ClosesInReverse => false;
 }
 
 /// <summary>
@@ -134,8 +139,12 @@ public abstract class PluginScreen<TResult> : PluginScreen
 
     /// <summary>Called once after <see cref="ScreenContext{TResult}.Close"/>, while the widget is still on screen. The widget goes
     /// when it completes, and the menu or the previous screen comes back after that. Plays
-    /// <see cref="PluginScreen.CloseAnimation"/> and waits for it, unless overridden.</summary>
-    public virtual Task OnCloseAsync(ScreenContext<TResult> screen) => Play(screen, CloseAnimation);
+    /// <see cref="PluginScreen.CloseAnimation"/> (or <see cref="PluginScreen.OpenAnimation"/> backwards, with
+    /// <see cref="PluginScreen.ClosesInReverse"/>) and waits for it, unless overridden.</summary>
+    public virtual Task OnCloseAsync(ScreenContext<TResult> screen) =>
+        ClosesInReverse && !string.IsNullOrEmpty(OpenAnimation)
+            ? screen.PlayAnimationReversed(OpenAnimation)
+            : Play(screen, CloseAnimation);
 
     private static Task Play(ScreenContext<TResult> screen, string? animation) =>
         string.IsNullOrEmpty(animation) ? Task.CompletedTask : screen.PlayAnimation(animation);
@@ -211,6 +220,13 @@ public abstract class ScreenContext<TResult>
     /// <param name="maxFrames">How long to wait at most. 180 frames is three seconds.</param>
     /// <returns>True when it ended; false when the widget has neither, the time ran out or the screen is ending.</returns>
     public abstract Task<bool> PlayAnimation(string name, int maxFrames = 180);
+
+    /// <summary>Plays one of the widget's animations from its end to its start, and waits until it has ended. As
+    /// <see cref="PlayAnimation"/>, but not for a function.</summary>
+    /// <param name="name">The animation's name in the widget's Blueprint.</param>
+    /// <param name="maxFrames">How long to wait at most. 180 frames is three seconds.</param>
+    /// <returns>True when it ended; false when the widget has no such animation, the time ran out or the screen is ending.</returns>
+    public abstract Task<bool> PlayAnimationReversed(string name, int maxFrames = 180);
 
     /// <summary>Waits for the next frame.</summary>
     public abstract Task NextFrame();

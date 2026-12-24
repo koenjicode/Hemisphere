@@ -7,8 +7,8 @@ using Hemisphere.Plugin.Services;
 namespace Hemisphere.Host.Internal;
 
 /// <summary>
-/// Hemisphere's own entry at the top of the Options list, Hemisphere Settings. Its page holds Plugin Settings (opens
-/// <see cref="PluginInstallerScreen"/>) and Developer Settings, a sub page with Hot Reloading (applies at once) and Log Console (the <c>Console</c> key of
+/// Hemisphere's own entries at the top of the Options list: Hemisphere Settings and, below it, Hemisphere Plugins, which opens
+/// <see cref="PluginInstallerScreen"/>. The page of the first holds Developer Settings, a sub page with Hot Reloading (applies at once) and Log Console (the <c>Console</c> key of
 /// <c>Hemisphere.ini</c>, read by the native loader at startup). Leaving Developer Settings with a setting that only applies at
 /// startup changed offers to quit the game.
 /// </summary>
@@ -56,6 +56,14 @@ internal static class HemisphereSettings
             return;
         }
 
+        // Before the same entry as the one above, so it goes below that one.
+        options.AddPage(new OptionPageOptions
+        {
+            Title = "Hemisphere Plugins",
+            Description = "Enable, disable and configure your plugins.",
+            InsertBefore = OptionTopKey.GameOptions,
+        }, log, openScreen: () => widgets.Show(new PluginInstallerScreen(widgets, plugins, modal, log, isOnline)));
+
         var develeoperPage = options.AddPage(new OptionPageOptions { Title = "Developer Settings" }, log, parent: settings);
         if (develeoperPage is null)
         {
@@ -65,13 +73,6 @@ internal static class HemisphereSettings
         develeoperPage.BeforeClose = () => console != startConsole && modal.IsInstalled
             ? OfferRestart(modal, framework, log)
             : Task.CompletedTask;
-
-        options.AddRow(settings.Key, new OptionButtonOptions
-        {
-            Text = "Plugin Settings",
-            Description = "Enable, disable and configure your plugins.",
-            OnPressed = () => widgets.Show(new PluginInstallerScreen(widgets, plugins, modal, log, isOnline)),
-        }, log);
 
         options.AddRow(settings.Key, new OptionButtonOptions
         {

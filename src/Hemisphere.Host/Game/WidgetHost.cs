@@ -142,9 +142,10 @@ internal static unsafe class WidgetHost
         return animation != 0 && ((UObject*)animation)->IsA("WidgetAnimation") ? animation : 0;
     }
 
-    /// <summary>Plays an animation from <see cref="FindAnimation"/> once, forward.</summary>
-    public static void PlayAnimation(UObject* widget, nint animation) =>
-        UnrealReflection.Call(widget, "PlayAnimation", [animation, 0f, 1, 0, 1f], null); // start time, loops, play mode, speed
+    /// <summary>Plays an animation from <see cref="FindAnimation"/> once, forward or from its end to its
+    /// start.</summary>
+    public static void PlayAnimation(UObject* widget, nint animation, bool isReversed = false) =>
+        UnrealReflection.Call(widget, "PlayAnimation", [animation, 0f, 1, isReversed ? 1 : 0, 1f], null); // start time, loops, play mode, speed
 
     public static bool IsPlaying(UObject* widget, nint animation) =>
         UnrealReflection.Call(widget, "IsAnimationPlaying", [animation], typeof(bool)) is true;
