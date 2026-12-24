@@ -16,7 +16,8 @@ namespace Hemisphere.Host.Internal;
 /// </para>
 /// </summary>
 internal sealed class PluginInstallerScreen(
-    IWidgets widgets, PluginManager plugins, ModalHooks modals, IPluginLog log, Func<bool> isOnline) : PluginScreen<bool>, IHostScreen
+    IWidgets widgets, PluginManager plugins, ModalHooks modals, IPluginLog log, Func<bool> isOnline,
+    Func<string, Func<Task>?> getSettingsPage) : PluginScreen<bool>, IHostScreen
 {
     private const string TabClass = "/Game/UI/Widget/LobbyCommunity/WBP_UI_Lobby_FL_Tab_Button.WBP_UI_Lobby_FL_Tab_Button_C";
     private const string RowClass =
@@ -151,7 +152,7 @@ internal sealed class PluginInstallerScreen(
             screen.PlaySound(MenuSound.Decide);
             var folder = row.Plugin.Folder;
             var isEnabled = plugins.IsEnabled(folder);
-            var hasSettings = plugins.GetSettings(folder) is not null;
+            var hasSettings = GetSettings(folder) is not null;
             var choice = await modals.ShowChoice(new ModalChoiceOptions
             {
                 Text = Describe(row.Plugin),
@@ -166,7 +167,7 @@ internal sealed class PluginInstallerScreen(
             {
                 plugins.SetEnabled(folder, !isEnabled);
             }
-            else if (choice == 1 && plugins.GetSettings(folder) is { } open) // may have been unloaded meanwhile
+            else if (choice == 1 && GetSettings(folder) is { } open) // may have been unloaded meanwhile
             {
                 await open();
             }
@@ -185,6 +186,11 @@ internal sealed class PluginInstallerScreen(
         }
     }
 
+    /// <summary>What Plugin Settings opens: the plugin's settings page where Options pages can open, or else what the plugin
+    /// opens itself. Null when it has neither.</summary>
+    private Func<Task>? GetSettings(string folder) =>
+        plugins.IsEnabled(folder) ? getSettingsPage(folder) ?? plugins.GetSettings(folder) : null;
+
     private string Describe(InstalledPlugin plugin)
     {
         var (manifest, lines) = (plugin.Manifest, new List<string>());
@@ -194,7 +200,7 @@ internal sealed class PluginInstallerScreen(
             lines.Add($"by {manifest.Author}");
         }
 
-        if (GetSummary(manifest) is { } summary)
+        if (FirstText(manifest.Description, manifest.Punchline) is { } summary)
         {
             lines.Add(summary);
         }
@@ -207,9 +213,18 @@ internal sealed class PluginInstallerScreen(
         return string.Join("\n", lines);
     }
 
-    private static string? GetSummary(PluginManifest manifest) =>
-        !string.IsNullOrWhiteSpace(manifest.Description) ? manifest.Description
-        : !string.IsNullOrWhiteSpace(manifest.Punchline) ? manifest.Punchline : null;
+    private static string? FirstText(params ReadOnlySpan<string?> texts)
+    {
+        foreach (var text in texts)
+        {
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                return text;
+            }
+        }
+
+        return null;
+    }
 
     private void FillList(IWidget list)
     {
@@ -223,7 +238,7 @@ internal sealed class PluginInstallerScreen(
                 _rows.Add(row);
                 SetText(row.Widget.Get<IWidget>("TB_Name"), plugin.Name);
                 SetText(row.Widget.Get<IWidget>("TB_Info"), GetInfo(plugin.Manifest));
-                SetText(row.Widget.Get<IWidget>("TB_Description"), GetSummary(plugin.Manifest) ?? "");
+                SetText(row.Widget.Get<IWidget>("TB_Description"), FirstText(plugin.Manifest.Punchline, plugin.Manifest.Description) ?? "");
                 Hide(row.Widget.Get<IWidget>("Img_New")); // no updates or download counts yet
                 Hide(row.Widget.Get<IWidget>("Img_Download"));
                 ShowIcon(row);

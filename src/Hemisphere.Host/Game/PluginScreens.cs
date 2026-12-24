@@ -68,6 +68,58 @@ internal sealed class PluginScreens(
         return task;
     }
 
+    /// <summary>Hides the open <see cref="IHostScreen"/> while something that is no plugin screen takes its place, an Options
+    /// page, and brings it back afterwards.</summary>
+    /// <param name="show">Shows it, and has taken it away when its task completes. It gets what to call once it is on screen and
+    /// when it starts to go, for the description under it, and a token that is cancelled when it has to go at once.</param>
+    public Task Leave(Func<Action, Action, CancellationToken, Task> show)
+    {
+        if (_top is not { Screen: IHostScreen } previous || previous.IsCovered || previous.IsClosing())
+        {
+            throw new InvalidOperationException("There is no screen of Hemisphere's to open this from.");
+        }
+
+        var ending = previous.Ending;
+        var task = framework.Run(async () =>
+        {
+            await framework.DelayTicks(1, CancellationToken.None); // out of the call that asked
+            var caller = await HidePrevious(previous);
+            var hasDescription = false;
+            try
+            {
+                if (!ending.IsCancellationRequested)
+                {
+                    navBar.SetVisible(false); // the page brings it in
+                    await show(() => ShowDescription(true), () => ShowDescription(false), ending);
+                }
+            }
+            finally
+            {
+                if (!ending.IsCancellationRequested)
+                {
+                    ShowDescription(false);
+                    navBar.ShowConfirmAndBack(); // in this screen's own push
+                    navBar.SetVisible(true);
+                }
+
+                await caller.Restore();
+            }
+
+            return true;
+
+            void ShowDescription(bool isShown)
+            {
+                if (hasDescription != isShown)
+                {
+                    hasDescription = isShown;
+                    mainMenu.FadeDescriptionBar(isShown);
+                }
+            }
+        }, CancellationToken.None);
+        previous.Next = task;
+        return task;
+    }
+
     private async Task<TResult?> Run<TResult>(PluginScreen<TResult> screen, string path, object owner, Func<nint, IWidget> wrap,
         IPluginLog log, GameOverlay.Session session, OpenScreen? previous, CancellationToken cancellation)
     {

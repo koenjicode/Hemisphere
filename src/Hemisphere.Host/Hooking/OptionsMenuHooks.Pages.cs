@@ -26,6 +26,8 @@ namespace Hemisphere.Host.Hooking;
 /// pad itself, from the engine tick. Cancel tells the stub to close the page.</item>
 /// <item>An entry can open a screen of Hemisphere's in place of a page (<see cref="PluginPage.OpenScreen"/>): the stub then only
 /// waits, with the list gone, until the screen has closed.</item>
+/// <item>From such a screen, a plugin's settings page can open (<see cref="ShowSettingsPage"/>): the stub runs the page in place
+/// of its wait, and then goes back to waiting for the screen, which was only hidden.</item>
 /// </list>
 /// Layouts from static analysis of the 3.03 build; the signatures match 3.03 and 3.03.05.
 /// </summary>
@@ -88,7 +90,8 @@ internal sealed unsafe partial class OptionsMenuHooks
 
         [FieldOffset(0x38)] public PagePhase Phase;
 
-        /// <summary>A page to open in place of the one closing (a sub page, or its parent on Cancel); 0 goes back to the list.</summary>
+        /// <summary>A page to open in place of the one closing (a sub page, or its parent on Cancel), or of the screen that is
+        /// waited for; the entry of that screen goes back to waiting for it. 0 goes back to the list.</summary>
         [FieldOffset(0x3C)] public uint Next;
 
         [FieldOffset(0x40)] public fixed uint FunctionTable[3];
@@ -111,6 +114,9 @@ internal sealed unsafe partial class OptionsMenuHooks
         /// <summary>The page this one opens from; null for an entry of the Options list. Cancel goes back to it.</summary>
         public PluginPage? Parent { get; init; }
 
+        /// <summary>For a plugin's settings page, which has no entry in the list: the plugin's internal name.</summary>
+        public string? SettingsOwner { get; init; }
+
         /// <summary>The row the cursor starts on next time the page opens: the row that opened a sub page.</summary>
         public int ReturnSlot { get; set; }
 
@@ -129,6 +135,18 @@ internal sealed unsafe partial class OptionsMenuHooks
         public nint Record { get; set; }
     }
 
+    /// <summary>A settings page that is open, or on its way in or out, in place of the screen of an entry.</summary>
+    private sealed class SettingsVisit
+    {
+        public required PluginPage Page { get; init; }
+        public required uint EntryId { get; init; }
+        public required nint Fiber { get; init; }
+        public required Action Opened { get; init; }
+        public required Action Closing { get; init; }
+        public bool IsReturning { get; set; }
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
     [Function(CallingConventions.Microsoft)]
     public delegate void TopListBuildFn(nint list);
 
@@ -143,6 +161,7 @@ internal sealed unsafe partial class OptionsMenuHooks
     private bool _loggedWindow;
     private int _strayTicks;
     private int _entryScreenRun;
+    private SettingsVisit? _visit; // game thread
 
     /// <summary>A plugin page opened, by its key. Raised on the game thread.</summary>
     public event Action<string>? PageOpened;
@@ -230,7 +249,7 @@ internal sealed unsafe partial class OptionsMenuHooks
             0xBA, 0x01, 0x00, 0x00, 0x00,                                // 16B mov edx, 1
             0x48, 0x8B, 0x03,                                            // 170 mov rax, [rbx]
             0xFF, 0x10,                                                  // 173 call [rax]  ; delete
-            0x8B, 0x05, 0xC1, 0xFE, 0xFF, 0xFF,                          // 175 mov eax, [Next]
+            0x8B, 0x05, 0xC1, 0xFE, 0xFF, 0xFF,                          // 175 next: mov eax, [Next]
             0x85, 0xC0,                                                  // 17B test eax, eax
             0x74, 0x34,                                                  // 17D je done
             0xC7, 0x05, 0xB3, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 17F mov [Next], 0
@@ -239,7 +258,7 @@ internal sealed unsafe partial class OptionsMenuHooks
             // an entry of a screen: no page, only wait until Hemisphere has closed the screen
             0xC7, 0x05, 0x9E, 0xFE, 0xFF, 0xFF, 0x04, 0x00, 0x00, 0x00,  // 190 mov [Phase], Screen
             0x83, 0x3D, 0x93, 0xFE, 0xFF, 0xFF, 0x00,                    // 19A cmp [Open], 0
-            0x74, 0x10,                                                  // 1A1 je done
+            0x74, 0xD2,                                                  // 1A1 je next  ; a settings page, or nothing
             0x48, 0x8B, 0xCE,                                            // 1A3 mov rcx, rsi
             0xBA, 0x01, 0x00, 0x00, 0x00,                                // 1A6 mov edx, 1
             0xFF, 0x15, 0x4F, 0xFE, 0xFF, 0xFF,                          // 1AB call [Wait]
@@ -311,10 +330,16 @@ internal sealed unsafe partial class OptionsMenuHooks
 
     // ---- Registry (any thread) ----
 
-    public PluginPage? AddPage(OptionPageOptions options, IPluginLog log, Func<Task>? openScreen = null, PluginPage? parent = null)
+    public PluginPage? AddPage(OptionPageOptions options, IPluginLog log, Func<Task>? openScreen = null, PluginPage? parent = null,
+        string? settingsOwner = null)
     {
         lock (_gate)
         {
+            if (settingsOwner is not null && _pages.Any(p => IsSettingsPageOf(p, settingsOwner)))
+            {
+                throw new InvalidOperationException($"{settingsOwner} already has a settings page.");
+            }
+
             var used = _pages.Select(p => p.Number).ToHashSet();
             var number = Enumerable.Range(1, MaxPages).FirstOrDefault(n => !used.Contains(n));
             if (number == 0)
@@ -322,7 +347,7 @@ internal sealed unsafe partial class OptionsMenuHooks
                 return null;
             }
 
-            var page = new PluginPage { Number = number, TextId = _nextRowId++, Options = options, Log = log, OpenScreen = openScreen, Parent = parent };
+            var page = new PluginPage { Number = number, TextId = _nextRowId++, Options = options, Log = log, OpenScreen = openScreen, Parent = parent, SettingsOwner = settingsOwner };
             _texts[page.TextId * 2] = options.Title;
             _texts[page.TextId * 2 + 1] = options.Description;
             _pages = [.. _pages, page];
@@ -353,6 +378,9 @@ internal sealed unsafe partial class OptionsMenuHooks
             return _pages.FirstOrDefault(p => p.Id == id);
         }
     }
+
+    private static bool IsSettingsPageOf(PluginPage page, string plugin) =>
+        string.Equals(page.SettingsOwner, plugin, StringComparison.OrdinalIgnoreCase);
 
     // ---- The list ----
 
@@ -433,7 +461,8 @@ internal sealed unsafe partial class OptionsMenuHooks
             MakePageRecord(page, table);
         }
 
-        pages = pages.Where(static p => p.Parent is null).ToList(); // sub pages open from their parent, not the list
+        // Sub pages open from their parent and settings pages from Hemisphere Plugins, not from the list.
+        pages = pages.Where(static p => p.Parent is null && p.SettingsOwner is null).ToList();
 
         var game = table->TopRows.As<OptionsTopRow>();
         var template = game.Length == 0 ? null : (OptionsTopRow*)Unsafe.AsPointer(ref game[0]);
@@ -586,9 +615,13 @@ internal sealed unsafe partial class OptionsMenuHooks
             return;
         }
 
-        if (_pageStub->Phase == PagePhase.Screen)
+        if (_pageStub->Phase == PagePhase.Screen && !ReturnToEntryScreen())
         {
             OpenEntryScreen();
+        }
+        else if (_pageStub->Phase == PagePhase.Idle)
+        {
+            EndVisit(); // the page could not be made
         }
 
         if (_pageStub->Phase != PagePhase.Open)
@@ -613,7 +646,7 @@ internal sealed unsafe partial class OptionsMenuHooks
             if (++_strayTicks == 3)
             {
                 Logger.Warning($"Options: the page 0x{_pageStub->PageId:X8} is not a plugin page that exists; closing it.");
-                _pageStub->Open = 0;
+                LeavePage();
             }
 
             return;
@@ -634,6 +667,7 @@ internal sealed unsafe partial class OptionsMenuHooks
                 Enter(session, first, start);
             }
 
+            _visit?.Opened();
             Logger.Info($"Options: opened the plugin page '{page.Options.Title.Resolve()}' ({session.Slots.Count} rows).");
             PageOpened?.Invoke(page.Key);
             return;
@@ -642,7 +676,7 @@ internal sealed unsafe partial class OptionsMenuHooks
         _shownPage = (page, session);
         if (page.Removed)
         {
-            _pageStub->Open = 0; // the plugin let go of its page
+            LeavePage(); // the plugin let go of its page
             return;
         }
 
@@ -754,8 +788,87 @@ internal sealed unsafe partial class OptionsMenuHooks
     {
         if (run == _entryScreenRun && _pageStub->Phase == PagePhase.ScreenOpen)
         {
+            _pageStub->Next = 0;
             _pageStub->Open = 0;
             _pageStub->Phase = PagePhase.Idle; // the stub does this too, unless the game ended its fiber
+        }
+    }
+
+    /// <summary>The page <see cref="ShowSettingsPage"/> can open for a plugin now; null when it has none, or no screen of an
+    /// Options entry is open. Game thread.</summary>
+    public PluginPage? FindSettingsPage(string plugin)
+    {
+        if (!IsEntryScreenOpen || _visit is not null)
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            return _pages.FirstOrDefault(p => IsSettingsPageOf(p, plugin) && p.Record != 0);
+        }
+    }
+
+    /// <summary>Opens a settings page in place of the screen of an entry, which has to be hidden. The task completes once the
+    /// page has gone and the scene waits for the screen again. Game thread.</summary>
+    /// <param name="page">From <see cref="FindSettingsPage"/>.</param>
+    /// <param name="opened">Called when the page is on screen.</param>
+    /// <param name="closing">Called when it starts to go.</param>
+    /// <param name="ending">Closes the page and gives up on the screen.</param>
+    public Task ShowSettingsPage(PluginPage page, Action opened, Action closing, CancellationToken ending)
+    {
+        if (!IsEntryScreenOpen || _visit is not null || page.Removed)
+        {
+            return Task.CompletedTask; // went away while the screen faded out
+        }
+
+        var visit = new SettingsVisit
+        {
+            Page = page, EntryId = _pageStub->PageId, Fiber = _pageStub->Fiber, Opened = opened, Closing = closing,
+        };
+        _visit = visit;
+        _modal!.Unblock(visit.Fiber); // the screen held it still; the page and its modals work in it
+        _pageStub->Next = page.Id;
+        _pageStub->Open = 0;
+
+        var registration = ending.Register(() => _framework!.RunOnGameThread(() =>
+        {
+            if (_visit == visit)
+            {
+                _pageStub->Next = 0;
+                _pageStub->Open = 0;
+                EndVisit();
+            }
+        }));
+        visit.Done.Task.ContinueWith(_ => registration.Dispose(), TaskScheduler.Default);
+        return visit.Done.Task;
+    }
+
+    /// <summary>After a settings page, the stub waits for the screen it came from: goes on with that one.</summary>
+    private bool ReturnToEntryScreen()
+    {
+        if (_visit is not { } visit)
+        {
+            return false;
+        }
+
+        var isBack = visit.IsReturning && _pageStub->PageId == visit.EntryId && _pageStub->Fiber == visit.Fiber;
+        if (isBack)
+        {
+            _pageStub->Phase = PagePhase.ScreenOpen;
+        }
+
+        EndVisit();
+        return isBack;
+    }
+
+    private void EndVisit()
+    {
+        if (_visit is { } visit)
+        {
+            _visit = null;
+            _modal!.Block(visit.Fiber); // as before the page; the screen lets go of it
+            visit.Done.TrySetResult();
         }
     }
 
@@ -765,6 +878,21 @@ internal sealed unsafe partial class OptionsMenuHooks
         if (page.Parent is { Removed: false } parent)
         {
             _pageStub->Next = parent.Id;
+            _pageStub->Open = 0;
+            return;
+        }
+
+        LeavePage();
+    }
+
+    /// <summary>Closes the page on screen, going back to the list, or to the screen a settings page was opened from.</summary>
+    private void LeavePage()
+    {
+        if (_visit is { IsReturning: false } visit)
+        {
+            visit.IsReturning = true;
+            _pageStub->Next = visit.EntryId;
+            visit.Closing();
         }
 
         _pageStub->Open = 0;

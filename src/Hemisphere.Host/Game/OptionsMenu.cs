@@ -1,3 +1,4 @@
+using Hemisphere.Helper;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
 using Hemisphere.Host.Plugins;
@@ -66,6 +67,26 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable, IOwnedReport
             ObjectDisposedException.ThrowIf(_disposed, this);
             var page = _hooks.AddPage(options, _log)
                 ?? throw new InvalidOperationException("The Options list already has as many plugin pages as it can take (255).");
+            var handle = new PluginPage(this, page);
+            _owned.Add(handle);
+            return handle;
+        }
+    }
+
+    public IOptionPluginPage AddSettingsPage(HemisphereText title)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        WarnIfMissing();
+        if (_hooks.IsInstalled && !_hooks.ArePagesInstalled)
+        {
+            _log.Warning("The Options list hooks are not available on this game version; the settings page can't be opened.");
+        }
+
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var page = _hooks.AddPage(new OptionPageOptions { Title = title }, _log, settingsOwner: _owner)
+                ?? throw new InvalidOperationException("Options already has as many plugin pages as it can take (255).");
             var handle = new PluginPage(this, page);
             _owned.Add(handle);
             return handle;

@@ -24,9 +24,19 @@ public interface IOptionsMenu : IHemisphereService
     /// <remarks>The entry shows the next time the list opens, and is removed when the page is disposed or the plugin unloads.
     /// A page that is open then closes. Plugin pages are used with the pad or keyboard.</remarks>
     IOptionPluginPage AddPage(OptionPageOptions options);
+
+    /// <summary>Adds the plugin's settings page, which opens when the player chooses Plugin Settings on the Hemisphere Plugins
+    /// page. It is the same kind of page as <see cref="AddPage"/> makes, without an entry in the Options list; Cancel goes back to
+    /// Hemisphere Plugins.</summary>
+    /// <param name="title">The page's title, usually the plugin's name.</param>
+    /// <remarks>These pages need the game's Options menu, so Plugin Settings opens them only when Hemisphere Plugins was opened
+    /// from Options. From the Practice menu it opens <see cref="IHemispherePluginInterface.OpenSettings"/> when that is set, and
+    /// is left out when it is not.</remarks>
+    /// <exception cref="InvalidOperationException">The plugin already has one.</exception>
+    IOptionPluginPage AddSettingsPage(HemisphereText title);
 }
 
-/// <summary>A plugin's own page, opened from its entry in the top Options list.</summary>
+/// <summary>A plugin's own page, opened from its entry in the top Options list or from Hemisphere Plugins.</summary>
 public interface IOptionPluginPage : IOptionPage, IDisposable
 {
     /// <summary>Raised on the game thread when the page has opened.</summary>

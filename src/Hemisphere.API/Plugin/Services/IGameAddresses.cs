@@ -49,6 +49,9 @@ public static class GameAddress
     /// while there is none. Runs after the menu is built, and again when the game has connected.</summary>
     public const string MainMenuApplyOnlineLock = "MainMenu.ApplyOnlineLock";
 
+    /// <summary>Where the main menu keeps the player's place for the next time it opens; data, not a function.</summary>
+    public const string MainMenuSavedPosition = "MainMenu.SavedPosition";
+
     /// <summary><c>uint** g_onlineStatus</c>: pointer to an object that starts with the online service's status bits.</summary>
     public const string OnlineStatus = "Online.Status";
 

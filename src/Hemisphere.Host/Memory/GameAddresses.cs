@@ -63,6 +63,12 @@ internal sealed class GameAddresses : IGameAddresses
             "48 89 74 24 10 57 48 83 EC 20 48 8B F9 33 F6 48 8B 0D ?? ?? ?? ?? 48 85 C9 0F 84",
             static (_, match) => match),
 
+        // The main menu's saved place at +9BE1C28 (3.03), read in MainMenu_Init (+5EF2120) after BuildMenuTree:
+        // `OpenTab(controller, savedTab); ...; if (!OpenRequestedItem(controller, 0)) { restore focus and cursors }`
+        new(GameAddress.MainMenuSavedPosition,
+            "E8 ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? 33 D2 48 8B CF E8 ?? ?? ?? ?? 84 C0",
+            static (s, match) => s.ResolveRelative(match + 5, 2, 6)),
+
         // g_onlineStatus at +9BDDA98, through MainMenu_ApplyOnlineLock's `(*g_onlineStatus & 0x154F) == 0x154F`.
         new(GameAddress.OnlineStatus,
             "48 8B 05 ?? ?? ?? ?? 8B 08 81 E1 4F 15 00 00 81 F9 4F 15 00 00 0F 84 ?? ?? ?? ?? 41 B1 01 BA 07 00 00 00",

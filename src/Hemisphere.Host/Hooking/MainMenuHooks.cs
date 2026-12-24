@@ -71,6 +71,12 @@ internal sealed unsafe class MainMenuHooks
     private const int ControllerAssistSetting = 0x51; // bool: copied from ItemAssistSetting
     private const int ControllerExtraHelp = 0x53;  // bool: copied from ItemExtraHelp
 
+    // Where the menu was when it last closed, which the next one goes back to without checking that it still exists.
+    private const int SavedTab = 0x00;       // int: index in the tab list
+    private const int SavedFocus = 0x04;     // int, as FocusOffset
+    private const int SavedCursors = 0x30;   // std::vector<int>: in a menu, the item and then the sub menu's item; else one cursor
+    private const int FavoritesMenuId = 1;   // its items are added after the build
+
     // MSVC std::_Tree: the map holds { head, size }; head is a nil sentinel whose parent is the root.
     private const int NodeLeft = 0x00;
     private const int NodeParent = 0x08;
@@ -166,6 +172,13 @@ internal sealed unsafe class MainMenuHooks
 
     private uint** _onlineStatus;
 
+    private nint _savedPosition;
+    private ShownMenu[] _shownTabs = [];   // the tabs of the last menu that was built, in order
+    private int[] _shownShortcuts = [];    // the bottom bar's items in that menu
+
+    /// <summary>A tab of a menu that was built. Plugin tabs have a title: a reloaded plugin's tab has a new id.</summary>
+    private sealed record ShownMenu(int Id, string? Title, int[] Items);
+
     // Title text id -> menu id of the game's tabs whose title was not logged yet; null when there are none.
     private Dictionary<string, int>? _untitledTabs;
 
@@ -240,6 +253,11 @@ internal sealed unsafe class MainMenuHooks
         else
         {
             Logger.Warning("No main menu cursor hook: IMainMenuItem.OnHovered will not be raised.");
+        }
+
+        if (!addresses.TryGet(GameAddress.MainMenuSavedPosition, out _savedPosition))
+        {
+            Logger.Warning("No saved main menu position: the menu can open on no tab after a plugin's tab is removed.");
         }
 
         if (addresses.TryGet(GameAddress.OnlineStatus, out var onlineStatus))
@@ -445,6 +463,121 @@ internal sealed unsafe class MainMenuHooks
         {
             Logger.Error("Adding entries to the main menu failed.", ex);
         }
+
+        try
+        {
+            CorrectSavedPosition(controller);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Correcting the main menu's saved position failed.", ex);
+        }
+    }
+
+    /// <summary>
+    /// The game is about to put the player back where the last menu closed, by index: the tab, then the cursors. A plugin that was
+    /// turned off or on meanwhile can have changed what is there. This finds the same tab and item again; when the tab is gone
+    /// the last one is opened, and when the item is gone the cursor stays within the list.
+    /// </summary>
+    private void CorrectSavedPosition(nint controller)
+    {
+        var (oldTabs, oldShortcuts) = (_shownTabs, _shownShortcuts);
+        var menus = controller + MenuMapOffset;
+        ShownMenu[] tabs;
+        lock (_gate)
+        {
+            tabs = Array.ConvertAll(ReadIds(controller + TabIdsOffset), id => new ShownMenu(
+                id,
+                _tabs.TryGetValue(id, out var tab) ? tab.Title.Resolve() : null,
+                FindValue(menus, id) is var menu and not 0 ? ReadIds(menu + MenuItemIds) : []));
+        }
+
+        var shortcuts = ReadIds(controller + ShortcutIdsOffset);
+        (_shownTabs, _shownShortcuts) = (tabs, shortcuts);
+        if (_savedPosition == 0 || tabs.Length == 0)
+        {
+            return;
+        }
+
+        var saved = *(int*)(_savedPosition + SavedTab);
+        if (saved < 0)
+        {
+            return;
+        }
+
+        var old = saved < oldTabs.Length ? oldTabs[saved] : null;
+        var index = old is null ? saved : Array.FindIndex(tabs, t => t.Id == old.Id);
+        if (index < 0 && old!.Title is { } title)
+        {
+            index = Array.FindIndex(tabs, t => t.Title == title);
+        }
+
+        var isGone = index < 0 || index >= tabs.Length;
+        index = isGone ? tabs.Length - 1 : index;
+        if (index != saved)
+        {
+            *(int*)(_savedPosition + SavedTab) = index;
+            Logger.Info($"Main menu: tab {saved} {(isGone ? "is gone" : "has moved")}, opening tab {index}.");
+        }
+
+        // The cursors: one, or two in a sub menu. There are none before the first menu has closed.
+        var cursors = *(int**)(_savedPosition + SavedCursors);
+        var last = (int**)(_savedPosition + SavedCursors + sizeof(nint));
+        var count = cursors == null ? 0 : (int)(*last - cursors);
+        if (count == 0)
+        {
+            return;
+        }
+
+        switch (*(int*)(_savedPosition + SavedFocus))
+        {
+            case FocusShortcuts:
+                cursors[0] = FindCursor(cursors[0], oldShortcuts, shortcuts, out _);
+                break;
+
+            case FocusMenu when isGone:
+                cursors[0] = 0;
+                *last = cursors + 1;
+                break;
+
+            case FocusMenu when tabs[index].Id != FavoritesMenuId:
+                var items = tabs[index].Items;
+                cursors[0] = FindCursor(cursors[0], old?.Items ?? items, items, out var isSame);
+                if (count < 2)
+                {
+                    break;
+                }
+
+                // The game opens the item's sub menu again, so it has to be the same item and still have one.
+                var item = isSame ? FindValue(controller + ItemMapOffset, items[cursors[0]]) : 0;
+                var child = item == 0 ? 0 : *(int*)(item + ItemChildMenu);
+                var subMenu = child == 0 ? 0 : FindValue(menus, child);
+                var subItems = subMenu == 0 ? 0 : ReadIds(subMenu + MenuItemIds).Length;
+                if (subItems == 0)
+                {
+                    *last = cursors + 1;
+                }
+                else
+                {
+                    cursors[1] = Math.Clamp(cursors[1], 0, subItems - 1);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>Where the item a cursor was on is now; when it is gone, the same place or the end of the list.</summary>
+    private static int FindCursor(int cursor, int[] oldItems, int[] items, out bool isSame)
+    {
+        var index = cursor >= 0 && cursor < oldItems.Length ? Array.IndexOf(items, oldItems[cursor]) : -1;
+        isSame = index >= 0;
+        return isSame ? index : Math.Clamp(cursor, 0, Math.Max(0, items.Length - 1));
+    }
+
+    private static int[] ReadIds(nint vector)
+    {
+        var first = *(int**)vector;
+        return first == null ? [] : new ReadOnlySpan<int>(first, (int)(*(int**)(vector + sizeof(nint)) - first)).ToArray();
     }
 
     /// <summary>Runs inside the menu's fiber, where managed code must not throw, so it only notes the item.

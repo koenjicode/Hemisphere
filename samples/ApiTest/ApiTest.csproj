@@ -4,7 +4,7 @@
   <PropertyGroup>
     <Name>API Test</Name>
     <Author>Hemisphere</Author>
-    <Punchline>Tries out the Hemisphere API.</Punchline>
+    <Punchline>A test plugin that stress tests all the API's features. Only for developers!</Punchline>
     <Description>Tries out the Hemisphere API in the game and logs the results.</Description>
   </PropertyGroup>
 

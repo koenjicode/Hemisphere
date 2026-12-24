@@ -196,9 +196,14 @@ public static class EntryPoint
             reloadAlert);
         var hotReload = HemisphereSettings.IsHotReloadEnabled(hemisphereDirectory);
         var ownWidgets = new Widgets(widgets, _framework, screens, new PluginLog("Hemisphere"));
+        var optionsMenuHooks = _optionsMenuHooks;
+        Func<string, Func<Task>?> getSettingsPage = plugin => optionsMenuHooks.FindSettingsPage(plugin) is { } page
+            ? () => screens.Leave((opened, closing, ending) => optionsMenuHooks.ShowSettingsPage(page, opened, closing, ending))
+            : null;
         HemisphereSettings.Install(_optionsMenuHooks, _modalHooks, _framework, _plugins, ownWidgets, _mainMenuHooks.IsOnline,
-            hemisphereDirectory, canHotReload: _engineHooks.TickInstalled);
-        HemisphereSettings.InstallPracticeEntry(_practiceMenuHooks, _modalHooks, _plugins, ownWidgets, _mainMenuHooks.IsOnline);
+            getSettingsPage, hemisphereDirectory, canHotReload: _engineHooks.TickInstalled);
+        HemisphereSettings.InstallPracticeEntry(_practiceMenuHooks, _modalHooks, _plugins, ownWidgets, _mainMenuHooks.IsOnline,
+            getSettingsPage);
 
         // Plugins initialise on the game thread so they can touch game state straight away. Without the tick
         // hook (unknown game version) there is no game thread to wait for, so load them here instead.

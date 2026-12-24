@@ -29,7 +29,8 @@ internal static class HemisphereSettings
 
     /// <summary>Adds Hemisphere Plugins to the Practice menu, just above Return to Main Menu.</summary>
     public static void InstallPracticeEntry(
-        PracticeMenuHooks practiceMenu, ModalHooks modal, PluginManager plugins, IWidgets widgets, Func<bool> isOnline)
+        PracticeMenuHooks practiceMenu, ModalHooks modal, PluginManager plugins, IWidgets widgets, Func<bool> isOnline,
+        Func<string, Func<Task>?> getSettingsPage)
     {
         if (!practiceMenu.IsInstalled)
         {
@@ -41,7 +42,7 @@ internal static class HemisphereSettings
         {
             Label = PluginsTitle,
             Description = PluginsDescription,
-            OnTriggered = () => widgets.Show(new PluginInstallerScreen(widgets, plugins, modal, log, isOnline)),
+            OnTriggered = () => widgets.Show(new PluginInstallerScreen(widgets, plugins, modal, log, isOnline, getSettingsPage)),
         }, isLast: true);
     }
 
@@ -52,6 +53,7 @@ internal static class HemisphereSettings
         PluginManager plugins,
         IWidgets widgets,
         Func<bool> isOnline,
+        Func<string, Func<Task>?> getSettingsPage,
         string hemisphereDirectory,
         bool canHotReload)
     {
@@ -84,7 +86,7 @@ internal static class HemisphereSettings
             Title = PluginsTitle,
             Description = PluginsDescription,
             InsertBefore = OptionTopKey.GameOptions,
-        }, log, openScreen: () => widgets.Show(new PluginInstallerScreen(widgets, plugins, modal, log, isOnline)));
+        }, log, openScreen: () => widgets.Show(new PluginInstallerScreen(widgets, plugins, modal, log, isOnline, getSettingsPage)));
 
         var develeoperPage = options.AddPage(new OptionPageOptions { Title = "Developer Settings" }, log, parent: settings);
         if (develeoperPage is null)

@@ -23,7 +23,8 @@ public interface IHemispherePluginInterface : IServiceProvider
     /// plugin's own, which takes the page's place until it closes:
     /// <code>pluginInterface.OpenSettings = () => Widgets.Show(new MySettingsScreen());</code>
     /// </summary>
-    /// <remarks>Called on the game thread. The page takes no buttons until the task completes.</remarks>
+    /// <remarks>Called on the game thread. The page takes no buttons until the task completes. For rows like the game's own
+    /// options, add a page with <see cref="Services.IOptionsMenu.AddSettingsPage"/> instead; it is used before this one wherever it can open.</remarks>
     Func<Task>? OpenSettings { get; set; }
 
     /// <summary>
