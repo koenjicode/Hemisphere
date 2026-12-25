@@ -23,7 +23,8 @@ internal sealed class PluginInstallerScreen(
     private const string TabClass = "/Game/UI/Widget/LobbyCommunity/WBP_UI_Lobby_FL_Tab_Button.WBP_UI_Lobby_FL_Tab_Button_C";
     private const string RowClass =
         "/Game/UI/Widget/Hemisphere/Internal/UI/Widget/PluginInstaller/WBP_UI_PluginInstaller_Entry.WBP_UI_PluginInstaller_Entry_C";
-    private const float DisabledOpacity = 0.4f;
+    private const float DisabledOpacity = 0.4f; // a tab
+    private const float DisabledPluginOpacity = 0.5f;
     private const int InstalledTab = 0;
     private const string SettingsOption = "Plugin Settings";
     private const int StartFrames = 60;    // for a plugin that waits for a game state
@@ -175,6 +176,7 @@ internal sealed class PluginInstallerScreen(
             }
 
             plugins.SetEnabled(folder, !isEnabled);
+            ShowEnabled(row);
             if (!isEnabled && await WaitForSettings(screen, folder) && await AskForSettings(row.Plugin)
                 && !screen.Ending.IsCancellationRequested)
             {
@@ -273,10 +275,10 @@ internal sealed class PluginInstallerScreen(
                 list.Call("AddChild", row.Widget);
                 _rows.Add(row);
                 SetText(row.Widget.Get<IWidget>("TB_Name"), plugin.Name);
-                SetText(row.Widget.Get<IWidget>("TB_Info"), GetInfo(plugin.Manifest));
                 SetText(row.Widget.Get<IWidget>("TB_Description"), FirstText(plugin.Manifest.Punchline, plugin.Manifest.Description) ?? "");
                 Hide(row.Widget.Get<IWidget>("Img_New")); // no updates or download counts yet
                 Hide(row.Widget.Get<IWidget>("Img_Download"));
+                ShowEnabled(row);
                 ShowIcon(row);
             }
         }
@@ -291,8 +293,17 @@ internal sealed class PluginInstallerScreen(
         }
     }
 
-    private static string GetInfo(PluginManifest manifest) =>
-        string.Join(" | ", new[] { manifest.Author, manifest.Version }.Where(static part => !string.IsNullOrWhiteSpace(part)));
+    /// <summary>Dims the card of a disabled plugin, and says so in its info text.</summary>
+    private void ShowEnabled(Row row)
+    {
+        var isEnabled = plugins.IsEnabled(row.Plugin.Folder);
+        row.Widget.FindPart("Canvas_Card")?.Call("SetRenderOpacity", isEnabled ? 1f : DisabledPluginOpacity);
+        SetText(row.Widget.Get<IWidget>("TB_Info"), GetInfo(row.Plugin.Manifest, isEnabled));
+    }
+
+    private static string GetInfo(PluginManifest manifest, bool isEnabled) =>
+        string.Join(" | ", new[] { isEnabled ? null : "Disabled", manifest.Author, manifest.Version }
+            .Where(static part => !string.IsNullOrWhiteSpace(part)));
 
     private void ShowIcon(Row row)
     {
