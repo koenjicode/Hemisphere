@@ -24,6 +24,10 @@ namespace Hemisphere.Host.Hooking;
 /// when the player changes Training Mode.</item>
 /// <item>While a plugin screen is open from a handler, the native function can run an Options page in the menu's fiber
 /// (<see cref="StartPage"/>), as the game does for Sound Options.</item>
+/// <item>The game draws the rows once, when the menu opens, and its loop keeps their number in its stack frame. The loop also
+/// calls a menu function that does nothing, once per frame and never while something waits in the fiber. A small native function
+/// takes its place (<see cref="WriteIdle"/>): when entries of plugins have changed, it has the rows drawn again
+/// (<see cref="OnRefresh"/>) and gives the loop the new numbers.</item>
 /// <item>The game sets the value text of its own items by their IDs. <see cref="OnBuildItems"/> does it for plugin items.</item>
 /// <item>Before the game confirms Return to Main Menu it plays the menu's window out, and back in when the player backs out.
 /// Modals that open while handlers run do the same.</item>
@@ -66,11 +70,15 @@ internal sealed unsafe class PracticeMenuHooks
         "48 89 83 38 02 00 00 48 89 83 40 02 00 00 48 89 83 48 02 00 00 48 8B C3";
     private const int VtRun = 0x20;        // +5F720A0: the menu's loop
     private const int VtOpen = 0x68;       // +5F98130: called when the menu opens, before the builder
-    private const int VtItemCount = 0x140; // +5F7CCE0
+    private const int VtIdle = 0x128;      // does nothing; the loop calls it once per frame
+    private const int VtItemCount = 0x140; // +5F7CCE0: int (menu, int row), runs the builder first
     private const int VtBuild = 0x148;     // +5F73630
     private const int VtDispatch = 0x150;  // +5F88E30
     private const int VtCheckItem = 0x158; // +5F80D30
     private const int VtHelp = 0x160;      // +5F98A30: bottom bar help, after every cursor move
+    private const int VtDrawItems = 0x170; // +5FB19C0: void (menu, int row), also moves the widget's cursor to the row
+    private const int VtDrawRows = 0x190;  // +5FB2D40: void (menu, int row), clears the widget's rows and adds them again
+    private const int VtSetItemCursor = 0x198; // +5FB0C40: void (menu, int item, int itemCount)
     private const int VtMoveItem = 0x220;  // +5F6FCA0
     private const int VtSetLayer = 0x2C8;   // +5FB0780: void (menu, int), moves the widget's focus
     private const int VtSetItemText = 0x310; // +5F91B40: see SetItemTextCode
@@ -113,6 +121,20 @@ internal sealed unsafe class PracticeMenuHooks
     private const int CountItemLists = 0x12;
     private const int BuilderSize = 0x1F00; // a little less than the shortest seen
 
+    // Where the loop gets the number of items (r15d), and of rows ([rbp - 24h]), and its call of VtIdle at the end.
+    private const int RunItemCount = 0x2A5;
+    private static ReadOnlySpan<byte> RunItemCountCode =>
+        [0xFF, 0x90, 0x40, 0x01, 0x00, 0x00, 0x8B, 0x53, 0x58, 0x33, 0xFF, 0x44, 0x8B, 0xF8];
+    private const int RunRowCount = 0x345;
+    private static ReadOnlySpan<byte> RunRowCountCode => [0x8B, 0xCF, 0x89, 0x4D, 0xDC, 0x74, 0x15, 0x48, 0x8D, 0x05];
+    private const int RunRowCountEnd = 0x35C;
+    private static ReadOnlySpan<byte> RunRowCountEndCode => [0x75, 0xF5, 0x89, 0x4D, 0xDC];
+    private const int RunIdle = 0xE7E;
+    private static ReadOnlySpan<byte> RunIdleCode =>
+        [0x48, 0x8B, 0x03, 0x48, 0x8B, 0xCB, 0xFF, 0x90, 0x28, 0x01, 0x00, 0x00, 0x48, 0x8B, 0x4D, 0x30];
+    private const int RunIdleReturn = RunIdle + 12;
+    private static ReadOnlySpan<byte> IdleCode => [0xC2, 0x00, 0x00]; // ret 0
+
     private const int UnblockDelayTicks = 2; // so the press that closed a modal doesn't reach the menu
 
     /// <summary>What the native dispatcher reads and writes; its unwind data and code follow.</summary>
@@ -139,6 +161,21 @@ internal sealed unsafe class PracticeMenuHooks
     private const int DispatchCode = 0x70;
     private const int DispatchFrameCode = 0x91;     // what the unwind data is for; the code before it leaves the stack alone
     private const int DispatchSize = 0x210;
+
+    /// <summary>What the native function in <see cref="VtIdle"/> reads; its unwind data and code follow.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = IdleFunctionTable)]
+    private struct IdleState
+    {
+        [FieldOffset(0x00)] public nint LoopReturn; // the only caller that keeps the numbers where they are expected
+        [FieldOffset(0x08)] public nint Refresh;    // RefreshFn
+        [FieldOffset(0x10)] public int IsStale;     // nonzero when the menu should call Refresh
+    }
+
+    private const int IdleFunctionTable = 0x14; // RUNTIME_FUNCTION
+    private const int IdleUnwindInfo = 0x20;
+    private const int IdleCodeStart = 0x30;
+    private const int IdleFrameCode = 0x47;
+    private const int IdleSize = 0x60;
 
     /// <summary>MSVC's <c>std::string</c>, with the text outside of it.</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -184,6 +221,8 @@ internal sealed unsafe class PracticeMenuHooks
     [Function(CallingConventions.Microsoft)]
     public delegate void MenuRowFn(nint menu, int row);
 
+    private delegate int RefreshFn(nint menu, int* rowCount, int itemCount);
+
     private readonly Lock _gate = new();
     private readonly SortedDictionary<int, PracticeMenuItem> _items = []; // entries and sub entries
     private readonly Dictionary<int, PracticeMenuSelection.Option> _options = [];
@@ -203,9 +242,11 @@ internal sealed unsafe class PracticeMenuHooks
     private PracticeMenuRow** _itemLists;
     private PracticeMenuRow* _emptyList; // a single end row
     private DispatchState* _dispatch;
+    private IdleState* _idle; // null when the rows can't be drawn again while the menu is open
+    private RefreshFn? _refresh; // keeps the delegate alive for the native function
 
     private PracticeMenuLists _prepared = PracticeMenuLists.Empty;   // the plugin rows as they are now
-    private PracticeMenuLists _shownRows = PracticeMenuLists.Empty;  // has the rows in the menu, from when it opened
+    private PracticeMenuLists _shownRows = PracticeMenuLists.Empty;  // has the rows in the menu, from when they were last drawn
     private PracticeMenuLists _shownItems = PracticeMenuLists.Empty; // has the items in the menu, from when handlers last changed them
     private PracticeMenuLists? _retired; // not shown anymore; the menu can have pointers into them until it is built again
     private bool _hasBuilt;              // since the last one was retired
@@ -221,6 +262,11 @@ internal sealed unsafe class PracticeMenuHooks
     private bool _hasOpened;
     private delegate* unmanaged<nint, byte, void> _showWindow;
     private delegate* unmanaged<nint, int, void> _setLayer;
+    private delegate* unmanaged<nint, int, int> _countItems;
+    private delegate* unmanaged<nint, void> _updateHelp;
+    private delegate* unmanaged<nint, int, void> _drawItems;
+    private delegate* unmanaged<nint, int, void> _drawRows;
+    private delegate* unmanaged<nint, int, int, void> _setItemCursor;
     private delegate* unmanaged<nint, int, int, nint, StdString*, byte, byte, int, void> _setItemText;
     private Hold? _hold;
 
@@ -250,7 +296,7 @@ internal sealed unsafe class PracticeMenuHooks
         const int itemListsOffset = RowCapacity * 0x18;
         const int emptyListOffset = itemListsOffset + RowCapacity * 8;
         const int dispatchOffset = (emptyListOffset + 0x18 + 0xF) & ~0xF;
-        var memory = GameFlowHooks.AllocateNear(scanner.ModuleBase, dispatchOffset + DispatchSize);
+        var memory = GameFlowHooks.AllocateNear(scanner.ModuleBase, dispatchOffset + DispatchSize + IdleSize);
         if (memory == 0)
         {
             Logger.Warning("Could not allocate the Practice menu's rows: IPracticeMenu entries will not appear.");
@@ -309,6 +355,8 @@ internal sealed unsafe class PracticeMenuHooks
             return;
         }
 
+        InstallRefresh(slots, memory + dispatchOffset + DispatchSize);
+
         text.AddTextSource(TextIdPrefix, id => Find(id)?.Label.Resolve());
         text.AddTextSource(DescriptionIdPrefix, id => Find(id)?.Description.Resolve());
         text.AddTextSource(OptionTextIdPrefix, id => FindOption(id)?.Label.Resolve());
@@ -330,6 +378,40 @@ internal sealed unsafe class PracticeMenuHooks
 
         IsInstalled = true;
         Logger.Info("Practice menu hooks installed.");
+    }
+
+    /// <summary>Lets the menu draw its rows again while it is open. Without it, they change the next time it opens.</summary>
+    private void InstallRefresh(nint* slots, nint memory)
+    {
+        var run = slots[VtRun / 8];
+        if (!Matches(run + RunItemCount, RunItemCountCode) || !Matches(run + RunRowCount, RunRowCountCode)
+            || !Matches(run + RunRowCountEnd, RunRowCountEndCode) || !Matches(run + RunIdle, RunIdleCode)
+            || !Matches(slots[VtIdle / 8], IdleCode))
+        {
+            Logger.Warning("The Practice menu's loop is different: changed plugin entries show the next time the menu opens.");
+            return;
+        }
+
+        _countItems = (delegate* unmanaged<nint, int, int>)slots[VtItemCount / 8];
+        _updateHelp = (delegate* unmanaged<nint, void>)slots[VtHelp / 8];
+        _drawItems = (delegate* unmanaged<nint, int, void>)slots[VtDrawItems / 8];
+        _drawRows = (delegate* unmanaged<nint, int, void>)slots[VtDrawRows / 8];
+        _setItemCursor = (delegate* unmanaged<nint, int, int, void>)slots[VtSetItemCursor / 8];
+        _refresh = OnRefresh;
+        var state = (IdleState*)memory;
+        *state = new IdleState
+        {
+            LoopReturn = run + RunIdleReturn,
+            Refresh = Marshal.GetFunctionPointerForDelegate(_refresh),
+        };
+        var idle = WriteIdle(memory);
+        if (idle == 0 || !GameFlowHooks.WriteCode((nint)(slots + VtIdle / 8), new ReadOnlySpan<byte>(&idle, sizeof(nint))))
+        {
+            Logger.Warning("Could not extend the Practice menu's loop: changed plugin entries show the next time the menu opens.");
+            return;
+        }
+
+        _idle = state;
     }
 
     /// <summary>
@@ -357,7 +439,7 @@ internal sealed unsafe class PracticeMenuHooks
 
         var slots = (nint*)vtable;
         foreach (var slot in (ReadOnlySpan<int>)[VtRun, VtOpen, VtItemCount, VtBuild, VtDispatch, VtCheckItem, VtHelp, VtMoveItem,
-                     VtSetLayer, VtSetItemText, VtPlayDecide, VtWaitDecide])
+                     VtIdle, VtDrawItems, VtDrawRows, VtSetItemCursor, VtSetLayer, VtSetItemText, VtPlayDecide, VtWaitDecide])
         {
             if (!scanner.Contains(slots[slot / 8]))
             {
@@ -634,6 +716,44 @@ internal sealed unsafe class PracticeMenuHooks
         function[1] = (uint)(DispatchCode + code.Length);
         function[2] = DispatchUnwindInfo;
         return GameFlowHooks.RtlAddFunctionTable((nint)function, 1, (ulong)address) ? address + DispatchCode : 0;
+    }
+
+    /// <summary>
+    /// Writes the function for <see cref="VtIdle"/>: <c>void (menu)</c>. It uses two things of its caller, the menu's loop: rbp, to
+    /// get at the number of rows, and r15, which has the number of items. Returns its address, or 0 when it can't be used.
+    /// </summary>
+    private static nint WriteIdle(nint address)
+    {
+        // Offsets are from the start of IdleState.
+        ReadOnlySpan<byte> code =
+        [
+            0x48, 0x8B, 0x04, 0x24,                          // 30 mov rax, [rsp]
+            0x48, 0x3B, 0x05, 0xC5, 0xFF, 0xFF, 0xFF,        // 34 cmp rax, [LoopReturn]
+            0x75, 0x09,                                      // 3B jne return
+            0x83, 0x3D, 0xCC, 0xFF, 0xFF, 0xFF, 0x00,        // 3D cmp dword [IsStale], 0
+            0x75, 0x01,                                      // 44 jne refresh
+            0xC3,                                            // 46 return: ret
+            0x48, 0x83, 0xEC, 0x28,                          // 47 refresh: sub rsp, 28h
+            0x48, 0x8D, 0x55, 0xDC,                          // 4B lea rdx, [rbp - 24h]
+            0x45, 0x8B, 0xC7,                                // 4F mov r8d, r15d
+            0xFF, 0x15, 0xB0, 0xFF, 0xFF, 0xFF,              // 52 call [Refresh]
+            0x44, 0x8B, 0xF8,                                // 58 mov r15d, eax
+            0x48, 0x83, 0xC4, 0x28,                          // 5B add rsp, 28h
+            0xC3,                                            // 5F ret
+        ];
+        ReadOnlySpan<byte> unwind =
+        [
+            0x01, 0x04, 0x01, 0x00, // version 1, 4 bytes of prolog, 1 code
+            0x04, 0x42,             // sub rsp, 28h
+        ];
+
+        code.CopyTo(new Span<byte>((void*)(address + IdleCodeStart), code.Length));
+        unwind.CopyTo(new Span<byte>((void*)(address + IdleUnwindInfo), unwind.Length));
+        var function = (uint*)(address + IdleFunctionTable);
+        function[0] = IdleFrameCode;
+        function[1] = (uint)(IdleCodeStart + code.Length);
+        function[2] = IdleUnwindInfo;
+        return GameFlowHooks.RtlAddFunctionTable((nint)function, 1, (ulong)address) ? address + IdleCodeStart : 0;
     }
 
     /// <summary>Gives the entry or sub entry its ID. Entries are shown in the order they were added, with
@@ -929,6 +1049,11 @@ internal sealed unsafe class PracticeMenuHooks
         }
 
         _prepared = lists;
+        if (_idle != null)
+        {
+            _idle->IsStale = 1; // no effect while the menu is closed
+        }
+
         if (left > 0 && !_isFull)
         {
             Logger.Warning($"The Practice menu has room for {MaxEntries} entries: {left} of plugins will not appear.");
@@ -940,6 +1065,21 @@ internal sealed unsafe class PracticeMenuHooks
     /// <summary>Runs inside the menu's fiber. Takes the plugin rows the menu shows until it closes.</summary>
     private void OnOpen(nint menu)
     {
+        ShowPreparedRows();
+        _hoveredItem = 0; // the row the cursor starts on counts as hovered again
+        _menu = menu;
+        _hasOpened = true;
+        _open!.Original(menu);
+    }
+
+    /// <summary>Has the menu show the rows and their items as they are now, from the next time it is built.</summary>
+    private void ShowPreparedRows()
+    {
+        if (_idle != null)
+        {
+            _idle->IsStale = 0;
+        }
+
         if (_prepared != _shownItems)
         {
             ShowPrepared();
@@ -950,11 +1090,89 @@ internal sealed unsafe class PracticeMenuHooks
             Retire(_shownRows);
             _shownRows = _shownItems;
         }
+    }
 
-        _hoveredItem = 0; // the row the cursor starts on counts as hovered again
-        _menu = menu;
-        _hasOpened = true;
-        _open!.Original(menu);
+    /// <summary>Runs inside the menu's fiber, between two frames of its loop, when plugin entries have changed. Draws them again
+    /// and keeps the cursor on what it was on, or on what follows when that is gone.</summary>
+    /// <param name="menu">The menu.</param>
+    /// <param name="rowCount">The number of rows that the loop works with.</param>
+    /// <param name="itemCount">The number of items of the current row that the loop works with.</param>
+    /// <returns>The new number of items.</returns>
+    private int OnRefresh(nint menu, int* rowCount, int itemCount)
+    {
+        var layer = (int*)(menu + LayerOffset);
+        var row = (int*)(menu + RowCursorOffset);
+        var item = (int*)(menu + ItemCursorOffset);
+        if (_hold is not null || *layer is < 0 or > 1 || *row < 0 || *row >= RowCapacity)
+        {
+            return itemCount; // tried again in the next frame: the game's third column is open
+        }
+
+        Span<short> oldRows = stackalloc short[RowCapacity];
+        for (var i = 0; i < RowCapacity; i++)
+        {
+            oldRows[i] = _rows[i].Id;
+        }
+
+        // Pointers into the old lists stay good until the next engine tick at least.
+        var oldRow = *row;
+        var oldItem = *item;
+        var oldItems = PluginItemsAt(oldRow, out var oldItemCount);
+        var isSameRows = PracticeMenuLists.HasSameRows(_shownRows, _prepared);
+
+        ShowPreparedRows();
+        OnBuild(menu);
+
+        var count = 0;
+        while (count < RowCapacity && _rows[count].Id != 0)
+        {
+            count++;
+        }
+
+        *row = PracticeMenuLists.Follow(oldRows, oldRow, _rows, count);
+        var isSameRow = _rows[*row].Id == oldRows[oldRow];
+        if (!isSameRow)
+        {
+            *layer = 0;
+            *item = 0;
+        }
+        else if (oldItems != null)
+        {
+            var items = PluginItemsAt(*row, out var newItemCount);
+            if (items == null)
+            {
+                *layer = 0;
+                *item = 0;
+            }
+            else
+            {
+                Span<short> oldIds = stackalloc short[Math.Min(oldItemCount, 256)];
+                for (var i = 0; i < oldIds.Length; i++)
+                {
+                    oldIds[i] = oldItems[i].Id;
+                }
+
+                *item = PracticeMenuLists.Follow(oldIds, oldItem, items, newItemCount);
+            }
+        }
+
+        // In the order of the loop when the menu opens.
+        *rowCount = count;
+        if (!isSameRows)
+        {
+            _drawRows(menu, *row);
+        }
+
+        _drawItems(menu, *row);
+        itemCount = _countItems(menu, *row);
+        if (itemCount > 0)
+        {
+            _setItemCursor(menu, *item, itemCount);
+        }
+
+        _updateHelp(menu);
+        _setLayer(menu, *layer); // also shows the description
+        return itemCount;
     }
 
     /// <summary>Runs inside the menu's fiber, many times while it is open.</summary>

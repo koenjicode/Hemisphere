@@ -82,6 +82,55 @@ internal sealed unsafe class PracticeMenuLists
         return null;
     }
 
+    /// <summary>Whether both have the same entries in the same order, and the same ones greyed out. Runs inside the menu's fiber.</summary>
+    public static bool HasSameRows(PracticeMenuLists a, PracticeMenuLists b)
+    {
+        if (a.Rows.Length != b.Rows.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < a.Rows.Length; i++)
+        {
+            if (a.Rows[i].Id != b.Rows[i].Id || a.Rows[i].Disabled != b.Rows[i].Disabled)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Where the cursor goes after a change: to the row it was on, or else to the first one after it that is still there
+    /// and can be chosen, or else to the first that can be chosen. Runs inside the menu's fiber.</summary>
+    /// <param name="oldIds">The IDs from before the change; 0 ends them.</param>
+    /// <param name="cursor">The cursor from before the change.</param>
+    /// <param name="rows">The rows or items now.</param>
+    /// <param name="count">How many there are.</param>
+    public static int Follow(ReadOnlySpan<short> oldIds, int cursor, PracticeMenuRow* rows, int count)
+    {
+        for (var old = Math.Max(cursor, 0); old < oldIds.Length && oldIds[old] != 0; old++)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                if (rows[i].Id == oldIds[old] && rows[i].Disabled == 0)
+                {
+                    return i;
+                }
+            }
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            if (rows[i].Disabled == 0)
+            {
+                return i;
+            }
+        }
+
+        return 0;
+    }
+
     /// <summary>Only when the game can't have pointers into it anymore.</summary>
     public void Free()
     {
