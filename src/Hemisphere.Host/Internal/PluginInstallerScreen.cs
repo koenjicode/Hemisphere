@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Hemisphere.Helper;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Plugins;
@@ -24,6 +25,9 @@ internal sealed class PluginInstallerScreen(
         "/Game/UI/Widget/Hemisphere/Internal/UI/Widget/PluginInstaller/WBP_UI_PluginInstaller_Entry.WBP_UI_PluginInstaller_Entry_C";
     private const float DisabledOpacity = 0.4f;
     private const int InstalledTab = 0;
+    private const string SettingsOption = "Plugin Settings";
+    private const int StartFrames = 60;    // for a plugin that waits for a game state
+    private const int SettingsFrames = 10; // a settings page can open a frame or two after it was added
     private const bool HasDownloads = false; // Downloadable Plugins has nothing to show yet, so its tab stays disabled
 
     private static readonly byte[] White = MemoryMarshal.AsBytes<float>([1f, 1f, 1f, 1f]).ToArray(); // an FLinearColor
@@ -152,24 +156,29 @@ internal sealed class PluginInstallerScreen(
             screen.PlaySound(MenuSound.Decide);
             var folder = row.Plugin.Folder;
             var isEnabled = plugins.IsEnabled(folder);
-            var hasSettings = GetSettings(folder) is not null;
+            var toggle = isEnabled ? "Disable" : "Enable";
+            string[] options = GetSettings(folder) is not null ? [SettingsOption, toggle] : [toggle];
             var choice = await modals.ShowChoice(new ModalChoiceOptions
             {
                 Text = Describe(row.Plugin),
-                Options = hasSettings ? [isEnabled ? "Disable" : "Enable", "Plugin Settings"] : [isEnabled ? "Disable" : "Enable"],
+                Options = [.. options.Select(static option => (HemisphereText)option)],
             }, log);
-            if (screen.Ending.IsCancellationRequested)
+            if (screen.Ending.IsCancellationRequested || choice < 0)
             {
                 return;
             }
 
-            if (choice == 0)
+            if (options[choice] == SettingsOption)
             {
-                plugins.SetEnabled(folder, !isEnabled);
+                await OpenSettings(folder);
+                return;
             }
-            else if (choice == 1 && GetSettings(folder) is { } open) // may have been unloaded meanwhile
+
+            plugins.SetEnabled(folder, !isEnabled);
+            if (!isEnabled && await WaitForSettings(screen, folder) && await AskForSettings(row.Plugin)
+                && !screen.Ending.IsCancellationRequested)
             {
-                await open();
+                await OpenSettings(folder);
             }
         }
         catch (OperationCanceledException)
@@ -185,6 +194,33 @@ internal sealed class PluginInstallerScreen(
             _isBusy = false;
         }
     }
+
+    private Task OpenSettings(string folder) => GetSettings(folder)?.Invoke() ?? Task.CompletedTask; // may have been unloaded meanwhile
+
+    /// <summary>Waits for a plugin that was just enabled to start.</summary>
+    /// <returns>Whether it has settings to open. False when it did not start, as during an online match.</returns>
+    private async Task<bool> WaitForSettings(ScreenContext<bool> screen, string folder)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            await screen.NextFrame(); // the change is made on the next frame, unless it has to wait
+        }
+
+        if (plugins.GetStatus(folder) == PluginStatus.Pending)
+        {
+            return false;
+        }
+
+        await screen.WaitUntil(() => plugins.GetStatus(folder) != PluginStatus.Waiting, StartFrames);
+        return plugins.GetStatus(folder) == PluginStatus.Enabled
+            && await screen.WaitUntil(() => GetSettings(folder) is not null, SettingsFrames);
+    }
+
+    private async Task<bool> AskForSettings(InstalledPlugin plugin) => await modals.ShowChoice(new ModalChoiceOptions
+    {
+        Text = $"{plugin.Name} is now enabled.\nWould you like to change its settings?",
+        Options = ["Yes", "No"],
+    }, log) == 0;
 
     /// <summary>What Plugin Settings opens: the plugin's settings page where Options pages can open, or else what the plugin
     /// opens itself. Null when it has neither.</summary>
