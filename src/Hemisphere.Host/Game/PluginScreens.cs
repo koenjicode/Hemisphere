@@ -335,10 +335,19 @@ internal sealed class PluginScreens(
 
         if (widgets.FindShown("WBP_UI_PracticeMenu") is { } practice)
         {
+            mainMenu.FadeDescriptionBar(false); // the game's own screens take it along too
             await WaitForMenu(() => widgets.IsAlive(practice) && practice.CallBool("IsPlayAnimOut"));
 
-            // PracticeMenuHooks brings the menu back when the screens are gone.
-            return new Caller(static () => Task.CompletedTask, IsNavBarGone: true);
+            // PracticeMenuHooks brings the menu back when the screens are gone, and the menu then sets its description again.
+            return new Caller(() =>
+            {
+                if (widgets.IsAlive(practice))
+                {
+                    mainMenu.FadeDescriptionBar(true);
+                }
+
+                return Task.CompletedTask;
+            }, IsNavBarGone: true);
         }
 
         return null;

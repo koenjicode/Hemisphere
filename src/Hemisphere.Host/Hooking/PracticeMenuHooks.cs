@@ -22,6 +22,8 @@ namespace Hemisphere.Host.Hooking;
 /// <item>The next engine tick runs the handlers, outside the fiber. When they are done, the lists they changed take the place
 /// of the old ones (<see cref="PracticeMenuLists"/>), and the native function has the menu read them again, as the game does
 /// when the player changes Training Mode.</item>
+/// <item>While a plugin screen is open from a handler, the native function can run an Options page in the menu's fiber
+/// (<see cref="StartPage"/>), as the game does for Sound Options.</item>
 /// <item>The game sets the value text of its own items by their IDs. <see cref="OnBuildItems"/> does it for plugin items.</item>
 /// <item>Before the game confirms Return to Main Menu it plays the menu's window out, and back in when the player backs out.
 /// Modals that open while handlers run do the same.</item>
@@ -128,13 +130,15 @@ internal sealed unsafe class PracticeMenuHooks
         [FieldOffset(0x3C)] public int ChosenOption; // the picked option's ID; 0 when it is not a selection
         [FieldOffset(0x40)] public int IsHeld;       // nonzero while handlers run
         [FieldOffset(0x44)] public int IsRebuild;    // 1 to have the menu read its lists again
+        [FieldOffset(0x48)] public nint RunPage;     // void (fiber, uint page ID): shows an Options page until it has closed
+        [FieldOffset(0x50)] public uint PageId;      // the page to run while handlers run; 0 again once it has closed
     }
 
-    private const int DispatchFunctionTable = 0x48; // RUNTIME_FUNCTION
-    private const int DispatchUnwindInfo = 0x54;
-    private const int DispatchCode = 0x60;
-    private const int DispatchFrameCode = 0x81;     // what the unwind data is for; the code before it leaves the stack alone
-    private const int DispatchSize = 0x200;
+    private const int DispatchFunctionTable = 0x58; // RUNTIME_FUNCTION
+    private const int DispatchUnwindInfo = 0x64;
+    private const int DispatchCode = 0x70;
+    private const int DispatchFrameCode = 0x91;     // what the unwind data is for; the code before it leaves the stack alone
+    private const int DispatchSize = 0x210;
 
     /// <summary>MSVC's <c>std::string</c>, with the text outside of it.</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -169,6 +173,9 @@ internal sealed unsafe class PracticeMenuHooks
 
         /// <summary>Its window was played out for a modal.</summary>
         public bool IsHidden { get; set; }
+
+        /// <summary>An Options page has its fiber, which is not blocked meanwhile.</summary>
+        public bool HasPage { get; set; }
     }
 
     [Function(CallingConventions.Microsoft)]
@@ -515,95 +522,101 @@ internal sealed unsafe class PracticeMenuHooks
         // Offsets are from the start of DispatchState.
         ReadOnlySpan<byte> code =
         [
-            0x49, 0x63, 0xC0,                                             // 60 movsxd rax, r8d
-            0x48, 0x8D, 0x04, 0x40,                                       // 63 lea rax, [rax + rax*2]
-            0x4C, 0x8B, 0x15, 0x92, 0xFF, 0xFF, 0xFF,                     // 67 mov r10, [Rows]
-            0x41, 0x0F, 0xBF, 0x44, 0xC2, 0x10,                           // 6E movsx eax, word [r10 + rax*8 + 10h]
-            0x3D, 0x00, 0x40, 0x00, 0x00,                                 // 74 cmp eax, 4000h
-            0x7D, 0x06,                                                   // 79 jge ours
-            0xFF, 0x25, 0x8F, 0xFF, 0xFF, 0xFF,                           // 7B jmp [Original]
-            0x53,                                                         // 81 ours: push rbx
-            0x56,                                                         // 82 push rsi
-            0x57,                                                         // 83 push rdi
-            0x48, 0x83, 0xEC, 0x60,                                       // 84 sub rsp, 60h
-            0x48, 0x8B, 0xD9,                                             // 88 mov rbx, rcx
-            0x48, 0x8B, 0xF2,                                             // 8B mov rsi, rdx
-            0x8B, 0xF8,                                                   // 8E mov edi, eax
-            0x48, 0x8B, 0x8C, 0x24, 0xA0, 0x00, 0x00, 0x00,               // 90 mov rcx, [rsp + A0h]
-            0xC6, 0x01, 0x00,                                             // 98 mov byte [rcx], 0
-            0x48, 0x8B, 0x8C, 0x24, 0xA8, 0x00, 0x00, 0x00,               // 9B mov rcx, [rsp + A8h]
-            0xC6, 0x01, 0x00,                                             // A3 mov byte [rcx], 0
-            0xC7, 0x05, 0x94, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,   // A6 mov dword [IsRebuild], 0
-            0x83, 0x3D, 0x89, 0xFF, 0xFF, 0xFF, 0x00,                     // B0 cmp dword [IsHeld], 0
-            0x0F, 0x85, 0x0C, 0x01, 0x00, 0x00,                           // B7 jne return
-            0x4D, 0x63, 0xC0,                                             // BD movsxd r8, r8d
-            0x4C, 0x8B, 0x15, 0x41, 0xFF, 0xFF, 0xFF,                     // C0 mov r10, [ItemLists]
-            0x4F, 0x8B, 0x14, 0xC2,                                       // C7 mov r10, [r10 + r8*8]
-            0x33, 0xC0,                                                   // CB xor eax, eax
-            0x66, 0x41, 0x83, 0x7A, 0x10, 0x00,                           // CD cmp word [r10 + 10h], 0
-            0x0F, 0x84, 0xA4, 0x00, 0x00, 0x00,                           // D3 je choose
-            0x49, 0x63, 0xC1,                                             // D9 movsxd rax, r9d
-            0x48, 0x8D, 0x04, 0x40,                                       // DC lea rax, [rax + rax*2]
-            0x4D, 0x8D, 0x14, 0xC2,                                       // E0 lea r10, [r10 + rax*8]
-            0x41, 0x80, 0x7A, 0x12, 0x00,                                 // E4 cmp byte [r10 + 12h], 0
-            0x0F, 0x85, 0xDA, 0x00, 0x00, 0x00,                           // E9 jne return
-            0x41, 0x0F, 0xBF, 0x7A, 0x10,                                 // EF movsx edi, word [r10 + 10h]
-            0x49, 0x63, 0x42, 0x14,                                       // F4 movsxd rax, dword [r10 + 14h]
-            0x85, 0xC0,                                                   // F8 test eax, eax
-            0x0F, 0x88, 0xC9, 0x00, 0x00, 0x00,                           // FA js return
-            0x74, 0x5B,                                                   // 100 je action
-            0x48, 0xC1, 0xE0, 0x04,                                       // 102 shl rax, 4
-            0x48, 0x03, 0x05, 0x1B, 0xFF, 0xFF, 0xFF,                     // 106 add rax, [Selections]
-            0x4C, 0x8B, 0x00,                                             // 10D mov r8, [rax]
-            0x4C, 0x89, 0x44, 0x24, 0x50,                                 // 110 mov [rsp + 50h], r8
-            0x8B, 0x48, 0x08,                                             // 115 mov ecx, dword [rax + 8]
-            0x89, 0x4C, 0x24, 0x20,                                       // 118 mov dword [rsp + 20h], ecx
-            0x8B, 0x48, 0x0C,                                             // 11C mov ecx, dword [rax + Ch]
-            0x89, 0x4C, 0x24, 0x48,                                       // 11F mov dword [rsp + 48h], ecx
-            0x48, 0x8D, 0x4C, 0x24, 0x48,                                 // 123 lea rcx, [rsp + 48h]
-            0x48, 0x89, 0x4C, 0x24, 0x28,                                 // 128 mov [rsp + 28h], rcx
-            0x89, 0x7C, 0x24, 0x30,                                       // 12D mov dword [rsp + 30h], edi
-            0xC6, 0x44, 0x24, 0x38, 0x00,                                 // 131 mov byte [rsp + 38h], 0
-            0xC6, 0x44, 0x24, 0x40, 0x00,                                 // 136 mov byte [rsp + 40h], 0
-            0x48, 0x8B, 0xD6,                                             // 13B mov rdx, rsi
-            0x48, 0x8B, 0xCB,                                             // 13E mov rcx, rbx
-            0xFF, 0x15, 0xD1, 0xFE, 0xFF, 0xFF,                           // 141 call [ShowOptions]
-            0x84, 0xC0,                                                   // 147 test al, al
-            0x74, 0x7E,                                                   // 149 je return
-            0x48, 0x63, 0x44, 0x24, 0x48,                                 // 14B movsxd rax, dword [rsp + 48h]
-            0x48, 0xC1, 0xE0, 0x05,                                       // 150 shl rax, 5
-            0x48, 0x03, 0x44, 0x24, 0x50,                                 // 154 add rax, [rsp + 50h]
-            0x8B, 0x00,                                                   // 159 mov eax, dword [rax]
-            0xEB, 0x20,                                                   // 15B jmp choose
-            0x48, 0x8B, 0x03,                                             // 15D action: mov rax, [rbx]
-            0x41, 0x8B, 0xD1,                                             // 160 mov edx, r9d
-            0x48, 0x8B, 0xCB,                                             // 163 mov rcx, rbx
-            0xFF, 0x90, 0x68, 0x03, 0x00, 0x00,                           // 166 call [rax + 368h]
-            0x48, 0x8B, 0x03,                                             // 16C mov rax, [rbx]
-            0x48, 0x8B, 0xD6,                                             // 16F mov rdx, rsi
-            0x48, 0x8B, 0xCB,                                             // 172 mov rcx, rbx
-            0xFF, 0x90, 0x70, 0x03, 0x00, 0x00,                           // 175 call [rax + 370h]
-            0x33, 0xC0,                                                   // 17B xor eax, eax
-            0x89, 0x05, 0xB9, 0xFE, 0xFF, 0xFF,                           // 17D choose: mov dword [ChosenOption], eax
-            0x65, 0x48, 0x8B, 0x04, 0x25, 0x20, 0x00, 0x00, 0x00,         // 183 mov rax, qword gs:[20h]
-            0x48, 0x89, 0x05, 0x9D, 0xFE, 0xFF, 0xFF,                     // 18C mov [Fiber], rax
-            0x89, 0x3D, 0x9F, 0xFE, 0xFF, 0xFF,                           // 193 mov dword [ChosenId], edi
-            0x48, 0x8B, 0xCE,                                             // 199 wait: mov rcx, rsi
-            0xBA, 0x01, 0x00, 0x00, 0x00,                                 // 19C mov edx, 1
-            0xFF, 0x15, 0x79, 0xFE, 0xFF, 0xFF,                           // 1A1 call [Wait]
-            0x83, 0x3D, 0x8A, 0xFE, 0xFF, 0xFF, 0x00,                     // 1A7 cmp dword [ChosenId], 0
-            0x75, 0xE9,                                                   // 1AE jne wait
-            0x83, 0x3D, 0x89, 0xFE, 0xFF, 0xFF, 0x00,                     // 1B0 cmp dword [IsHeld], 0
-            0x75, 0xE0,                                                   // 1B7 jne wait
-            0x8B, 0x05, 0x85, 0xFE, 0xFF, 0xFF,                           // 1B9 mov eax, dword [IsRebuild]
-            0x48, 0x8B, 0x8C, 0x24, 0xA0, 0x00, 0x00, 0x00,               // 1BF mov rcx, [rsp + A0h]
-            0x88, 0x01,                                                   // 1C7 mov byte [rcx], al
-            0x33, 0xC0,                                                   // 1C9 return: xor eax, eax
-            0x48, 0x83, 0xC4, 0x60,                                       // 1CB add rsp, 60h
-            0x5F,                                                         // 1CF pop rdi
-            0x5E,                                                         // 1D0 pop rsi
-            0x5B,                                                         // 1D1 pop rbx
-            0xC3,                                                         // 1D2 ret
+            0x49, 0x63, 0xC0,                                            // 70 movsxd rax, r8d
+            0x48, 0x8D, 0x04, 0x40,                                      // 73 lea rax, [rax + rax*2]
+            0x4C, 0x8B, 0x15, 0x82, 0xFF, 0xFF, 0xFF,                    // 77 mov r10, [Rows]
+            0x41, 0x0F, 0xBF, 0x44, 0xC2, 0x10,                          // 7E movsx eax, word [r10 + rax*8 + 10h]
+            0x3D, 0x00, 0x40, 0x00, 0x00,                                // 84 cmp eax, 4000h
+            0x7D, 0x06,                                                  // 89 jge ours
+            0xFF, 0x25, 0x7F, 0xFF, 0xFF, 0xFF,                          // 8B jmp [Original]
+            0x53,                                                        // 91 ours: push rbx
+            0x56,                                                        // 92 push rsi
+            0x57,                                                        // 93 push rdi
+            0x48, 0x83, 0xEC, 0x60,                                      // 94 sub rsp, 60h
+            0x48, 0x8B, 0xD9,                                            // 98 mov rbx, rcx
+            0x48, 0x8B, 0xF2,                                            // 9B mov rsi, rdx
+            0x8B, 0xF8,                                                  // 9E mov edi, eax
+            0x48, 0x8B, 0x8C, 0x24, 0xA0, 0x00, 0x00, 0x00,              // A0 mov rcx, [rsp + A0h]
+            0xC6, 0x01, 0x00,                                            // A8 mov byte [rcx], 0
+            0x48, 0x8B, 0x8C, 0x24, 0xA8, 0x00, 0x00, 0x00,              // AB mov rcx, [rsp + A8h]
+            0xC6, 0x01, 0x00,                                            // B3 mov byte [rcx], 0
+            0xC7, 0x05, 0x84, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // B6 mov dword [IsRebuild], 0
+            0x83, 0x3D, 0x79, 0xFF, 0xFF, 0xFF, 0x00,                    // C0 cmp dword [IsHeld], 0
+            0x0F, 0x85, 0x2D, 0x01, 0x00, 0x00,                          // C7 jne return
+            0x4D, 0x63, 0xC0,                                            // CD movsxd r8, r8d
+            0x4C, 0x8B, 0x15, 0x31, 0xFF, 0xFF, 0xFF,                    // D0 mov r10, [ItemLists]
+            0x4F, 0x8B, 0x14, 0xC2,                                      // D7 mov r10, [r10 + r8*8]
+            0x33, 0xC0,                                                  // DB xor eax, eax
+            0x66, 0x41, 0x83, 0x7A, 0x10, 0x00,                          // DD cmp word [r10 + 10h], 0
+            0x0F, 0x84, 0xA8, 0x00, 0x00, 0x00,                          // E3 je choose
+            0x49, 0x63, 0xC1,                                            // E9 movsxd rax, r9d
+            0x48, 0x8D, 0x04, 0x40,                                      // EC lea rax, [rax + rax*2]
+            0x4D, 0x8D, 0x14, 0xC2,                                      // F0 lea r10, [r10 + rax*8]
+            0x41, 0x80, 0x7A, 0x12, 0x00,                                // F4 cmp byte [r10 + 12h], 0
+            0x0F, 0x85, 0xFB, 0x00, 0x00, 0x00,                          // F9 jne return
+            0x41, 0x0F, 0xBF, 0x7A, 0x10,                                // FF movsx edi, word [r10 + 10h]
+            0x49, 0x63, 0x42, 0x14,                                      // 104 movsxd rax, dword [r10 + 14h]
+            0x85, 0xC0,                                                  // 108 test eax, eax
+            0x0F, 0x88, 0xEA, 0x00, 0x00, 0x00,                          // 10A js return
+            0x74, 0x5F,                                                  // 110 je action
+            0x48, 0xC1, 0xE0, 0x04,                                      // 112 shl rax, 4
+            0x48, 0x03, 0x05, 0x0B, 0xFF, 0xFF, 0xFF,                    // 116 add rax, [Selections]
+            0x4C, 0x8B, 0x00,                                            // 11D mov r8, [rax]
+            0x4C, 0x89, 0x44, 0x24, 0x50,                                // 120 mov [rsp + 50h], r8
+            0x8B, 0x48, 0x08,                                            // 125 mov ecx, dword [rax + 8]
+            0x89, 0x4C, 0x24, 0x20,                                      // 128 mov dword [rsp + 20h], ecx
+            0x8B, 0x48, 0x0C,                                            // 12C mov ecx, dword [rax + Ch]
+            0x89, 0x4C, 0x24, 0x48,                                      // 12F mov dword [rsp + 48h], ecx
+            0x48, 0x8D, 0x4C, 0x24, 0x48,                                // 133 lea rcx, [rsp + 48h]
+            0x48, 0x89, 0x4C, 0x24, 0x28,                                // 138 mov [rsp + 28h], rcx
+            0x89, 0x7C, 0x24, 0x30,                                      // 13D mov dword [rsp + 30h], edi
+            0xC6, 0x44, 0x24, 0x38, 0x00,                                // 141 mov byte [rsp + 38h], 0
+            0xC6, 0x44, 0x24, 0x40, 0x00,                                // 146 mov byte [rsp + 40h], 0
+            0x48, 0x8B, 0xD6,                                            // 14B mov rdx, rsi
+            0x48, 0x8B, 0xCB,                                            // 14E mov rcx, rbx
+            0xFF, 0x15, 0xC1, 0xFE, 0xFF, 0xFF,                          // 151 call [ShowOptions]
+            0x84, 0xC0,                                                  // 157 test al, al
+            0x0F, 0x84, 0x9B, 0x00, 0x00, 0x00,                          // 159 je return
+            0x48, 0x63, 0x44, 0x24, 0x48,                                // 15F movsxd rax, dword [rsp + 48h]
+            0x48, 0xC1, 0xE0, 0x05,                                      // 164 shl rax, 5
+            0x48, 0x03, 0x44, 0x24, 0x50,                                // 168 add rax, [rsp + 50h]
+            0x8B, 0x00,                                                  // 16D mov eax, dword [rax]
+            0xEB, 0x20,                                                  // 16F jmp choose
+            0x48, 0x8B, 0x03,                                            // 171 action: mov rax, [rbx]
+            0x41, 0x8B, 0xD1,                                            // 174 mov edx, r9d
+            0x48, 0x8B, 0xCB,                                            // 177 mov rcx, rbx
+            0xFF, 0x90, 0x68, 0x03, 0x00, 0x00,                          // 17A call [rax + 368h]
+            0x48, 0x8B, 0x03,                                            // 180 mov rax, [rbx]
+            0x48, 0x8B, 0xD6,                                            // 183 mov rdx, rsi
+            0x48, 0x8B, 0xCB,                                            // 186 mov rcx, rbx
+            0xFF, 0x90, 0x70, 0x03, 0x00, 0x00,                          // 189 call [rax + 370h]
+            0x33, 0xC0,                                                  // 18F xor eax, eax
+            0x89, 0x05, 0xA5, 0xFE, 0xFF, 0xFF,                          // 191 choose: mov dword [ChosenOption], eax
+            0x65, 0x48, 0x8B, 0x04, 0x25, 0x20, 0x00, 0x00, 0x00,        // 197 mov rax, qword gs:[20h]
+            0x48, 0x89, 0x05, 0x89, 0xFE, 0xFF, 0xFF,                    // 1A0 mov [Fiber], rax
+            0x89, 0x3D, 0x8B, 0xFE, 0xFF, 0xFF,                          // 1A7 mov dword [ChosenId], edi
+            0x48, 0x8B, 0xCE,                                            // 1AD wait: mov rcx, rsi
+            0xBA, 0x01, 0x00, 0x00, 0x00,                                // 1B0 mov edx, 1
+            0xFF, 0x15, 0x65, 0xFE, 0xFF, 0xFF,                          // 1B5 call [Wait]
+            0x8B, 0x15, 0x8F, 0xFE, 0xFF, 0xFF,                          // 1BB mov edx, dword [PageId]
+            0x85, 0xD2,                                                  // 1C1 test edx, edx
+            0x74, 0x13,                                                  // 1C3 je no page
+            0x48, 0x8B, 0xCE,                                            // 1C5 mov rcx, rsi
+            0xFF, 0x15, 0x7A, 0xFE, 0xFF, 0xFF,                          // 1C8 call [RunPage]
+            0xC7, 0x05, 0x78, 0xFE, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,  // 1CE mov dword [PageId], 0
+            0x83, 0x3D, 0x59, 0xFE, 0xFF, 0xFF, 0x00,                    // 1D8 no page: cmp dword [ChosenId], 0
+            0x75, 0xCC,                                                  // 1DF jne wait
+            0x83, 0x3D, 0x58, 0xFE, 0xFF, 0xFF, 0x00,                    // 1E1 cmp dword [IsHeld], 0
+            0x75, 0xC3,                                                  // 1E8 jne wait
+            0x8B, 0x05, 0x54, 0xFE, 0xFF, 0xFF,                          // 1EA mov eax, dword [IsRebuild]
+            0x48, 0x8B, 0x8C, 0x24, 0xA0, 0x00, 0x00, 0x00,              // 1F0 mov rcx, [rsp + A0h]
+            0x88, 0x01,                                                  // 1F8 mov byte [rcx], al
+            0x33, 0xC0,                                                  // 1FA return: xor eax, eax
+            0x48, 0x83, 0xC4, 0x60,                                      // 1FC add rsp, 60h
+            0x5F,                                                        // 200 pop rdi
+            0x5E,                                                        // 201 pop rsi
+            0x5B,                                                        // 202 pop rbx
+            0xC3,                                                        // 203 ret
         ];
         ReadOnlySpan<byte> unwind =
         [
@@ -762,10 +775,54 @@ internal sealed unsafe class PracticeMenuHooks
         }
 
         _hold = null;
+        _dispatch->PageId = 0; // still set when the game ended the fiber while a page was open
         _dispatch->IsHeld = 0;
-        _modals!.Unblock(hold.Fiber);
+        if (!hold.HasPage)
+        {
+            _modals!.Unblock(hold.Fiber);
+        }
+
         ShowWindow(hold, true);
     }
+
+    /// <summary>Lets <see cref="StartPage"/> work.</summary>
+    /// <param name="runPage">Native <c>void (fiber, uint page ID)</c>, which waits in the fiber until the page has closed.</param>
+    public void SetPageRunner(nint runPage)
+    {
+        if (IsInstalled)
+        {
+            _dispatch->RunPage = runPage;
+        }
+    }
+
+    /// <summary>Whether <see cref="StartPage"/> can open a page now: handlers are running, and no page is open. Game thread.</summary>
+    public bool CanStartPage =>
+        IsInstalled && _dispatch->RunPage != 0 && _dispatch->PageId == 0 && _hold is { HasPage: false } hold && !IsGone(hold);
+
+    /// <summary>Whether the page of <see cref="StartPage"/> is still there, or about to come. Game thread.</summary>
+    public bool IsPageRunning => IsInstalled && _dispatch->PageId != 0;
+
+    /// <summary>Opens an Options page in the menu's fiber, with the menu itself still on hold. Only when
+    /// <see cref="CanStartPage"/>. Game thread.</summary>
+    /// <returns>What to call once the page has closed, or was given up.</returns>
+    public Action StartPage(uint pageId)
+    {
+        var hold = _hold!;
+        hold.HasPage = true;
+        _modals!.Unblock(hold.Fiber); // the page and its modals work in it
+        _dispatch->PageId = pageId;
+        return () =>
+        {
+            if (_hold == hold && hold.HasPage)
+            {
+                hold.HasPage = false;
+                _modals.Block(hold.Fiber);
+            }
+        };
+    }
+
+    /// <summary>Takes back a page that the menu's fiber has not opened yet. Game thread.</summary>
+    public void CancelPage() => _dispatch->PageId = 0;
 
     /// <summary>Has the menu show the items as they are now, from the next time it is built.</summary>
     private void ShowPrepared()

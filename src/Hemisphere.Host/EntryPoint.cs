@@ -166,6 +166,7 @@ public static class EntryPoint
 
         _optionsMenuHooks = new OptionsMenuHooks();
         _optionsMenuHooks.Install(addresses, _mainMenuHooks, _modalHooks, _padReader, widgets, _navBarHooks, _framework);
+        _optionsMenuHooks.AddPagesTo(_practiceMenuHooks);
 
         var battleState = new BattleState(_framework, _gameFlowHooks);
         var gameStates = new GameStates(_framework, _gameFlowHooks, _mainMenuHooks);
