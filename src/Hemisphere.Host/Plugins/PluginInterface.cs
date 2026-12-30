@@ -19,7 +19,7 @@ internal sealed class PluginInterface : IHemispherePluginInterface
     {
         Name = identity.DisplayName;
         InternalName = identity.InternalName;
-        GetPluginDirectory = identity.Directory;
+        Directory = identity.Directory;
         this.scope = scope;
         keys = identity.Keys;
     }
@@ -28,7 +28,7 @@ internal sealed class PluginInterface : IHemispherePluginInterface
 
     public string InternalName { get; }
 
-    public string GetPluginDirectory { get; }
+    public string Directory { get; }
 
     public Func<Task>? OpenSettings { get; set; }
 

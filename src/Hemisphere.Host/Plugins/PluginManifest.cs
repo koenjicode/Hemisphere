@@ -42,10 +42,10 @@ internal sealed record PluginManifest
     public int ApiLevel { get; init; }
 
     /// <summary>Why this Hemisphere can't load the plugin, or null when it can.</summary>
-    public string? Incompatibility =>
+    public PluginProblem? Incompatibility =>
         ApiLevel == 0 || ApiLevel == CurrentApiLevel ? null
-        : ApiLevel > CurrentApiLevel ? "It needs a newer version of Hemisphere."
-        : "It was made for an older version of Hemisphere and needs an update.";
+        : ApiLevel > CurrentApiLevel ? new("Needs a newer Hemisphere", "It needs a newer version of Hemisphere.")
+        : new("Needs an update", "It was made for an older version of Hemisphere and needs an update.");
 
     /// <summary>Reads a manifest. An empty one when the file is missing or can't be read.</summary>
     public static PluginManifest Read(string path)

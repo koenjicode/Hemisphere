@@ -17,11 +17,11 @@ namespace Hemisphere.Host.Hooking;
 /// as a real item: a node in the controller's item map plus its id in the target menu's item list. The game then
 /// draws it, moves the cursor over it and decides it like any of its own items.</item>
 /// <item>When an item is decided, the game runs its action, a <c>std::function</c>. Hemisphere's items have one of its
-/// own: it raises the entry's <see cref="IMainMenuItem.OnTriggered"/> and reports success without a mode change, so the
+/// own: it raises the entry's <see cref="IMainMenuItem.Triggered"/> and reports success without a mode change, so the
 /// menu stays put. When the entry needs a connection that is not there, it goes on to the action of the game's own
 /// online items instead, which shows the "Online Mode" message and offers to log in.</item>
 /// <item>After every cursor move the game updates the description line. That call tells which item the cursor is on;
-/// when it arrives on one of Hemisphere's, the next engine tick raises <see cref="IMainMenuItem.OnHovered"/>.</item>
+/// when it arrives on one of Hemisphere's, the next engine tick raises <see cref="IMainMenuItem.Hovered"/>.</item>
 /// <item>Plugin tabs (<see cref="IMainMenu.AddTab(Hemisphere.Utility.HemisphereText)"/>) are added the same way, as a menu node plus their id at the
 /// end of the controller's tab list, in creation order and only while an entry is in them: the game expects every
 /// tab to have items.</item>
@@ -254,7 +254,7 @@ internal sealed unsafe class MainMenuHooks
         }
         else
         {
-            Logger.Warning("No main menu cursor hook: IMainMenuItem.OnHovered will not be raised.");
+            Logger.Warning("No main menu cursor hook: IMainMenuItem.Hovered will not be raised.");
         }
 
         if (!addresses.TryGet(GameAddress.MainMenuSavedPosition, out _savedPosition))

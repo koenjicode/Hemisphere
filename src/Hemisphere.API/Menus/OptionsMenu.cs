@@ -65,7 +65,7 @@ public abstract class OptionRowOptions
     }
 
     /// <summary>Text shown on the row.</summary>
-    public required HemisphereText Text { get; init; }
+    public required HemisphereText Label { get; init; }
 
     /// <summary>Text shown at the bottom while the cursor is on the row. Empty when not set.</summary>
     public HemisphereText? Description { get; init; }
@@ -91,8 +91,18 @@ public sealed class OptionSelectionOptions : OptionRowOptions
     /// last value and hides the arrow on that side, as the game's rows do. On, both arrows always show.</summary>
     public bool Wrap { get; init; }
 
-    /// <summary>Called on the game thread with the new index when the player changes the value.</summary>
-    public Action<int>? OnChanged { get; init; }
+    /// <summary>Called on the game thread with the new index when the player changes the value. For a handler that awaits
+    /// something, use <see cref="OnChangedAsync"/>.</summary>
+    /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
+    public Action<int>? OnChanged
+    {
+        get;
+        init => field = Handlers.CheckNotAsync(value, nameof(OnChangedAsync));
+    }
+
+    /// <summary>As <see cref="OnChanged"/>, for a handler that awaits something. The page does not wait for it, so it can be called
+    /// again before it is done.</summary>
+    public Func<int, Task>? OnChangedAsync { get; init; }
 }
 
 /// <summary>A row with a level shown as pips, like "Master Volume".</summary>
@@ -107,8 +117,18 @@ public sealed class OptionGaugeOptions : OptionRowOptions
     /// <summary>Level Restore Default Settings goes back to.</summary>
     public int DefaultValue { get; init; }
 
-    /// <summary>Called on the game thread with the new level when the player changes it.</summary>
-    public Action<int>? OnChanged { get; init; }
+    /// <summary>Called on the game thread with the new level when the player changes it. For a handler that awaits
+    /// something, use <see cref="OnChangedAsync"/>.</summary>
+    /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
+    public Action<int>? OnChanged
+    {
+        get;
+        init => field = Handlers.CheckNotAsync(value, nameof(OnChangedAsync));
+    }
+
+    /// <summary>As <see cref="OnChanged"/>, for a handler that awaits something. The page does not wait for it, so it can be called
+    /// again before it is done.</summary>
+    public Func<int, Task>? OnChangedAsync { get; init; }
 }
 
 /// <summary>A row whose value is picked from a list that opens over the page when the row is chosen, like "Resolution"
@@ -125,8 +145,18 @@ public sealed class OptionListOptions : OptionRowOptions
     /// <summary>Index of the entry Restore Default Settings goes back to.</summary>
     public int DefaultValue { get; init; }
 
-    /// <summary>Called on the game thread with the picked index when the player picks another entry.</summary>
-    public Action<int>? OnChanged { get; init; }
+    /// <summary>Called on the game thread with the picked index when the player picks another entry. For a handler that awaits
+    /// something, use <see cref="OnChangedAsync"/>.</summary>
+    /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
+    public Action<int>? OnChanged
+    {
+        get;
+        init => field = Handlers.CheckNotAsync(value, nameof(OnChangedAsync));
+    }
+
+    /// <summary>As <see cref="OnChanged"/>, for a handler that awaits something. The page does not wait for it, so it can be called
+    /// again before it is done.</summary>
+    public Func<int, Task>? OnChangedAsync { get; init; }
 }
 
 /// <summary>What <see cref="OptionListOptions.GetValues"/> gives: the entries, and optionally which one is current.</summary>
@@ -143,8 +173,18 @@ public sealed class OptionListValues
 /// <summary>A row with no value that runs an action when chosen, like "Battle HUD Position Settings".</summary>
 public sealed class OptionButtonOptions : OptionRowOptions
 {
-    /// <summary>Called on the game thread when the player chooses the row. Choosing it again does nothing until the task ends.</summary>
-    public Func<Task>? OnPressed { get; init; }
+    /// <summary>Called on the game thread when the player chooses the row. For a handler that awaits something, use
+    /// <see cref="OnTriggeredAsync"/>.</summary>
+    /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
+    public Action? OnTriggered
+    {
+        get;
+        init => field = Handlers.CheckNotAsync(value, nameof(OnTriggeredAsync));
+    }
+
+    /// <summary>As <see cref="OnTriggered"/>, for a handler that awaits something, such as a modal. Choosing the row again does
+    /// nothing until the task ends. When both are set, <see cref="OnTriggered"/> runs first.</summary>
+    public Func<Task>? OnTriggeredAsync { get; init; }
 }
 
 /// <summary>Text keys of the titles of the game's Options pages.</summary>

@@ -2,6 +2,6 @@
   <!-- Goes up by one when a change to Hemisphere.API breaks plugins that are already built. Written to each plugin's
        <Name>.json and into Hemisphere.Host, which only loads plugins of its own level. -->
   <PropertyGroup>
-    <HemisphereApiLevel>1</HemisphereApiLevel>
+    <HemisphereApiLevel>2</HemisphereApiLevel>
   </PropertyGroup>
 </Project>

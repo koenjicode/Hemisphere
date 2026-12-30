@@ -100,7 +100,7 @@ public abstract class PluginScreen
 /// }
 ///
 /// // In an Options button:
-/// OnPressed = () => Widgets.Show(new HelloScreen()),
+/// OnTriggeredAsync = () => Widgets.Show(new HelloScreen()),
 /// </code></example>
 public abstract class PluginScreen<TResult> : PluginScreen
 {

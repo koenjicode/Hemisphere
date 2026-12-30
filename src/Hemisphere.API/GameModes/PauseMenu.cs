@@ -59,40 +59,40 @@ public sealed class PauseMenuOption
     /// <summary>One of the game's options, with the game's text but another action. The game's "Return to ...?" question does
     /// not show then.</summary>
     /// <param name="item">The option.</param>
-    /// <param name="onSelected">Runs on the game thread instead of the game's action, as do its awaits.</param>
-    public PauseMenuOption(PauseMenuItem item, Func<PausedMatch, Task> onSelected)
+    /// <param name="onTriggered">Runs on the game thread instead of the game's action, as do its awaits.</param>
+    public PauseMenuOption(PauseMenuItem item, Func<PausedMatch, Task> onTriggered)
         : this(item)
     {
-        ArgumentNullException.ThrowIfNull(onSelected);
-        OnSelected = onSelected;
+        ArgumentNullException.ThrowIfNull(onTriggered);
+        OnTriggered = onTriggered;
     }
 
     /// <inheritdoc cref="PauseMenuOption(PauseMenuItem, Func{PausedMatch, Task})"/>
-    public PauseMenuOption(PauseMenuItem item, Action<PausedMatch> onSelected)
+    public PauseMenuOption(PauseMenuItem item, Action<PausedMatch> onTriggered)
         : this(item)
     {
-        ArgumentNullException.ThrowIfNull(onSelected);
-        OnSelected = ToTask(onSelected);
+        ArgumentNullException.ThrowIfNull(onTriggered);
+        OnTriggered = ToTask(onTriggered);
     }
 
     /// <summary>An option of the plugin's own that does something with the match.</summary>
-    /// <param name="text">The text.</param>
-    /// <param name="onSelected">Runs on the game thread when the player picks the option, as do its awaits.</param>
-    public PauseMenuOption(HemisphereText text, Func<PausedMatch, Task> onSelected)
+    /// <param name="label">The text.</param>
+    /// <param name="onTriggered">Runs on the game thread when the player picks the option, as do its awaits.</param>
+    public PauseMenuOption(HemisphereText label, Func<PausedMatch, Task> onTriggered)
     {
-        ArgumentNullException.ThrowIfNull(text);
-        ArgumentNullException.ThrowIfNull(onSelected);
-        Text = text;
-        OnSelected = onSelected;
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(onTriggered);
+        Label = label;
+        OnTriggered = onTriggered;
     }
 
     /// <inheritdoc cref="PauseMenuOption(HemisphereText, Func{PausedMatch, Task})"/>
-    public PauseMenuOption(HemisphereText text, Action<PausedMatch> onSelected)
+    public PauseMenuOption(HemisphereText label, Action<PausedMatch> onTriggered)
     {
-        ArgumentNullException.ThrowIfNull(text);
-        ArgumentNullException.ThrowIfNull(onSelected);
-        Text = text;
-        OnSelected = ToTask(onSelected);
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(onTriggered);
+        Label = label;
+        OnTriggered = ToTask(onTriggered);
     }
 
     /// <summary>An option of the plugin's own that leaves the match as it is.</summary>
@@ -101,24 +101,24 @@ public sealed class PauseMenuOption
     {
         ArgumentNullException.ThrowIfNull(option);
         _own = option;
-        Text = option.Text;
-        OnSelected = _ => option.OnSelected();
+        Label = option.Label;
+        OnTriggered = _ => option.OnTriggered();
     }
 
     /// <summary>Which of the game's options this is; null for a plugin's own.</summary>
     public PauseMenuItem? Item { get; }
 
     /// <summary>The text of a plugin's own option; null for one of the game's, which has the game's text.</summary>
-    public HemisphereText? Text { get; }
+    public HemisphereText? Label { get; }
 
     /// <summary>What happens when the player picks it; null for the game's own action.</summary>
-    public Func<PausedMatch, Task>? OnSelected { get; }
+    public Func<PausedMatch, Task>? OnTriggered { get; }
 
     public static implicit operator PauseMenuOption(PauseMenuItem item) => new(item);
 
     public static implicit operator PauseMenuOption(SelectableOption option) => new(option);
 
-    public override string ToString() => Text?.ToString() ?? Item.ToString()!;
+    public override string ToString() => Label?.ToString() ?? Item.ToString()!;
 
     /// <summary>Whether both are the same one of the game's options, with any action, or made from the same
     /// <see cref="SelectableOption"/> object.</summary>
@@ -126,11 +126,15 @@ public sealed class PauseMenuOption
         ReferenceEquals(this, other)
         || (Item is { } item ? item == other.Item : _own is not null && ReferenceEquals(_own, other._own));
 
-    private static Func<PausedMatch, Task> ToTask(Action<PausedMatch> action) => match =>
+    private static Func<PausedMatch, Task> ToTask(Action<PausedMatch> action)
     {
-        action(match);
-        return Task.CompletedTask;
-    };
+        Handlers.CheckNotAsyncVoid(action, "onTriggered");
+        return match =>
+        {
+            action(match);
+            return Task.CompletedTask;
+        };
+    }
 }
 
 /// <summary>The options of the pause menu of a match, from top to bottom: see <see cref="BattleSetup.PauseMenu"/>. Also those of a
@@ -175,16 +179,16 @@ public sealed class PauseMenu : BattleMenuOptions<PauseMenuOption>
     /// <summary>Gives one of the game's options another action; its text stays. Nothing happens when it is not in the
     /// menu.</summary>
     /// <param name="item">The option.</param>
-    /// <param name="onSelected">Runs on the game thread when the player picks the option.</param>
+    /// <param name="onTriggered">Runs on the game thread when the player picks the option.</param>
     /// <returns>Whether it is in the menu.</returns>
-    public bool Bind(PauseMenuItem item, Action<PausedMatch> onSelected) => Replace(new PauseMenuOption(item, onSelected));
+    public bool Bind(PauseMenuItem item, Action<PausedMatch> onTriggered) => Replace(new PauseMenuOption(item, onTriggered));
 
     /// <summary>As <see cref="Bind(PauseMenuItem, Action{PausedMatch})"/>, for an action that awaits something.</summary>
-    public bool Bind(PauseMenuItem item, Func<PausedMatch, Task> onSelected) => Replace(new PauseMenuOption(item, onSelected));
+    public bool Bind(PauseMenuItem item, Func<PausedMatch, Task> onTriggered) => Replace(new PauseMenuOption(item, onTriggered));
 
     private protected override bool IsSame(PauseMenuOption option, PauseMenuOption other) => option.IsSameAs(other);
 
-    private protected override bool HasBind(PauseMenuOption option) => option.OnSelected is not null;
+    private protected override bool HasBind(PauseMenuOption option) => option.OnTriggered is not null;
 }
 
 /// <summary>
@@ -196,16 +200,16 @@ public abstract class PausedMatch
     /// <summary>Closes the menu; the match or video goes on.</summary>
     public abstract void Resume();
 
-    /// <summary>Plays the same match again from the first round, without a loading screen. <see cref="ModeContext.Battle"/> does
+    /// <summary>Plays the same match again from the first round, without a loading screen. <see cref="ModeContext.PlayBattle"/> does
     /// not return yet. A video plays from its start.</summary>
     public abstract void Restart();
 
-    /// <summary>Ends the match undecided: <see cref="ModeContext.Battle"/> returns, and the mode decides what comes next.
+    /// <summary>Ends the match undecided: <see cref="ModeContext.PlayBattle"/> returns, and the mode decides what comes next.
     /// <see cref="BattleSetup.OnCompleted"/> does not run. For a video this is skipping it: <see cref="ModeContext.PlayVideo"/>
     /// returns.</summary>
     public abstract void End();
 
-    /// <summary>Ends the match or video and the mode, and goes to the main menu. <see cref="ModeContext.Battle"/> or
+    /// <summary>Ends the match or video and the mode, and goes to the main menu. <see cref="ModeContext.PlayBattle"/> or
     /// <see cref="ModeContext.PlayVideo"/> does not return: it throws <see cref="OperationCanceledException"/>, see <see cref="CustomGameMode.RunAsync"/>.</summary>
     public abstract void MainMenu();
 }

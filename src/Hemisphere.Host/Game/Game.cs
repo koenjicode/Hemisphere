@@ -22,8 +22,8 @@ internal sealed unsafe class Game : IGame, IDisposable
     private readonly GameFlowHooks _flow;
     private readonly IPluginLog _log;
     private readonly CustomGameModes _modes;
-    private readonly ScopedEvent _onLogin;
-    private readonly ScopedEvent _onDisconnected;
+    private readonly ScopedEvent _loggedIn;
+    private readonly ScopedEvent _disconnected;
     private readonly ScopedEvent<GameScreen> _screenChanged;
     private readonly ScopedEvent<OnlineState> _onlineStateChanged;
     private readonly CancellationTokenSource _lifetime = new();
@@ -39,8 +39,8 @@ internal sealed unsafe class Game : IGame, IDisposable
         _flow = flow;
         _log = log;
         _modes = new CustomGameModes(flow, hostFramework, log, identity);
-        _onLogin = new(h => states.LoggedIn += h, h => states.LoggedIn -= h, nameof(OnLogin), log);
-        _onDisconnected = new(h => states.Disconnected += h, h => states.Disconnected -= h, nameof(OnDisconnected), log);
+        _loggedIn = new(h => states.LoggedIn += h, h => states.LoggedIn -= h, nameof(LoggedIn), log);
+        _disconnected = new(h => states.Disconnected += h, h => states.Disconnected -= h, nameof(Disconnected), log);
         _screenChanged = new(h => flow.ScreenChanged += h, h => flow.ScreenChanged -= h, nameof(ScreenChanged), log);
         _onlineStateChanged = new(h => flow.OnlineStateChanged += h, h => flow.OnlineStateChanged -= h, nameof(OnlineStateChanged), log);
     }
@@ -54,16 +54,16 @@ internal sealed unsafe class Game : IGame, IDisposable
     [Obsolete("Use IsLoggedIn.")]
     public bool IsConnectedOnline => IsLoggedIn;
 
-    public event Action? OnLogin
+    public event Action? LoggedIn
     {
-        add => _onLogin.Add(value);
-        remove => _onLogin.Remove(value);
+        add => _loggedIn.Add(value);
+        remove => _loggedIn.Remove(value);
     }
 
-    public event Action? OnDisconnected
+    public event Action? Disconnected
     {
-        add => _onDisconnected.Add(value);
-        remove => _onDisconnected.Remove(value);
+        add => _disconnected.Add(value);
+        remove => _disconnected.Remove(value);
     }
 
     public bool HasReached(GameState state) => _states.HasReached(state);
@@ -150,8 +150,8 @@ internal sealed unsafe class Game : IGame, IDisposable
     public void Dispose()
     {
         _framework.Update -= ApplyPending;
-        _onLogin.Dispose();
-        _onDisconnected.Dispose();
+        _loggedIn.Dispose();
+        _disconnected.Dispose();
         _screenChanged.Dispose();
         _onlineStateChanged.Dispose();
         _modes.Dispose();

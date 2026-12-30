@@ -53,7 +53,7 @@ internal sealed unsafe partial class GameFlowHooks
     private Task<int> ShowPostMenu(DecidedMatch match, IReadOnlyList<SelectableOption> options, int cursor)
     {
         return match == _decidedMatch
-            ? ShowDialog([.. options.Select(static o => o.Text)], cursor)
+            ? ShowDialog([.. options.Select(static o => o.Label)], cursor)
             : Task.FromResult(-1); // the match is already over
     }
 

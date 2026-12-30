@@ -9,7 +9,7 @@ namespace Hemisphere.Plugin.Services;
 /// other plugins or the game. An event with one value passes that value; one with more
 /// passes a record. A <see cref="BattlePlayer"/> in them is live: read what you need in the handler, because later it shows the
 /// fighter as it is then.
-/// From <see cref="OnHit"/> on, the events are passed on from the game as they come: whether online rollback can raise one
+/// From <see cref="HitLanded"/> on, the events are passed on from the game as they come: whether online rollback can raise one
 /// twice is not checked yet.</remarks>
 public interface IBattle : IHemisphereService
 {
@@ -51,45 +51,45 @@ public interface IBattle : IHemisphereService
 
     /// <summary>Raised when a fighter starts its intro, with that fighter. Once per fighter and match; not raised when
     /// the game skips the intros, as it does for a rematch.</summary>
-    event Action<BattlePlayer>? OnPlayerIntroStarted;
+    event Action<BattlePlayer>? PlayerIntroStarted;
 
     /// <summary>Raised when the fighters can move ("Fight"), with the round number, from 1.</summary>
-    event Action<int>? OnRoundStarted;
+    event Action<int>? RoundStarted;
 
     /// <summary>Raised when a fighter is knocked out, with the one who lost. A double K.O. raises it for
     /// both; running out of time does not raise it.</summary>
-    event Action<BattlePlayer>? OnKo;
+    event Action<BattlePlayer>? KnockedOut;
 
     // The events below come straight from the game's own battle events (its EventDispatcherObject), just before the game's
     // effects and stage react to them.
 
     /// <summary>Raised when an attack hits.</summary>
-    event Action<HitEvent>? OnHit;
+    event Action<HitEvent>? HitLanded;
 
     /// <summary>Raised when an attack is blocked.</summary>
-    event Action<GuardEvent>? OnGuard;
+    event Action<GuardEvent>? HitGuarded;
 
     /// <summary>Raised when a fighter hits a wall.</summary>
-    event Action<WallHitEvent>? OnWallHit;
+    event Action<WallHitEvent>? WallHit;
 
     /// <summary>Raised when a wall breaks.</summary>
-    event Action<WallBreakEvent>? OnWallBreak;
+    event Action<WallBreakEvent>? WallBroken;
 
     /// <summary>Raised when the round runs out of time, with the winner, or null when it is a draw.</summary>
-    event Action<BattlePlayer?>? OnTimeUp;
+    event Action<BattlePlayer?>? TimeUp;
 
     /// <summary>Raised when a fighter enters or leaves Rage.</summary>
-    event Action<RageChangedEvent>? OnRageChanged;
+    event Action<RageChangedEvent>? RageChanged;
 
     /// <summary>Raised when a fighter starts a Rage Art, with that fighter.</summary>
-    event Action<BattlePlayer>? OnRageArtStarted;
+    event Action<BattlePlayer>? RageArtStarted;
 
     /// <summary>Raised when a Rage Art is over, with the fighter who did it.</summary>
-    event Action<BattlePlayer>? OnRageArtEnded;
+    event Action<BattlePlayer>? RageArtEnded;
 
     /// <summary>Raised when a fighter enters Heat.</summary>
-    event Action<HeatStartedEvent>? OnHeatStarted;
+    event Action<HeatStartedEvent>? HeatStarted;
 
     /// <summary>Raised when a fighter's Heat is over.</summary>
-    event Action<HeatEndedEvent>? OnHeatEnded;
+    event Action<HeatEndedEvent>? HeatEnded;
 }

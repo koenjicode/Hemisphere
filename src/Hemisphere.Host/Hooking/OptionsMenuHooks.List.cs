@@ -81,13 +81,13 @@ internal sealed unsafe partial class OptionsMenuHooks
         }
         catch (Exception ex)
         {
-            log.Error($"Options list '{list.Text}' GetValues failed.", ex);
+            log.Error($"Options list '{list.Label}' GetValues failed.", ex);
             return false;
         }
 
         if (values?.Values is not { Count: > 0 } entries)
         {
-            log.Warning($"Options list '{list.Text}' GetValues gave no entries.");
+            log.Warning($"Options list '{list.Label}' GetValues gave no entries.");
             return false;
         }
 

@@ -1,4 +1,5 @@
 using Hemisphere.Menus;
+using Hemisphere.Utility;
 
 namespace Hemisphere.Plugin.Services;
 
@@ -18,4 +19,14 @@ public interface IPracticeMenu : IHemisphereService
     /// <summary>Adds an entry to the Practice menu.</summary>
     /// <param name="options">Label and initial state of the entry.</param>
     IPracticeMenuEntry AddEntry(PracticeMenuEntryOptions options);
+
+    /// <summary>Adds an entry with only a label, and a method to run when the player chooses it.</summary>
+    /// <param name="label">Text shown on the entry.</param>
+    /// <param name="onTriggered">See <see cref="PracticeMenuEntryOptions.OnTriggered"/>.</param>
+    IPracticeMenuEntry AddEntry(HemisphereText label, Action onTriggered) =>
+        AddEntry(new PracticeMenuEntryOptions { Label = label, OnTriggered = onTriggered });
+
+    /// <summary>As <see cref="AddEntry(HemisphereText, Action)"/>, for an <c>async</c> method.</summary>
+    IPracticeMenuEntry AddEntry(HemisphereText label, Func<Task> onTriggered) =>
+        AddEntry(new PracticeMenuEntryOptions { Label = label, OnTriggeredAsync = onTriggered });
 }

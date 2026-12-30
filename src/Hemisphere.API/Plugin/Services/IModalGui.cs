@@ -22,6 +22,19 @@ public interface IModalGui : IHemisphereService
     /// It never completes on game versions without the modal (a warning is logged).</returns>
     Task<int> ShowChoice(ModalChoiceOptions options);
 
+    /// <summary>Shows a message with one button, Close, in the game's language.</summary>
+    /// <example><code>
+    /// await Modal.ShowMessage("Hello World!");
+    /// </code></example>
+    /// <param name="text">The message. The box grows to fit it.</param>
+    /// <returns>A task that completes when the player closes the modal. As for <see cref="ShowChoice"/>, it never completes on game
+    /// versions without the modal.</returns>
+    Task ShowMessage(HemisphereText text) => ShowChoice(new ModalChoiceOptions
+    {
+        Text = text,
+        Options = [HemisphereText.Game("TEXT_000_UI_COMMON_019", "Close")],
+    });
+
     /// <summary>Shows a modal with only a text, which closes by itself once <paramref name="until"/> has completed. The player
     /// can't close it.</summary>
     /// <example><code>

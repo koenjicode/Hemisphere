@@ -4,8 +4,8 @@ namespace ApiTest;
 /// initialises, logs login and disconnect, a screen method, and a <see cref="IGame.WhenReached"/> wait. Results go to
 /// <c>Hemisphere.log</c>; check by eye.</summary>
 /// <remarks>Expected: "waiting for MainMenuReached" at start-up, then "Initialize ran" when the main menu first shows,
-/// followed at once by "main menu opened"; logging in later logs "OnLogin" and "WhenReached(LoggedIn) completed",
-/// and pulling the network logs "OnDisconnected".</remarks>
+/// followed at once by "main menu opened"; logging in later logs "LoggedIn" and "WhenReached(LoggedIn) completed",
+/// and pulling the network logs "Disconnected".</remarks>
 [LoadWhen(GameState.MainMenuReached)]
 public sealed class LoadStatesTest : IHemispherePlugin
 {
@@ -20,8 +20,8 @@ public sealed class LoadStatesTest : IHemispherePlugin
         Log.Info($"Load states: Initialize ran. TextReady {Game.HasReached(GameState.TextReady)}, " +
                  $"TitleReached {Game.HasReached(GameState.TitleReached)}, " +
                  $"MainMenuReached {Game.HasReached(GameState.MainMenuReached)}, logged in {Game.IsLoggedIn}.");
-        Game.OnLogin += LogLogin;
-        Game.OnDisconnected += LogDisconnected;
+        Game.LoggedIn += LogLogin;
+        Game.Disconnected += LogDisconnected;
 
         _ = Framework.Run(async () =>
         {
@@ -30,9 +30,9 @@ public sealed class LoadStatesTest : IHemispherePlugin
         });
     }
 
-    private void LogLogin() => Log.Info("Load states: OnLogin.");
+    private void LogLogin() => Log.Info("Load states: LoggedIn.");
 
-    private void LogDisconnected() => Log.Info("Load states: OnDisconnected.");
+    private void LogDisconnected() => Log.Info("Load states: Disconnected.");
 
     [ScreenOpened(GameScreen.MainMenu)]
     private void OnMainMenuOpened() => Log.Info("Load states: main menu opened.");
@@ -43,7 +43,7 @@ public sealed class LoadStatesTest : IHemispherePlugin
     public void Dispose()
     {
         // Also runs when Initialize never did (the main menu never showed); removing handlers never added is harmless.
-        Game.OnLogin -= LogLogin;
-        Game.OnDisconnected -= LogDisconnected;
+        Game.LoggedIn -= LogLogin;
+        Game.Disconnected -= LogDisconnected;
     }
 }

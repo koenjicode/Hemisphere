@@ -27,61 +27,61 @@ internal sealed partial class Battle
     private static event Action<HeatStartedEvent>? HeatStartedHandlers;
     private static event Action<HeatEndedEvent>? HeatEndedHandlers;
 
-    public event Action<HitEvent>? OnHit
+    public event Action<HitEvent>? HitLanded
     {
         add => _hit.Add(value);
         remove => _hit.Remove(value);
     }
 
-    public event Action<GuardEvent>? OnGuard
+    public event Action<GuardEvent>? HitGuarded
     {
         add => _guard.Add(value);
         remove => _guard.Remove(value);
     }
 
-    public event Action<WallHitEvent>? OnWallHit
+    public event Action<WallHitEvent>? WallHit
     {
         add => _wallHit.Add(value);
         remove => _wallHit.Remove(value);
     }
 
-    public event Action<WallBreakEvent>? OnWallBreak
+    public event Action<WallBreakEvent>? WallBroken
     {
         add => _wallBreak.Add(value);
         remove => _wallBreak.Remove(value);
     }
 
-    public event Action<BattlePlayer?>? OnTimeUp
+    public event Action<BattlePlayer?>? TimeUp
     {
         add => _timeUp.Add(value);
         remove => _timeUp.Remove(value);
     }
 
-    public event Action<RageChangedEvent>? OnRageChanged
+    public event Action<RageChangedEvent>? RageChanged
     {
         add => _rageChanged.Add(value);
         remove => _rageChanged.Remove(value);
     }
 
-    public event Action<BattlePlayer>? OnRageArtStarted
+    public event Action<BattlePlayer>? RageArtStarted
     {
         add => _rageArtStarted.Add(value);
         remove => _rageArtStarted.Remove(value);
     }
 
-    public event Action<BattlePlayer>? OnRageArtEnded
+    public event Action<BattlePlayer>? RageArtEnded
     {
         add => _rageArtEnded.Add(value);
         remove => _rageArtEnded.Remove(value);
     }
 
-    public event Action<HeatStartedEvent>? OnHeatStarted
+    public event Action<HeatStartedEvent>? HeatStarted
     {
         add => _heatStarted.Add(value);
         remove => _heatStarted.Remove(value);
     }
 
-    public event Action<HeatEndedEvent>? OnHeatEnded
+    public event Action<HeatEndedEvent>? HeatEnded
     {
         add => _heatEnded.Add(value);
         remove => _heatEnded.Remove(value);

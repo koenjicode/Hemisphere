@@ -44,23 +44,23 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         // What Plugin Settings opens for this plugin on the Hemisphere Plugins page.
         Plugin.OpenSettings = () => Widgets.Show(new TextTestScreen(Log));
 
-        Battle.OnPlayerIntroStarted += LogIntro;
-        Battle.OnRoundStarted += LogRound;
-        Battle.OnKo += LogKo;
+        Battle.PlayerIntroStarted += LogIntro;
+        Battle.RoundStarted += LogRound;
+        Battle.KnockedOut += LogKo;
         Battle.PreBattleFrame += CountFrame;
-        Battle.OnHit += LogHit;
-        Battle.OnGuard += LogGuard;
-        Battle.OnWallHit += LogWallHit;
-        Battle.OnWallBreak += LogWallBreak;
-        Battle.OnTimeUp += LogTimeUp;
-        Battle.OnRageChanged += LogRageChanged;
-        Battle.OnRageArtStarted += LogRageArtStarted;
-        Battle.OnRageArtEnded += LogRageArtEnded;
-        Battle.OnHeatStarted += LogHeatStarted;
-        Battle.OnHeatEnded += LogHeatEnded;
+        Battle.HitLanded += LogHit;
+        Battle.HitGuarded += LogGuard;
+        Battle.WallHit += LogWallHit;
+        Battle.WallBroken += LogWallBreak;
+        Battle.TimeUp += LogTimeUp;
+        Battle.RageChanged += LogRageChanged;
+        Battle.RageArtStarted += LogRageArtStarted;
+        Battle.RageArtEnded += LogRageArtEnded;
+        Battle.HeatStarted += LogHeatStarted;
+        Battle.HeatEnded += LogHeatEnded;
         Game.ScreenChanged += LogScreen;
         Game.OnlineStateChanged += LogOnline;
-        Audio.OnBGMStarted += LogBGM;
+        Audio.BGMStarted += LogBGM;
 
         _mode = new ApiTestMode(GameData, Modal, Battle, Audio, Log, Plugin);
 
@@ -288,25 +288,25 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             Label = "API Test: Trigger",
             Description = "Logs when the cursor arrives and when it is chosen. The menu stays open.",
             OnHovered = () => Log.Info("Practice menu: 'Trigger' hovered."),
-            OnTriggered = () => Run("Practice menu: trigger", () => Task.CompletedTask),
+            OnTriggeredAsync = () => Run("Practice menu: trigger", () => Task.CompletedTask),
         });
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
             Label = "API Test: Modal",
             Description = "Shows a choice modal. This menu should hide, and come back after it.",
-            OnTriggered = () => Run("Practice menu: modal", TestChoice),
+            OnTriggeredAsync = () => Run("Practice menu: modal", TestChoice),
         });
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
             Label = "API Test: Screen",
             Description = "Opens a plugin screen on the start-up logo screen. Select swaps the logos, back closes it. This menu should hide, and come back after it.",
-            OnTriggered = () => Run("Practice menu: screen", () => ShowTestScreen("Practice menu")),
+            OnTriggeredAsync = () => Run("Practice menu: screen", () => ShowTestScreen("Practice menu")),
         });
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
             Label = "API Test: Wait",
             Description = "This menu should take no input for two seconds.",
-            OnTriggered = () => Run("Practice menu: wait", () => Task.Delay(TimeSpan.FromSeconds(2))),
+            OnTriggeredAsync = () => Run("Practice menu: wait", () => Task.Delay(TimeSpan.FromSeconds(2))),
         });
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
@@ -317,14 +317,13 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             OnTriggered = () =>
             {
                 Log.Error("FAIL: Practice menu: 'Disabled' was triggered.");
-                return Task.CompletedTask;
             },
         });
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
             Label = "API Test: Show or Hide an Entry",
             Description = "Shows or hides \"API Test: Hidden\" from the next time this menu opens.",
-            OnTriggered = () => Run("Practice menu: show or hide", () =>
+            OnTriggeredAsync = () => Run("Practice menu: show or hide", () =>
             {
                 _hiddenPracticeEntry!.Visible = !_hiddenPracticeEntry.Visible;
                 Log.Info($"'Hidden' is {(_hiddenPracticeEntry.Visible ? "shown" : "hidden")} the next time the Practice menu opens.");
@@ -336,40 +335,40 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             Label = "API Test: Hidden",
             Description = "Hidden until \"Show or Hide an Entry\" is chosen.",
             Visible = false,
-            OnTriggered = () => Run("Practice menu: hidden entry", () => Task.CompletedTask),
+            OnTriggeredAsync = () => Run("Practice menu: hidden entry", () => Task.CompletedTask),
         });
 
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
             Label = "API Test: Play BGM",
             Description = "Plays the next unlocked music of the Jukebox.",
-            OnTriggered = () => Run("Practice menu: play BGM", PlayNextBGM),
+            OnTriggeredAsync = () => Run("Practice menu: play BGM", PlayNextBGM),
         });
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
             Label = "API Test: Stop BGM",
             Description = "Stops the music.",
-            OnTriggered = () => Run("Practice menu: stop BGM", StopBGM),
+            OnTriggeredAsync = () => Run("Practice menu: stop BGM", StopBGM),
         });
 
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
             Label = "API Test: Widgets",
             Description = "Moves this menu, then one part of it, hides the part, and puts all back. The menu's parts are logged.",
-            OnTriggered = () => Run("Practice menu: widgets", () => TestWidgets("WBP_UI_PracticeMenu")),
+            OnTriggeredAsync = () => Run("Practice menu: widgets", () => TestWidgets("WBP_UI_PracticeMenu")),
         });
 
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
             Label = "API Test: Character List",
             Description = "The 1P cursor starts on Jin. This menu should hide, and come back after it.",
-            OnTriggered = () => Run("Practice menu: character list", () => TestCharacterList(CharacterListCursor.Player1, "ANT")),
+            OnTriggeredAsync = () => Run("Practice menu: character list", () => TestCharacterList(CharacterListCursor.Player1, "ANT")),
         });
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
             Label = "API Test: Stage List",
             Description = "Starts on Arena. This menu should hide, and come back after it. The stage should not change.",
-            OnTriggered = () => Run("Practice menu: stage list", () => TestStageList("Arena")),
+            OnTriggeredAsync = () => Run("Practice menu: stage list", () => TestStageList("Arena")),
         });
 
         AddPracticeSubEntryTests();
@@ -382,7 +381,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             {
                 Label = $"API Test: {name}",
                 Description = $"Entry {i} of 6 to scroll through.",
-                OnTriggered = () => Run($"Practice menu: {name}", () => Task.CompletedTask),
+                OnTriggeredAsync = () => Run($"Practice menu: {name}", () => Task.CompletedTask),
             });
         }
     }
@@ -397,7 +396,6 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             OnTriggered = () =>
             {
                 Log.Error("FAIL: Practice menu: 'Sub Entries' was triggered, but it has sub entries.");
-                return Task.CompletedTask;
             },
         });
 
@@ -416,7 +414,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 new PracticeMenuOption("CPU", "Shows 24 entries to scroll through."),
             ],
             OnHovered = () => Log.Info("Practice menu: 'Mode' hovered."),
-            OnChanged = mode => Run("Practice menu: mode", () =>
+            OnChangedAsync = mode => Run("Practice menu: mode", () =>
             {
                 for (var i = 0; i < modes.Length; i++)
                 {
@@ -443,7 +441,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 new PracticeMenuOption("Low", "Can be hidden with \"Show or Hide Low\"."),
             ],
             SelectedOption = 1,
-            OnChanged = option => Run("Practice menu: attack", () =>
+            OnChangedAsync = option => Run("Practice menu: attack", () =>
             {
                 Log.Info($"Attack option {option} was picked.");
                 return Task.CompletedTask;
@@ -455,7 +453,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         {
             Label = "Show or Hide Low",
             Description = "Hides or shows the option Low of Attack. Attack should go to High when Low was selected.",
-            OnTriggered = () => Run("Practice menu: show or hide an option", () =>
+            OnTriggeredAsync = () => Run("Practice menu: show or hide an option", () =>
             {
                 var low = attack.Options[2];
                 var wasSelected = attack.SelectedOption == 2;
@@ -477,7 +475,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             Description = "\"Reset Guard\" puts this back on No Guard.",
             Options = [new PracticeMenuOption("No Guard"), new PracticeMenuOption("Guard All"), new PracticeMenuOption("Random")],
             Visible = false,
-            OnChanged = option => Run("Practice menu: guard", () =>
+            OnChangedAsync = option => Run("Practice menu: guard", () =>
             {
                 Log.Info($"Guard option {option} was picked.");
                 return Task.CompletedTask;
@@ -489,7 +487,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             Label = "Reset Guard",
             Description = "Asks first. This menu should hide, and come back after it.",
             Visible = false,
-            OnTriggered = () => Run("Practice menu: reset guard", async () =>
+            OnTriggeredAsync = () => Run("Practice menu: reset guard", async () =>
             {
                 var answer = await Modal.ShowChoice(new ModalChoiceOptions { Text = "Reset Guard?", Options = ["Yes", "No"], DefaultOption = 1 });
                 if (answer == 0)
@@ -509,7 +507,6 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             OnTriggered = () =>
             {
                 Log.Error("FAIL: Practice menu: the disabled sub entry was triggered.");
-                return Task.CompletedTask;
             },
         }));
 
@@ -530,7 +527,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 Label = name,
                 Description = $"Sub entry {i} of 23 to scroll through.",
                 Visible = false,
-                OnTriggered = () => Run($"Practice menu: sub entry {name}", () => Task.CompletedTask),
+                OnTriggeredAsync = () => Run($"Practice menu: sub entry {name}", () => Task.CompletedTask),
             }));
         }
     }
@@ -673,7 +670,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
     private void LogBGM(BGM bgm)
     {
-        Log.Info($"Audio: {nameof(IAudio.OnBGMStarted)}: {Describe(bgm)}.");
+        Log.Info($"Audio: {nameof(IAudio.BGMStarted)}: {Describe(bgm)}.");
         Check("The BGM that started is the current one", Audio.CurrentBGM == bgm);
     }
 
@@ -722,6 +719,17 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         SubEntries =
         [
             new() { Label = "Choice", Description = "Three options, starting on the second.", OnTriggered = Test("Choice modal", TestChoice) },
+            new() { Label = "Message", Description = "A text with a Close button.", OnTriggered = Test("Message", () => Modal.ShowMessage("Close this message.")) },
+            new()
+            {
+                Label = "Error in an async Handler",
+                Description = "Shows a message, then fails. The log should have the error, and nothing else should happen.",
+                OnTriggeredAsync = async () =>
+                {
+                    await Modal.ShowMessage("Closing this writes an error to Hemisphere.log.");
+                    throw new InvalidOperationException("Expected: API Test threw this to test async handlers.");
+                },
+            },
             new() { Label = "Choice without Cancel", Description = "The cancel button should do nothing.", OnTriggered = Test("Choice without cancel", TestChoiceWithoutCancel) },
             new() { Label = "Wait", Description = "No options. Buttons should do nothing, and it should close by itself after 3 seconds.", OnTriggered = Test("Wait modal", TestWaitModal) },
             new() { Label = "Custom Help", Description = "A help modal with pages made by this plugin.", OnTriggered = Test("Custom help modal", TestCustomHelp) },
@@ -1015,25 +1023,25 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     }
 
     // The game's own battle events, with the battle frame so that an event raised twice by online rollback shows.
-    private void LogHit(HitEvent args) => LogEvent(nameof(IBattle.OnHit), args);
+    private void LogHit(HitEvent args) => LogEvent(nameof(IBattle.HitLanded), args);
 
-    private void LogGuard(GuardEvent args) => LogEvent(nameof(IBattle.OnGuard), args);
+    private void LogGuard(GuardEvent args) => LogEvent(nameof(IBattle.HitGuarded), args);
 
-    private void LogWallHit(WallHitEvent args) => LogEvent(nameof(IBattle.OnWallHit), args);
+    private void LogWallHit(WallHitEvent args) => LogEvent(nameof(IBattle.WallHit), args);
 
-    private void LogWallBreak(WallBreakEvent args) => LogEvent(nameof(IBattle.OnWallBreak), args);
+    private void LogWallBreak(WallBreakEvent args) => LogEvent(nameof(IBattle.WallBroken), args);
 
-    private void LogTimeUp(BattlePlayer? winner) => LogEvent(nameof(IBattle.OnTimeUp), winner is null ? "draw" : $"{winner} won");
+    private void LogTimeUp(BattlePlayer? winner) => LogEvent(nameof(IBattle.TimeUp), winner is null ? "draw" : $"{winner} won");
 
-    private void LogRageChanged(RageChangedEvent args) => LogEvent(nameof(IBattle.OnRageChanged), args);
+    private void LogRageChanged(RageChangedEvent args) => LogEvent(nameof(IBattle.RageChanged), args);
 
-    private void LogRageArtStarted(BattlePlayer player) => LogEvent(nameof(IBattle.OnRageArtStarted), player);
+    private void LogRageArtStarted(BattlePlayer player) => LogEvent(nameof(IBattle.RageArtStarted), player);
 
-    private void LogRageArtEnded(BattlePlayer player) => LogEvent(nameof(IBattle.OnRageArtEnded), player);
+    private void LogRageArtEnded(BattlePlayer player) => LogEvent(nameof(IBattle.RageArtEnded), player);
 
-    private void LogHeatStarted(HeatStartedEvent args) => LogEvent(nameof(IBattle.OnHeatStarted), args);
+    private void LogHeatStarted(HeatStartedEvent args) => LogEvent(nameof(IBattle.HeatStarted), args);
 
-    private void LogHeatEnded(HeatEndedEvent args) => LogEvent(nameof(IBattle.OnHeatEnded), args);
+    private void LogHeatEnded(HeatEndedEvent args) => LogEvent(nameof(IBattle.HeatEnded), args);
 
     private void LogEvent(string name, object args) =>
         Log.Info($"Battle: {name} in frame {_battleFrame}, {Time()} left: {args}");
@@ -1081,7 +1089,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         var game = OptionsMenu.Page(OptionPageKey.GameOptions);
         game.Add(new OptionSelectionOptions
         {
-            Text = "API Test selection",
+            Label = "API Test selection",
             Description = "A plugin row with a value picked with left and right.",
             Values = ["Off", "Simple", "Full"],
             Value = Plugin.GetKey("options-selection", 0),
@@ -1094,7 +1102,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         });
         game.Add(new OptionSelectionOptions
         {
-            Text = "API Test wrapping selection",
+            Label = "API Test wrapping selection",
             Description = "A plugin row whose value goes round from the last to the first.",
             Values = ["One", "Two", "Three"],
             Value = Plugin.GetKey("options-wrap", 0),
@@ -1106,7 +1114,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         var listOpenings = 0;
         game.Add(new OptionListOptions
         {
-            Text = "API Test list",
+            Label = "API Test list",
             Description = "A plugin row whose value is picked from a list, like Resolution.",
             GetValues = () =>
             {
@@ -1126,7 +1134,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         });
         game.Add(new OptionGaugeOptions
         {
-            Text = "API Test gauge",
+            Label = "API Test gauge",
             Description = "A plugin row with pips, 0 to 10.",
             Steps = 11,
             Value = Plugin.GetKey("options-gauge", 5),
@@ -1139,9 +1147,9 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         });
         game.Add(new OptionButtonOptions
         {
-            Text = "API Test button",
+            Label = "API Test button",
             Description = "A plugin row that opens a modal.",
-            OnPressed = async () =>
+            OnTriggeredAsync = async () =>
             {
                 Log.Info("Options: button pressed.");
                 var answer = await Modal.ShowChoice(new ModalChoiceOptions
@@ -1169,7 +1177,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         page.Closed += () => Log.Info("Options: plugin page closed.");
         page.Add(new OptionSelectionOptions
         {
-            Text = "Page selection",
+            Label = "Page selection",
             Description = "A selection on the plugin's own page.",
             Values = ["Off", "On"],
             Value = Plugin.GetKey("options-page-selection", 0),
@@ -1181,7 +1189,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         });
         page.Add(new OptionListOptions
         {
-            Text = "Page list",
+            Label = "Page list",
             Description = "A list on the plugin's own page.",
             GetValues = () => new OptionListValues { Values = ["Small", "Medium", "Large"] },
             Value = Plugin.GetKey("options-page-list", 1),
@@ -1194,7 +1202,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         });
         page.Add(new OptionGaugeOptions
         {
-            Text = "Page gauge",
+            Label = "Page gauge",
             Description = "A gauge on the plugin's own page, 0 to 10.",
             Value = Plugin.GetKey("options-page-gauge", 3),
             OnChanged = value =>
@@ -1205,15 +1213,15 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         });
         page.Add(new OptionButtonOptions
         {
-            Text = "Page screen",
+            Label = "Page screen",
             Description = "Opens a plugin screen on the start-up logo screen. Select swaps the logos, back closes it. This page should hide, and come back after it.",
-            OnPressed = () => ShowTestScreen("plugin page"),
+            OnTriggeredAsync = () => ShowTestScreen("plugin page"),
         });
         page.Add(new OptionButtonOptions
         {
-            Text = "Page button",
+            Label = "Page button",
             Description = "Opens a modal over the plugin's own page.",
-            OnPressed = async () =>
+            OnTriggeredAsync = async () =>
             {
                 var answer = await Modal.ShowChoice(new ModalChoiceOptions
                 {
@@ -1226,7 +1234,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
         OptionsMenu.Page(OptionPageKey.ScreenSettings).Add(new OptionGaugeOptions
         {
-            Text = "API Test gauge (1 to 10)",
+            Label = "API Test gauge (1 to 10)",
             Description = "A plugin row with ten pips, placed before Hide Other Player Names.",
             Steps = 10,
             Value = Plugin.GetKey("options-gauge10", 4),
@@ -1292,23 +1300,23 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
     public void Dispose()
     {
-        Battle.OnPlayerIntroStarted -= LogIntro;
-        Battle.OnRoundStarted -= LogRound;
-        Battle.OnKo -= LogKo;
+        Battle.PlayerIntroStarted -= LogIntro;
+        Battle.RoundStarted -= LogRound;
+        Battle.KnockedOut -= LogKo;
         Battle.PreBattleFrame -= CountFrame;
-        Battle.OnHit -= LogHit;
-        Battle.OnGuard -= LogGuard;
-        Battle.OnWallHit -= LogWallHit;
-        Battle.OnWallBreak -= LogWallBreak;
-        Battle.OnTimeUp -= LogTimeUp;
-        Battle.OnRageChanged -= LogRageChanged;
-        Battle.OnRageArtStarted -= LogRageArtStarted;
-        Battle.OnRageArtEnded -= LogRageArtEnded;
-        Battle.OnHeatStarted -= LogHeatStarted;
-        Battle.OnHeatEnded -= LogHeatEnded;
+        Battle.HitLanded -= LogHit;
+        Battle.HitGuarded -= LogGuard;
+        Battle.WallHit -= LogWallHit;
+        Battle.WallBroken -= LogWallBreak;
+        Battle.TimeUp -= LogTimeUp;
+        Battle.RageChanged -= LogRageChanged;
+        Battle.RageArtStarted -= LogRageArtStarted;
+        Battle.RageArtEnded -= LogRageArtEnded;
+        Battle.HeatStarted -= LogHeatStarted;
+        Battle.HeatEnded -= LogHeatEnded;
         Game.ScreenChanged -= LogScreen;
         Game.OnlineStateChanged -= LogOnline;
-        Audio.OnBGMStarted -= LogBGM;
+        Audio.BGMStarted -= LogBGM;
 
         // The other entries are removed by Hemisphere when the plugin unloads.
         _menuEntry?.Dispose();

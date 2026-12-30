@@ -25,6 +25,6 @@ public enum GameState
     MainMenuReached,
 
     /// <summary>The game is logged in to its online service now (<see cref="IGame.IsLoggedIn"/>). Unlike the other
-    /// states this one can be lost again; see <see cref="IGame.OnDisconnected"/>.</summary>
+    /// states this one can be lost again; see <see cref="IGame.Disconnected"/>.</summary>
     LoggedIn,
 }

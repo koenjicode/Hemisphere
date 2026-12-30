@@ -52,24 +52,19 @@ public sealed class EndMenuOption
 
     /// <summary>One of the game's options, with the game's text but another action.</summary>
     /// <param name="item">The option.</param>
-    /// <param name="onSelected">Runs on the game thread instead of the game's action, as do its awaits.</param>
-    public EndMenuOption(EndMenuItem item, Func<Task> onSelected)
+    /// <param name="onTriggered">Runs on the game thread instead of the game's action, as do its awaits.</param>
+    public EndMenuOption(EndMenuItem item, Func<Task> onTriggered)
         : this(item)
     {
-        ArgumentNullException.ThrowIfNull(onSelected);
-        OnSelected = onSelected;
+        ArgumentNullException.ThrowIfNull(onTriggered);
+        OnTriggered = onTriggered;
     }
 
     /// <inheritdoc cref="EndMenuOption(EndMenuItem, Func{Task})"/>
-    public EndMenuOption(EndMenuItem item, Action onSelected)
+    public EndMenuOption(EndMenuItem item, Action onTriggered)
         : this(item)
     {
-        ArgumentNullException.ThrowIfNull(onSelected);
-        OnSelected = () =>
-        {
-            onSelected();
-            return Task.CompletedTask;
-        };
+        OnTriggered = Handlers.ToTask(onTriggered);
     }
 
     /// <summary>An option of the plugin's own.</summary>
@@ -78,23 +73,23 @@ public sealed class EndMenuOption
     {
         ArgumentNullException.ThrowIfNull(option);
         _own = option;
-        OnSelected = option.OnSelected;
+        OnTriggered = option.OnTriggered;
     }
 
     /// <summary>Which of the game's options this is; null for a plugin's own.</summary>
     public EndMenuItem? Item { get; }
 
     /// <summary>The text of a plugin's own option; null for one of the game's, which has the game's text.</summary>
-    public HemisphereText? Text => _own?.Text;
+    public HemisphereText? Label => _own?.Label;
 
     /// <summary>What happens when the player picks it; null for the game's own action.</summary>
-    public Func<Task>? OnSelected { get; }
+    public Func<Task>? OnTriggered { get; }
 
     public static implicit operator EndMenuOption(EndMenuItem item) => new(item);
 
     public static implicit operator EndMenuOption(SelectableOption option) => new(option);
 
-    public override string ToString() => Text?.ToString() ?? Item.ToString()!;
+    public override string ToString() => Label?.ToString() ?? Item.ToString()!;
 
     /// <summary>Whether both are the same one of the game's options, with any action, or made from the same
     /// <see cref="SelectableOption"/> object.</summary>
@@ -138,14 +133,14 @@ public sealed class EndMenu : BattleMenuOptions<EndMenuOption>
     /// <summary>Gives one of the game's options another action; its text stays. Nothing happens when it is not in the
     /// menu.</summary>
     /// <param name="item">The option.</param>
-    /// <param name="onSelected">Runs on the game thread when the player picks the option.</param>
+    /// <param name="onTriggered">Runs on the game thread when the player picks the option.</param>
     /// <returns>Whether it is in the menu.</returns>
-    public bool Bind(EndMenuItem item, Action onSelected) => Replace(new EndMenuOption(item, onSelected));
+    public bool Bind(EndMenuItem item, Action onTriggered) => Replace(new EndMenuOption(item, onTriggered));
 
     /// <summary>As <see cref="Bind(EndMenuItem, Action)"/>, for an action that awaits something.</summary>
-    public bool Bind(EndMenuItem item, Func<Task> onSelected) => Replace(new EndMenuOption(item, onSelected));
+    public bool Bind(EndMenuItem item, Func<Task> onTriggered) => Replace(new EndMenuOption(item, onTriggered));
 
     private protected override bool IsSame(EndMenuOption option, EndMenuOption other) => option.IsSameAs(other);
 
-    private protected override bool HasBind(EndMenuOption option) => option.OnSelected is not null;
+    private protected override bool HasBind(EndMenuOption option) => option.OnTriggered is not null;
 }

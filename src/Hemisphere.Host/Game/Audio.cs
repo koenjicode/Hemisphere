@@ -18,14 +18,14 @@ internal sealed class Audio : IAudio, IDisposable
     {
         _player = player;
         _framework = framework;
-        _bgmStarted = new(h => player.BGMStarted += h, h => player.BGMStarted -= h, nameof(OnBGMStarted), log);
+        _bgmStarted = new(h => player.BGMStarted += h, h => player.BGMStarted -= h, nameof(BGMStarted), log);
     }
 
     public GameDataList<BGM> BGMs => _player.BGMs;
 
     public BGM? CurrentBGM => _player.Current;
 
-    public event Action<BGM>? OnBGMStarted
+    public event Action<BGM>? BGMStarted
     {
         add => _bgmStarted.Add(value);
         remove => _bgmStarted.Remove(value);

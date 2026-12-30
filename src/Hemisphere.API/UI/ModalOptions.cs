@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Hemisphere.Plugin.Services;
 using Hemisphere.Utility;
 
@@ -8,8 +7,6 @@ namespace Hemisphere.UI;
 /// gone, so they can show another one. Their errors are logged.</summary>
 public sealed class TextInputOptions
 {
-    private readonly Action<string>? _onCommitted;
-
     /// <summary>The text above the box. The game adds a line of its own below it that says to use the keyboard.</summary>
     public required HemisphereText Title { get; init; }
 
@@ -27,24 +24,26 @@ public sealed class TextInputOptions
     /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
     public Action<string>? OnCommitted
     {
-        get => _onCommitted;
-        init
-        {
-            if (value?.Method.IsDefined(typeof(AsyncStateMachineAttribute), false) == true)
-            {
-                throw new ArgumentException($"An async handler belongs in {nameof(OnCommittedAsync)}.", nameof(value));
-            }
-
-            _onCommitted = value;
-        }
+        get;
+        init => field = Handlers.CheckNotAsync(value, nameof(OnCommittedAsync));
     }
 
     /// <summary>As <see cref="OnCommitted"/>, for a handler that awaits something. When both are set,
     /// <see cref="OnCommitted"/> runs first.</summary>
     public Func<string, Task>? OnCommittedAsync { get; init; }
 
-    /// <summary>Runs when the modal closes without a text.</summary>
-    public Action? OnCancelled { get; init; }
+    /// <summary>Runs when the modal closes without a text. For a handler that awaits something, use
+    /// <see cref="OnCancelledAsync"/>.</summary>
+    /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
+    public Action? OnCancelled
+    {
+        get;
+        init => field = Handlers.CheckNotAsync(value, nameof(OnCancelledAsync));
+    }
+
+    /// <summary>As <see cref="OnCancelled"/>, for a handler that awaits something. When both are set,
+    /// <see cref="OnCancelled"/> runs first.</summary>
+    public Func<Task>? OnCancelledAsync { get; init; }
 }
 
 /// <summary>A help modal of the plugin's own: a name and its pages. Can be shown any number of times with

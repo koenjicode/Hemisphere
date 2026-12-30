@@ -185,12 +185,13 @@ internal abstract class PracticeMenuItem(
         }
     } = visible;
 
-    public event Action? OnHovered
+    public event Action? Hovered
     {
         add
         {
             lock (Gate)
             {
+                Handlers.CheckNotAsync(value, null);
                 ObjectDisposedException.ThrowIf(IsDisposed, this);
                 _hovered += value;
             }
@@ -212,15 +213,22 @@ internal abstract class PracticeMenuItem(
             handlers = _hovered;
         }
 
-        foreach (var handler in handlers?.GetInvocationList().Cast<Action>() ?? [])
+        Raise(handlers, static h => h(), nameof(Hovered));
+    }
+
+    /// <summary>Runs every handler; each one's exception is logged against the plugin.</summary>
+    protected void Raise<T>(T? handlers, Action<T> run, string eventName)
+        where T : Delegate
+    {
+        foreach (var handler in handlers?.GetInvocationList().Cast<T>() ?? [])
         {
             try
             {
-                handler();
+                run(handler);
             }
             catch (Exception ex)
             {
-                log.Error($"{nameof(OnHovered)} handler of Practice menu entry '{Label}' threw.", ex);
+                log.Error($"{eventName} handler of Practice menu entry '{Label}' threw.", ex);
             }
         }
     }
@@ -278,12 +286,14 @@ internal abstract class PracticeMenuItem(
 internal sealed class PracticeMenuEntry : PracticeMenuItem, IPracticeMenuEntry
 {
     private readonly List<PracticeMenuSubEntry> _subEntries = [];
-    private Func<Task>? _triggered;
+    private Action? _triggered;
+    private Func<Task>? _triggeredAsync;
 
     public PracticeMenuEntry(PracticeMenu owner, PracticeMenuEntryOptions options, IPluginLog log)
         : base(owner, options.Label, options.Description, options.Enabled, options.Visible, options.OnHovered, log)
     {
         _triggered = options.OnTriggered;
+        _triggeredAsync = options.OnTriggeredAsync;
         SubEntries = new SubEntryList(this);
     }
 
@@ -292,12 +302,13 @@ internal sealed class PracticeMenuEntry : PracticeMenuItem, IPracticeMenuEntry
 
     public IPracticeMenuSubEntries SubEntries { get; }
 
-    public event Func<Task>? OnTriggered
+    public event Action? Triggered
     {
         add
         {
             lock (Gate)
             {
+                Handlers.CheckNotAsync(value, nameof(TriggeredAsync));
                 ObjectDisposedException.ThrowIf(IsDisposed, this);
                 _triggered += value;
             }
@@ -311,16 +322,38 @@ internal sealed class PracticeMenuEntry : PracticeMenuItem, IPracticeMenuEntry
         }
     }
 
+    public event Func<Task>? TriggeredAsync
+    {
+        add
+        {
+            lock (Gate)
+            {
+                ObjectDisposedException.ThrowIf(IsDisposed, this);
+                _triggeredAsync += value;
+            }
+        }
+        remove
+        {
+            lock (Gate)
+            {
+                _triggeredAsync -= value;
+            }
+        }
+    }
+
     /// <inheritdoc cref="PracticeMenuItem.RunAll"/>
     public Task RaiseTriggered()
     {
-        Func<Task>? handlers;
+        Action? handlers;
+        Func<Task>? asyncHandlers;
         lock (Gate)
         {
             handlers = _triggered;
+            asyncHandlers = _triggeredAsync;
         }
 
-        return RunAll(handlers, static h => h(), nameof(OnTriggered));
+        Raise(handlers, static h => h(), nameof(Triggered));
+        return RunAll(asyncHandlers, static h => h(), nameof(TriggeredAsync));
     }
 
     internal PracticeMenuSubEntry AddSubEntry(PracticeMenuSubEntryOptions options)
@@ -361,7 +394,11 @@ internal sealed class PracticeMenuEntry : PracticeMenuItem, IPracticeMenuEntry
         }
     }
 
-    protected override void ClearHandlers() => _triggered = null;
+    protected override void ClearHandlers()
+    {
+        _triggered = null;
+        _triggeredAsync = null;
+    }
 
     protected override void OnDisposed()
     {
@@ -402,14 +439,16 @@ internal abstract class PracticeMenuSubEntry(
 internal sealed class PracticeMenuAction(PracticeMenu owner, PracticeMenuEntry parent, PracticeMenuActionOptions options, IPluginLog log)
     : PracticeMenuSubEntry(owner, parent, options, log), IPracticeMenuAction
 {
-    private Func<Task>? _triggered = options.OnTriggered;
+    private Action? _triggered = options.OnTriggered;
+    private Func<Task>? _triggeredAsync = options.OnTriggeredAsync;
 
-    public event Func<Task>? OnTriggered
+    public event Action? Triggered
     {
         add
         {
             lock (Gate)
             {
+                Handlers.CheckNotAsync(value, nameof(TriggeredAsync));
                 ObjectDisposedException.ThrowIf(IsDisposed, this);
                 _triggered += value;
             }
@@ -423,25 +462,52 @@ internal sealed class PracticeMenuAction(PracticeMenu owner, PracticeMenuEntry p
         }
     }
 
+    public event Func<Task>? TriggeredAsync
+    {
+        add
+        {
+            lock (Gate)
+            {
+                ObjectDisposedException.ThrowIf(IsDisposed, this);
+                _triggeredAsync += value;
+            }
+        }
+        remove
+        {
+            lock (Gate)
+            {
+                _triggeredAsync -= value;
+            }
+        }
+    }
+
     /// <inheritdoc cref="PracticeMenuItem.RunAll"/>
     public Task RaiseTriggered()
     {
-        Func<Task>? handlers;
+        Action? handlers;
+        Func<Task>? asyncHandlers;
         lock (Gate)
         {
             handlers = _triggered;
+            asyncHandlers = _triggeredAsync;
         }
 
-        return RunAll(handlers, static h => h(), nameof(OnTriggered));
+        Raise(handlers, static h => h(), nameof(Triggered));
+        return RunAll(asyncHandlers, static h => h(), nameof(TriggeredAsync));
     }
 
-    protected override void ClearHandlers() => _triggered = null;
+    protected override void ClearHandlers()
+    {
+        _triggered = null;
+        _triggeredAsync = null;
+    }
 }
 
 internal sealed class PracticeMenuSelection : PracticeMenuSubEntry, IPracticeMenuSelection
 {
     private readonly Option[] _options;
-    private Func<int, Task>? _changed;
+    private Action<int>? _changed;
+    private Func<int, Task>? _changedAsync;
     private int _selected;
 
     public PracticeMenuSelection(PracticeMenu owner, PracticeMenuEntry parent, PracticeMenuSelectionOptions options, IPluginLog log)
@@ -457,6 +523,7 @@ internal sealed class PracticeMenuSelection : PracticeMenuSubEntry, IPracticeMen
         DefaultOption = CheckIndex(options.DefaultOption);
         _selected = CheckIndex(options.SelectedOption ?? options.DefaultOption);
         _changed = options.OnChanged;
+        _changedAsync = options.OnChangedAsync;
     }
 
     public IReadOnlyList<Option> Options => _options;
@@ -481,12 +548,13 @@ internal sealed class PracticeMenuSelection : PracticeMenuSubEntry, IPracticeMen
         }
     }
 
-    public event Func<int, Task>? OnChanged
+    public event Action<int>? Changed
     {
         add
         {
             lock (Gate)
             {
+                Handlers.CheckNotAsync(value, nameof(ChangedAsync));
                 ObjectDisposedException.ThrowIf(IsDisposed, this);
                 _changed += value;
             }
@@ -500,7 +568,26 @@ internal sealed class PracticeMenuSelection : PracticeMenuSubEntry, IPracticeMen
         }
     }
 
-    /// <summary>The player picked an option. Raises <see cref="OnChanged"/> when it is another one.</summary>
+    public event Func<int, Task>? ChangedAsync
+    {
+        add
+        {
+            lock (Gate)
+            {
+                ObjectDisposedException.ThrowIf(IsDisposed, this);
+                _changedAsync += value;
+            }
+        }
+        remove
+        {
+            lock (Gate)
+            {
+                _changedAsync -= value;
+            }
+        }
+    }
+
+    /// <summary>The player picked an option. Raises <see cref="Changed"/> when it is another one.</summary>
     /// <param name="optionId"><see cref="Option.Id"/> of the option.</param>
     /// <returns>See <see cref="PracticeMenuItem.RunAll"/>.</returns>
     public Task Pick(int optionId)
@@ -512,16 +599,23 @@ internal sealed class PracticeMenuSelection : PracticeMenuSubEntry, IPracticeMen
         }
 
         SelectedOption = index;
-        Func<int, Task>? handlers;
+        Action<int>? handlers;
+        Func<int, Task>? asyncHandlers;
         lock (Gate)
         {
             handlers = _changed;
+            asyncHandlers = _changedAsync;
         }
 
-        return RunAll(handlers, h => h(index), nameof(OnChanged));
+        Raise(handlers, h => h(index), nameof(Changed));
+        return RunAll(asyncHandlers, h => h(index), nameof(ChangedAsync));
     }
 
-    protected override void ClearHandlers() => _changed = null;
+    protected override void ClearHandlers()
+    {
+        _changed = null;
+        _changedAsync = null;
+    }
 
     private int CheckIndex(int index) => index >= 0 && index < _options.Length
         ? index

@@ -10,12 +10,7 @@ public sealed class PluginClassName : HemispherePlugin
     {
         Log.Info($"{Plugin.Name} loaded.");
 
-        MainMenu.AddEntry(MainMenuTabId.Offline, new MainMenuEntryOptions
-        {
-            Label = "MyHemispherePlugin",
-            Description = "Added by the MyHemispherePlugin plugin.",
-            OnTriggered = ShowHello,
-        });
+        MainMenu.AddEntry(MainMenuTabId.Offline, "MyHemispherePlugin", ShowHello);
     }
 
     // Runs when the plugin is turned off or reloaded. Hemisphere removes the menu entry by itself.
@@ -23,19 +18,10 @@ public sealed class PluginClassName : HemispherePlugin
     {
     }
 
-    private async void ShowHello()
+    // Runs when the player chooses the menu entry. Errors in it go to Hemisphere.log.
+    private async Task ShowHello()
     {
-        try
-        {
-            await Modal.ShowChoice(new ModalChoiceOptions
-            {
-                Text = "Hello from MyHemispherePlugin!",
-                Options = ["Close"],
-            });
-        }
-        catch (Exception ex)
-        {
-            Log.Error("The hello modal failed.", ex);
-        }
+        await Modal.ShowMessage("Hello from MyHemispherePlugin!");
+        Log.Info("The message was closed.");
     }
 }

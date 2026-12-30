@@ -194,12 +194,12 @@ internal sealed unsafe partial class GameFlowHooks
         PauseMenuOption[] options =
         [
             .. (source ?? [.. PauseMenu.CreateDefault(step.Setup.Menus)])
-                .Where(option => (hasPhotoMode || option is not { Item: PauseMenuItem.PhotoMode, OnSelected: null })
-                    && option is not { Item: PauseMenuItem.SkipMovie, OnSelected: null })
+                .Where(option => (hasPhotoMode || option is not { Item: PauseMenuItem.PhotoMode, OnTriggered: null })
+                    && option is not { Item: PauseMenuItem.SkipMovie, OnTriggered: null })
                 .Take(MaxPauseRows),
         ];
 
-        if (source?.Any(static option => option is { Item: PauseMenuItem.SkipMovie, OnSelected: null }) == true)
+        if (source?.Any(static option => option is { Item: PauseMenuItem.SkipMovie, OnTriggered: null }) == true)
         {
             session.Log.Warning("Skip Movie does nothing in a match, so the pause menu leaves it out.");
         }
@@ -271,14 +271,14 @@ internal sealed unsafe partial class GameFlowHooks
         // New IDs each time, so that nothing keeps showing an earlier text.
         var firstTextId = _nextPauseTextId;
         _nextPauseTextId += options.Length;
-        _pauseTexts = new OptionTexts(firstTextId, [.. options.Select(static o => o.Text)]);
+        _pauseTexts = new OptionTexts(firstTextId, [.. options.Select(static o => o.Label)]);
 
         var ids = new int[options.Length];
         for (var i = 0; i < options.Length; i++)
         {
             switch (options[i])
             {
-                case { Item: { } item, OnSelected: null }:
+                case { Item: { } item, OnTriggered: null }:
                     ids[i] = (int)item;
                     break;
 

@@ -330,7 +330,7 @@ internal sealed unsafe partial class OptionsMenuHooks
                 ReadListValues(row, log);
             }
 
-            _texts[row.Id * 2] = options.Text;
+            _texts[row.Id * 2] = options.Label;
             _texts[row.Id * 2 + 1] = options.Description;
             _rows = [.. _rows, row];
             return row;
@@ -1402,22 +1402,19 @@ internal sealed unsafe partial class OptionsMenuHooks
         _modal!.CallingScreenFiber = session.Fiber; // a modal from the handler holds the page still, as for buttons
         try
         {
-            switch (row.Options)
+            var (changed, changedAsync) = row.Options switch
             {
-                case OptionSelectionOptions { OnChanged: { } changed }:
-                    changed(value);
-                    break;
-                case OptionGaugeOptions { OnChanged: { } changed }:
-                    changed(value);
-                    break;
-                case OptionListOptions { OnChanged: { } changed }:
-                    changed(value);
-                    break;
-            }
+                OptionSelectionOptions options => (options.OnChanged, options.OnChangedAsync),
+                OptionGaugeOptions options => (options.OnChanged, options.OnChangedAsync),
+                OptionListOptions options => (options.OnChanged, options.OnChangedAsync),
+                _ => (null, null),
+            };
+            changed?.Invoke(value);
+            changedAsync?.Invoke(value)?.ContinueWith(task => LogFault(row, task), TaskScheduler.Default);
         }
         catch (Exception ex)
         {
-            row.Log.Error($"Options row '{row.Options.Text}' change handler failed.", ex);
+            row.Log.Error($"Options row '{row.Options.Label}' change handler failed.", ex);
         }
         finally
         {
@@ -1434,7 +1431,7 @@ internal sealed unsafe partial class OptionsMenuHooks
         }
 
         if (!IsOpen(session) || session.Busy || row.Removed || !row.Enabled
-            || row.Options is not OptionButtonOptions { OnPressed: { } pressed })
+            || row.Options is not OptionButtonOptions button)
         {
             return;
         }
@@ -1446,7 +1443,8 @@ internal sealed unsafe partial class OptionsMenuHooks
             _modal!.CallingScreenFiber = session.Fiber; // a modal from the handler holds the page still
             try
             {
-                task = pressed() ?? Task.CompletedTask;
+                button.OnTriggered?.Invoke();
+                task = button.OnTriggeredAsync?.Invoke() ?? Task.CompletedTask;
             }
             finally
             {
@@ -1455,7 +1453,7 @@ internal sealed unsafe partial class OptionsMenuHooks
         }
         catch (Exception ex)
         {
-            row.Log.Error($"Options row '{row.Options.Text}' handler failed.", ex);
+            row.Log.Error($"Options row '{row.Options.Label}' handler failed.", ex);
             return;
         }
 
@@ -1477,7 +1475,7 @@ internal sealed unsafe partial class OptionsMenuHooks
     {
         if (task.IsFaulted)
         {
-            row.Log.Error($"Options row '{row.Options.Text}' handler failed.", task.Exception!.GetBaseException());
+            row.Log.Error($"Options row '{row.Options.Label}' handler failed.", task.Exception!.GetBaseException());
         }
     }
 

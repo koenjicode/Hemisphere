@@ -84,8 +84,8 @@ public sealed class SuperSurvivalPlugin : IHemispherePlugin
             ShowNewIcon = !Plugin.GetKey(SeenKey, false),
         });
         
-        _menuEntry.OnHovered += OnMenuHovered;
-        _menuEntry.OnTriggered += () => _ = Game.StartMode(survivalMode);
+        _menuEntry.Hovered += OnMenuHovered;
+        _menuEntry.Triggered += () => _ = Game.StartMode(survivalMode);
     }
 
     public void Dispose() => _menuEntry?.Dispose();

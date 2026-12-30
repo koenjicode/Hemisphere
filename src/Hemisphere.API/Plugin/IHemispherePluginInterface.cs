@@ -20,7 +20,7 @@ public interface IHemispherePluginInterface : IServiceProvider
     string InternalName { get; }
 
     /// <summary>Folder the plugin was loaded from (for config and data files).</summary>
-    string GetPluginDirectory { get; }
+    string Directory { get; }
 
     /// <summary>
     /// Opens the plugin's settings, when the player chooses Plugin Settings on the Hemisphere Plugins page. Set it in

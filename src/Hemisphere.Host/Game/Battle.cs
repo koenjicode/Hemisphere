@@ -30,19 +30,19 @@ internal sealed partial class Battle : IBattle, IDisposable
         _players = players;
         _preBattleFrame = new(h => PreBattleFrameHandlers += h, h => PreBattleFrameHandlers -= h, nameof(PreBattleFrame), log);
         _postBattleFrame = new(h => PostBattleFrameHandlers += h, h => PostBattleFrameHandlers -= h, nameof(PostBattleFrame), log);
-        _playerIntroStarted = new(h => PlayerIntroStartedHandlers += h, h => PlayerIntroStartedHandlers -= h, nameof(OnPlayerIntroStarted), log);
-        _roundStarted = new(h => RoundStartedHandlers += h, h => RoundStartedHandlers -= h, nameof(OnRoundStarted), log);
-        _ko = new(h => KoHandlers += h, h => KoHandlers -= h, nameof(OnKo), log);
-        _hit = new(h => HitHandlers += h, h => HitHandlers -= h, nameof(OnHit), log);
-        _guard = new(h => GuardHandlers += h, h => GuardHandlers -= h, nameof(OnGuard), log);
-        _wallHit = new(h => WallHitHandlers += h, h => WallHitHandlers -= h, nameof(OnWallHit), log);
-        _wallBreak = new(h => WallBreakHandlers += h, h => WallBreakHandlers -= h, nameof(OnWallBreak), log);
-        _timeUp = new(h => TimeUpHandlers += h, h => TimeUpHandlers -= h, nameof(OnTimeUp), log);
-        _rageChanged = new(h => RageChangedHandlers += h, h => RageChangedHandlers -= h, nameof(OnRageChanged), log);
-        _rageArtStarted = new(h => RageArtStartedHandlers += h, h => RageArtStartedHandlers -= h, nameof(OnRageArtStarted), log);
-        _rageArtEnded = new(h => RageArtEndedHandlers += h, h => RageArtEndedHandlers -= h, nameof(OnRageArtEnded), log);
-        _heatStarted = new(h => HeatStartedHandlers += h, h => HeatStartedHandlers -= h, nameof(OnHeatStarted), log);
-        _heatEnded = new(h => HeatEndedHandlers += h, h => HeatEndedHandlers -= h, nameof(OnHeatEnded), log);
+        _playerIntroStarted = new(h => PlayerIntroStartedHandlers += h, h => PlayerIntroStartedHandlers -= h, nameof(PlayerIntroStarted), log);
+        _roundStarted = new(h => RoundStartedHandlers += h, h => RoundStartedHandlers -= h, nameof(RoundStarted), log);
+        _ko = new(h => KoHandlers += h, h => KoHandlers -= h, nameof(KnockedOut), log);
+        _hit = new(h => HitHandlers += h, h => HitHandlers -= h, nameof(HitLanded), log);
+        _guard = new(h => GuardHandlers += h, h => GuardHandlers -= h, nameof(HitGuarded), log);
+        _wallHit = new(h => WallHitHandlers += h, h => WallHitHandlers -= h, nameof(WallHit), log);
+        _wallBreak = new(h => WallBreakHandlers += h, h => WallBreakHandlers -= h, nameof(WallBroken), log);
+        _timeUp = new(h => TimeUpHandlers += h, h => TimeUpHandlers -= h, nameof(TimeUp), log);
+        _rageChanged = new(h => RageChangedHandlers += h, h => RageChangedHandlers -= h, nameof(RageChanged), log);
+        _rageArtStarted = new(h => RageArtStartedHandlers += h, h => RageArtStartedHandlers -= h, nameof(RageArtStarted), log);
+        _rageArtEnded = new(h => RageArtEndedHandlers += h, h => RageArtEndedHandlers -= h, nameof(RageArtEnded), log);
+        _heatStarted = new(h => HeatStartedHandlers += h, h => HeatStartedHandlers -= h, nameof(HeatStarted), log);
+        _heatEnded = new(h => HeatEndedHandlers += h, h => HeatEndedHandlers -= h, nameof(HeatEnded), log);
     }
 
     /// <summary>Every plugin's pre-frame handlers, already wrapped against exceptions.</summary>
@@ -80,19 +80,19 @@ internal sealed partial class Battle : IBattle, IDisposable
         remove => _postBattleFrame.Remove(value);
     }
 
-    public event Action<BattlePlayer>? OnPlayerIntroStarted
+    public event Action<BattlePlayer>? PlayerIntroStarted
     {
         add => _playerIntroStarted.Add(value);
         remove => _playerIntroStarted.Remove(value);
     }
 
-    public event Action<int>? OnRoundStarted
+    public event Action<int>? RoundStarted
     {
         add => _roundStarted.Add(value);
         remove => _roundStarted.Remove(value);
     }
 
-    public event Action<BattlePlayer>? OnKo
+    public event Action<BattlePlayer>? KnockedOut
     {
         add => _ko.Add(value);
         remove => _ko.Remove(value);

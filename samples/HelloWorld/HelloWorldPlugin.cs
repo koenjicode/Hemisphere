@@ -10,42 +10,28 @@ public sealed class HelloWorldPlugin : HemispherePlugin
         Log.Info($"Hello from Hemisphere! Loaded from plugins/{Plugin.InternalName}");
 
         // This adds a menu entry, we can use the game's pre-existing tabs or specify our own.
+        MainMenu.AddEntry(MainMenuTabId.Offline, "Hello World", SayHello);
+
+        // The same with more settings. MainMenuEntryOptions has them all.
         MainMenu.AddEntry(MainMenuTabId.Offline, new MainMenuEntryOptions
         {
-            Label = "Hello World",
-            Description = "Added by the Hello World plugin.",
-            ShowNewIcon = false,
-            OnHovered = () => Log.Info("Hovered Hello World menu option."),
-            OnTriggered = AskFromMenu,
+            Label = "Hello Log",
+            Description = "Writes a line to Hemisphere.log.",
+            OnHovered = () => Log.Info("Hovered the Hello Log menu option."),
+            OnTriggered = () => Log.Info("Hello from the menu!"),
         });
     }
 
     // Runs in every battle, when the fighters can move. Type "override" to see the other methods.
     protected override void OnRoundStarted(int round) => Log.Info($"Round {round}, good luck!");
 
-    // Hemisphere removes the menu entry by itself, so there is nothing else to do here.
+    // Hemisphere removes the menu entries by itself, so there is nothing else to do here.
     protected override void OnUnload() => Log.Info("Goodbye from Hemisphere...");
 
-    // Picking the menu entry asks a question in the game's own choice modal.
-    private async void AskFromMenu()
+    // Shows a message in the game's own modal, and goes on once the player has closed it. If something fails here, Hemisphere
+    // writes the error to the log.
+    private async Task SayHello()
     {
-        try
-        {
-            var choice = await Modal.ShowChoice(new ModalChoiceOptions
-            {
-                Text = "Hello World from Hemisphere! Are you enjoying your plugins?",
-                Options = ["Close"],
-            });
-
-            Log.Info(choice switch
-            {
-                0 => "Modal choice closed!",
-                _ => "No answer, maybe next time.",
-            });
-        }
-        catch (Exception ex)
-        {
-            Log.Error("The hello modal failed.", ex);
-        }
+        await Modal.ShowMessage("Hello World from Hemisphere!");
     }
 }

@@ -211,7 +211,7 @@ internal sealed class MainMenuTab(MainMenu owner, int menuId, MainMenuTabOptions
 }
 
 /// <summary>An entry added through <see cref="MainMenu"/>, or a sub entry of one. <see cref="MainMenuHooks"/> reads its state when the
-/// menu is built and drawn, and raises <see cref="OnTriggered"/> and <see cref="OnHovered"/>.</summary>
+/// menu is built and drawn, and raises <see cref="Triggered"/> and <see cref="Hovered"/>.</summary>
 internal sealed class MainMenuEntry : IMainMenuEntry
 {
     private readonly MainMenu owner;
@@ -219,6 +219,7 @@ internal sealed class MainMenuEntry : IMainMenuEntry
     private readonly Lock _gate = new();
     private readonly List<MainMenuEntry> _children = [];
     private Action? _triggered;
+    private Func<Task>? _triggeredAsync;
     private Action? _hovered;
     private bool _disposed;
 
@@ -245,6 +246,7 @@ internal sealed class MainMenuEntry : IMainMenuEntry
         Log = log;
         SubEntries = new SubEntryList(this);
         _triggered = options.OnTriggered;
+        _triggeredAsync = options.OnTriggeredAsync;
         _hovered = options.OnHovered;
     }
 
@@ -305,12 +307,13 @@ internal sealed class MainMenuEntry : IMainMenuEntry
 
     public MenuTransition? Transition { get; set; }
 
-    public event Action? OnTriggered
+    public event Action? Triggered
     {
         add
         {
             lock (_gate)
             {
+                Handlers.CheckNotAsync(value, nameof(TriggeredAsync));
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 _triggered += value;
             }
@@ -324,12 +327,32 @@ internal sealed class MainMenuEntry : IMainMenuEntry
         }
     }
 
-    public event Action? OnHovered
+    public event Func<Task>? TriggeredAsync
     {
         add
         {
             lock (_gate)
             {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                _triggeredAsync += value;
+            }
+        }
+        remove
+        {
+            lock (_gate)
+            {
+                _triggeredAsync -= value;
+            }
+        }
+    }
+
+    public event Action? Hovered
+    {
+        add
+        {
+            lock (_gate)
+            {
+                Handlers.CheckNotAsync(value, null);
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 _hovered += value;
             }
@@ -347,12 +370,30 @@ internal sealed class MainMenuEntry : IMainMenuEntry
     public void RaiseTriggered()
     {
         Action? handlers;
+        Func<Task>? asyncHandlers;
         lock (_gate)
         {
             handlers = _triggered;
+            asyncHandlers = _triggeredAsync;
         }
 
-        Raise(handlers, nameof(OnTriggered));
+        Raise(handlers, nameof(Triggered));
+        foreach (var handler in asyncHandlers?.GetInvocationList().Cast<Func<Task>>() ?? [])
+        {
+            _ = RunAsync(handler);
+        }
+
+        async Task RunAsync(Func<Task> handler)
+        {
+            try
+            {
+                await handler();
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"{nameof(TriggeredAsync)} handler of main menu entry '{Label}' threw.", ex);
+            }
+        }
     }
 
     /// <summary>Called on the game thread when the cursor moves onto the entry.</summary>
@@ -364,7 +405,7 @@ internal sealed class MainMenuEntry : IMainMenuEntry
             handlers = _hovered;
         }
 
-        Raise(handlers, nameof(OnHovered));
+        Raise(handlers, nameof(Hovered));
     }
 
     /// <summary>Runs every handler; each one's exception is logged against the plugin.</summary>
@@ -399,6 +440,7 @@ internal sealed class MainMenuEntry : IMainMenuEntry
 
             _disposed = true;
             _triggered = null;
+            _triggeredAsync = null;
             _hovered = null;
         }
 

@@ -22,8 +22,30 @@ public interface IMainMenu : IHemisphereService
     /// <param name="options">Label and initial state of the entry.</param>
     IMainMenuEntry AddEntry(int menuId, MainMenuEntryOptions options);
 
+    /// <summary>Adds an entry with only a label, and a method to run when the player chooses it.</summary>
+    /// <param name="menuId">The game's id of the menu to add the entry to.</param>
+    /// <param name="label">Text shown on the entry.</param>
+    /// <param name="onTriggered">See <see cref="MainMenuItemOptions.OnTriggered"/>.</param>
+    IMainMenuEntry AddEntry(int menuId, HemisphereText label, Action onTriggered) =>
+        AddEntry(menuId, new MainMenuEntryOptions { Label = label, OnTriggered = onTriggered });
+
+    /// <summary>As <see cref="AddEntry(int, HemisphereText, Action)"/>, for an <c>async</c> method.</summary>
+    IMainMenuEntry AddEntry(int menuId, HemisphereText label, Func<Task> onTriggered) =>
+        AddEntry(menuId, new MainMenuEntryOptions { Label = label, OnTriggeredAsync = onTriggered });
+
     /// <summary>Adds an entry to a tab this or another plugin created with <see cref="AddTab(HemisphereText)"/>.</summary>
     IMainMenuEntry AddEntry(IMainMenuTab tab, MainMenuEntryOptions options);
+
+    /// <summary>Adds an entry with only a label, and a method to run when the player chooses it.</summary>
+    /// <param name="tab">The tab.</param>
+    /// <param name="label">Text shown on the entry.</param>
+    /// <param name="onTriggered">See <see cref="MainMenuItemOptions.OnTriggered"/>.</param>
+    IMainMenuEntry AddEntry(IMainMenuTab tab, HemisphereText label, Action onTriggered) =>
+        AddEntry(tab, new MainMenuEntryOptions { Label = label, OnTriggered = onTriggered });
+
+    /// <summary>As <see cref="AddEntry(IMainMenuTab, HemisphereText, Action)"/>, for an <c>async</c> method.</summary>
+    IMainMenuEntry AddEntry(IMainMenuTab tab, HemisphereText label, Func<Task> onTriggered) =>
+        AddEntry(tab, new MainMenuEntryOptions { Label = label, OnTriggeredAsync = onTriggered });
 
     /// <summary>Adds a tab of the plugin's own after the game's tabs.</summary>
     /// <remarks>Plugin tabs appear in the order they were created, and only while at least one entry is in them,

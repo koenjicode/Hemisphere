@@ -49,7 +49,7 @@ public sealed class ApiTestMode(IGameData gameData, IModalGui modal, IBattle bat
         var gameFolder = Path.GetDirectoryName(Environment.ProcessPath)!; // Polaris\Binaries\Win64
         var menu = PauseMenu.CreateVideoDefault();
         menu.InsertAfter(PauseMenuItem.SkipMovie, new PauseMenuOption("Play from the start", video => video.Restart()));
-        if (File.Exists(Path.Combine(plugin.GetPluginDirectory, "intro.usm")))
+        if (File.Exists(Path.Combine(plugin.Directory, "intro.usm")))
         {
             await ctx.PlayVideo("intro.usm", new VideoSetup { PauseMenu = menu });
         }
@@ -61,7 +61,7 @@ public sealed class ApiTestMode(IGameData gameData, IModalGui modal, IBattle bat
 
     private async Task Play(ModeContext ctx)
     {
-        while (await ctx.CharacterSelect() is { } pick)
+        while (await ctx.ShowCharacterSelect() is { } pick)
         {
             log.Info($"Mode: picked {pick.Fighter.Name} on side {pick.Side}.");
 
@@ -70,7 +70,7 @@ public sealed class ApiTestMode(IGameData gameData, IModalGui modal, IBattle bat
             {
                 var stage = NextStage(number);
                 log.Info($"Mode: match {number} on {stage.Name}.");
-                await ctx.Battle(
+                await ctx.PlayBattle(
                     new BattleOptions
                     {
                         Player1 = pick.ToFighter(),

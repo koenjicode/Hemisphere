@@ -180,7 +180,7 @@ public abstract class HemispherePlugin : IHemispherePlugin
 
         if (IsOverridden(OnRoundStarted))
         {
-            Battle.OnRoundStarted += OnRoundStarted;
+            Battle.RoundStarted += OnRoundStarted;
         }
 
         var opened = IsOverridden(OnScreenOpened);

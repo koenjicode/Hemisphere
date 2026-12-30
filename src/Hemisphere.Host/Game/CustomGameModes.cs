@@ -68,11 +68,11 @@ internal sealed class CustomGameModes : IDisposable
 
             try
             {
-                await options[cursor].OnSelected();
+                await options[cursor].OnTriggered();
             }
             catch (Exception ex)
             {
-                _log.Error($"The bind of post menu option '{options[cursor].Text}' threw; the match shows the original menu.", ex);
+                _log.Error($"The bind of post menu option '{options[cursor].Label}' threw; the match shows the original menu.", ex);
                 break;
             }
         }
@@ -83,12 +83,12 @@ internal sealed class CustomGameModes : IDisposable
     /// <summary>Runs what the plugin bound to a picked end menu option, if anything. False when that failed. Never throws. Game
     /// thread only.</summary>
     public Task<bool> RunEndMenuBind(EndMenuOption option) =>
-        option.OnSelected is { } bind ? RunBind(bind, $"end menu option '{option}'") : Task.FromResult(true);
+        option.OnTriggered is { } bind ? RunBind(bind, $"end menu option '{option}'") : Task.FromResult(true);
 
     /// <summary>Runs what the plugin bound to a picked pause menu option. False when that failed. Never throws. Game thread
     /// only.</summary>
     public Task<bool> RunPauseMenuBind(PauseMenuOption option, PausedMatch match) =>
-        option.OnSelected is { } bind ? RunBind(() => bind(match), $"pause menu option '{option}'") : Task.FromResult(true);
+        option.OnTriggered is { } bind ? RunBind(() => bind(match), $"pause menu option '{option}'") : Task.FromResult(true);
 
     private async Task<bool> RunBind(Func<Task> bind, string name)
     {
@@ -186,12 +186,12 @@ internal sealed class CustomGameModes : IDisposable
 
         public override ModeDifficulty Difficulty => (ModeDifficulty)session.Difficulty;
 
-        public override Task<ModeDifficulty?> DifficultySelect() => Request(new ModeStep.Difficulty());
+        public override Task<ModeDifficulty?> ShowDifficultySelect() => Request(new ModeStep.Difficulty());
 
-        public override Task<CharacterPick?> CharacterSelect(bool showSideSelect = true) =>
+        public override Task<CharacterPick?> ShowCharacterSelect(bool showSideSelect = true) =>
             Request(new ModeStep.CharacterSelect(showSideSelect));
 
-        public override Task Battle(BattleOptions options, BattleSetup? setup = null)
+        public override Task PlayBattle(BattleOptions options, BattleSetup? setup = null)
         {
             ArgumentNullException.ThrowIfNull(options);
             return Request(new ModeStep.Battle(options, setup ?? new BattleSetup()));

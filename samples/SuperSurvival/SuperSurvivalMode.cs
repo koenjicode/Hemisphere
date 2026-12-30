@@ -45,14 +45,14 @@ public sealed class SuperSurvivalMode(IHemispherePluginInterface plugin, IGameDa
             plugin.SetKey(HelpSeenKey, true);
         }
         
-        while (await ctx.DifficultySelect() is not null)
+        while (await ctx.ShowDifficultySelect() is not null)
         {
-            while (await ctx.CharacterSelect() is { } pick)
+            while (await ctx.ShowCharacterSelect() is { } pick)
             {
                 var stage = 1; var health = 100f; var inBattle = true;
                 while (inBattle)
                 {
-                    await ctx.Battle(NextMatch(pick, health, StartingCpuLevel(ctx.Difficulty)), new BattleSetup
+                    await ctx.PlayBattle(NextMatch(pick, health, StartingCpuLevel(ctx.Difficulty)), new BattleSetup
                     {
                         Menus = BattleMenus.Arcade,
                         StageText = $"Fight {stage}",

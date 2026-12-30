@@ -4,7 +4,7 @@ namespace Hemisphere.Plugin.Services;
 
 /// <summary>The game's audio: which music (BGM) is playing, playing something else, and the menu sounds.</summary>
 /// <example><code>
-/// Audio.OnBGMStarted += bgm => Log.Info($"Now playing {bgm.Name}.");
+/// Audio.BGMStarted += bgm => Log.Info($"Now playing {bgm.Name}.");
 /// Audio.PlayBGM(Audio.BGMs["T7_bgm_01"]);
 /// Audio.PlaySound(MenuSound.Decide);
 /// </code></example>
@@ -21,11 +21,11 @@ public interface IAudio : IHemisphereService
     /// first frame after it started.</summary>
     /// <remarks>Not raised when the game asks for the BGM that is already playing, as it can do for a new round. One that
     /// starts again after the music had stopped is raised again.</remarks>
-    event Action<BGM>? OnBGMStarted;
+    event Action<BGM>? BGMStarted;
 
     /// <summary>Plays a BGM in place of the one that plays now.</summary>
     /// <remarks>The game goes on choosing its music, so it can change this one, such as on the next screen. To keep a BGM, play
-    /// it again from <see cref="OnBGMStarted"/> when another one has started. Locked ones play too: check
+    /// it again from <see cref="BGMStarted"/> when another one has started. Locked ones play too: check
     /// <see cref="BGM.IsUnlocked"/>. Use it on the game thread.</remarks>
     void PlayBGM(BGM bgm);
 

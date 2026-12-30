@@ -73,12 +73,12 @@ public abstract class MainMenuItemOptions
     public HemisphereText? Description { get; init; }
 
     /// <summary>When false, the entry is greyed out, and choosing it shows the game's "not available" message instead of
-    /// raising <see cref="IMainMenuItem.OnTriggered"/> or opening its sub menu.</summary>
+    /// raising <see cref="IMainMenuItem.Triggered"/> or opening its sub menu.</summary>
     public bool Enabled { get; init; } = true;
 
     /// <summary>When true, the entry is only available while the game is connected to its online service. Without a
     /// connection it is greyed out, and choosing it does what the game's own online entries do: it shows the "Online Mode"
-    /// message and offers to log in, instead of raising <see cref="IMainMenuItem.OnTriggered"/> or opening its sub menu. Its
+    /// message and offers to log in, instead of raising <see cref="IMainMenuItem.Triggered"/> or opening its sub menu. Its
     /// sub entries require a connection too.</summary>
     /// <remarks>Logging in goes through the title screen and back to the main menu, where the entry is then available; the
     /// player has to choose it again. If the connection is lost while the main menu is open, the entry may not turn grey
@@ -105,11 +105,25 @@ public abstract class MainMenuItemOptions
     /// <remarks>A plugin screen opened from a wiped entry waits for that wipe instead of playing its own.</remarks>
     public MenuTransition? Transition { get; init; }
 
-    /// <summary>Handler added to <see cref="IMainMenuItem.OnTriggered"/> when the entry is created.</summary>
-    public Action? OnTriggered { get; init; }
+    /// <summary>Runs when the player chooses the entry: a handler added to <see cref="IMainMenuItem.Triggered"/> when the entry is
+    /// created. For a handler that awaits something, use <see cref="OnTriggeredAsync"/>.</summary>
+    /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
+    public Action? OnTriggered
+    {
+        get;
+        init => field = Handlers.CheckNotAsync(value, nameof(OnTriggeredAsync));
+    }
 
-    /// <summary>Handler added to <see cref="IMainMenuItem.OnHovered"/> when the entry is created.</summary>
-    public Action? OnHovered { get; init; }
+    /// <summary>As <see cref="OnTriggered"/>, for a handler that awaits something, such as a modal: added to
+    /// <see cref="IMainMenuItem.TriggeredAsync"/>.</summary>
+    public Func<Task>? OnTriggeredAsync { get; init; }
+
+    /// <summary>Handler added to <see cref="IMainMenuItem.Hovered"/> when the entry is created.</summary>
+    public Action? OnHovered
+    {
+        get;
+        init => field = Handlers.CheckNotAsync(value, null);
+    }
 }
 
 /// <summary>What a new main menu entry looks like.</summary>
@@ -171,14 +185,20 @@ public interface IMainMenuItem : IDisposable
     /// <summary>Raised on the game thread when the player chooses the entry. The menu stays open.</summary>
     /// <remarks>Not raised while the entry has visible sub entries: choosing it opens them instead. An exception thrown by a
     /// handler is logged and does not reach the game.</remarks>
-    event Action? OnTriggered;
+    event Action? Triggered;
+
+    /// <summary>As <see cref="Triggered"/>, for handlers that await something; awaits continue on the game thread. Raised after
+    /// it.</summary>
+    /// <remarks>The menu does not wait for them, but it takes no input while a modal or plugin screen they opened is
+    /// showing.</remarks>
+    event Func<Task>? TriggeredAsync;
 
     /// <summary>Raised on the game thread when the cursor moves onto the entry.</summary>
     /// <remarks>Raised once each time the cursor arrives, by pad, keyboard or mouse, not while it stays there. Opening
     /// the menu, a tab or a sub menu with the cursor already on the entry counts as arriving, and so does coming back
-    /// from its sub menu. Unlike <see cref="OnTriggered"/> it is also raised when the entry is disabled or has sub
+    /// from its sub menu. Unlike <see cref="Triggered"/> it is also raised when the entry is disabled or has sub
     /// entries. An exception thrown by a handler is logged and does not reach the game.</remarks>
-    event Action? OnHovered;
+    event Action? Hovered;
 }
 
 /// <summary>An entry added through <see cref="IMainMenu"/>. Dispose it to remove it.</summary>

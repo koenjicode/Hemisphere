@@ -347,7 +347,7 @@ internal sealed partial class GameFlowHooks
         {
             switch (option)
             {
-                case { OnSelected: not null }:
+                case { OnTriggered: not null }:
                     options.Add(option);
                     break;
                 case { Item: PauseMenuItem.SkipMovie }:
@@ -403,7 +403,7 @@ internal sealed partial class GameFlowHooks
     {
         HemisphereText[] texts =
         [
-            .. options.Select(option => option.Text
+            .. options.Select(option => option.Label
                 ?? HemisphereText.Game(ReadVideoLabel(option.Item!.Value), option.Item.Value.ToString())),
         ];
         var cursor = 0;

@@ -44,7 +44,7 @@ internal static class HemisphereSettings
         {
             Label = PluginsTitle,
             Description = PluginsDescription,
-            OnTriggered = () => widgets.Show(new PluginInstallerScreen(widgets, plugins, modal, log, isOnline, getSettingsPage)),
+            OnTriggeredAsync = () => widgets.Show(new PluginInstallerScreen(widgets, plugins, modal, log, isOnline, getSettingsPage)),
         }, isLast: true);
     }
 
@@ -102,18 +102,14 @@ internal static class HemisphereSettings
 
         options.AddRow(settings.Key, new OptionButtonOptions
         {
-            Text = "Developer Settings",
+            Label = "Developer Settings",
             Description = "Accesses the developer settings.",
-            OnPressed = () =>
-            {
-                options.OpenSubPage(develeoperPage);
-                return Task.CompletedTask;
-            },
+            OnTriggered = () => options.OpenSubPage(develeoperPage),
         }, log);
         
         options.AddRow(develeoperPage.Key, new OptionSelectionOptions
         {
-            Text = "Hot Reloading",
+            Label = "Hot Reloading",
             Description = "Enables hot reloading for developer plugins.",
             Values = ["Off", "On"],
             Value = GetPrivateProfileIntW(Section, HotReloadKey, 1, ini) != 0 ? 1 : 0,
@@ -146,7 +142,7 @@ internal static class HemisphereSettings
 
         options.AddRow(develeoperPage.Key, new OptionSelectionOptions
         {
-            Text = "Log Console",
+            Label = "Log Console",
             Description = "Open a sub window that shows Hemisphere's log while the game runs.",
             Values = ["Off", "On"],
             Value = GetPrivateProfileIntW(Section, ConsoleKey, 0, ini) != 0 ? 1 : 0,

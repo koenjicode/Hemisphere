@@ -97,7 +97,7 @@ internal sealed class OptionsMenu : IOptionsMenu, IDisposable, IOwnedReport
     internal IOptionRow Add(string pageKey, OptionRowOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.Text);
+        ArgumentNullException.ThrowIfNull(options.Label);
         ArgumentNullException.ThrowIfNull(options.InsertBefore);
         switch (options)
         {

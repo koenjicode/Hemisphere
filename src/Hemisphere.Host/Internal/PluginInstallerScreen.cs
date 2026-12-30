@@ -90,6 +90,11 @@ internal sealed class PluginInstallerScreen(
     public override void OnUpdate(ScreenContext<bool> screen)
     {
         UpdateTabs();
+        foreach (var row in _rows)
+        {
+            ShowStatus(row); // plugins load, fail and hot reload while the page is open
+        }
+
         if (!_tabs[_selectedTab].IsEnabled)
         {
             SelectTab(InstalledTab); // the connection dropped; the first tab always works
@@ -178,7 +183,6 @@ internal sealed class PluginInstallerScreen(
             }
 
             plugins.SetEnabled(folder, !isEnabled);
-            ShowEnabled(row);
             if (!isEnabled && await WaitForSettings(screen, folder) && await AskForSettings(row.Plugin)
                 && !screen.Ending.IsCancellationRequested)
             {
@@ -247,7 +251,7 @@ internal sealed class PluginInstallerScreen(
 
         if (plugins.GetStatus(plugin.Folder) == PluginStatus.Failed && plugins.GetProblem(plugin.Folder) is { } problem)
         {
-            lines.Add(problem);
+            lines.Add(problem.Reason);
         }
 
         return string.Join("\n", lines);
@@ -280,7 +284,7 @@ internal sealed class PluginInstallerScreen(
                 SetText(row.Widget.Get<IWidget>("TB_Description"), FirstText(plugin.Manifest.Punchline, plugin.Manifest.Description) ?? "");
                 Hide(row.Widget.Get<IWidget>("Img_New")); // no updates or download counts yet
                 Hide(row.Widget.Get<IWidget>("Img_Download"));
-                ShowEnabled(row);
+                ShowStatus(row);
                 ShowIcon(row);
             }
         }
@@ -295,16 +299,28 @@ internal sealed class PluginInstallerScreen(
         }
     }
 
-    /// <summary>Dims the card of a disabled plugin, and says so in its info text.</summary>
-    private void ShowEnabled(Row row)
+    /// <summary>Dims the card of a plugin that is disabled or didn't load, and says which in its info text. Does nothing while
+    /// that stays the same.</summary>
+    private void ShowStatus(Row row)
     {
-        var isEnabled = plugins.IsEnabled(row.Plugin.Folder);
-        row.Widget.FindPart("Canvas_Card")?.Call("SetRenderOpacity", isEnabled ? 1f : DisabledPluginOpacity);
-        SetText(row.Widget.Get<IWidget>("TB_Info"), GetInfo(row.Plugin.Manifest, isEnabled));
+        var folder = row.Plugin.Folder;
+        var offReason = plugins.GetStatus(folder) switch
+        {
+            PluginStatus.Failed => (plugins.GetProblem(folder) ?? PluginProblem.Failed).Summary,
+            _ => plugins.IsEnabled(folder) ? "" : "Disabled",
+        };
+        if (row.OffReason == offReason)
+        {
+            return;
+        }
+
+        row.OffReason = offReason;
+        row.Widget.FindPart("Canvas_Card")?.Call("SetRenderOpacity", offReason.Length == 0 ? 1f : DisabledPluginOpacity);
+        SetText(row.Widget.Get<IWidget>("TB_Info"), GetInfo(row.Plugin.Manifest, offReason));
     }
 
-    private static string GetInfo(PluginManifest manifest, bool isEnabled) =>
-        string.Join(" | ", new[] { isEnabled ? null : "Disabled", manifest.Author, manifest.Version }
+    private static string GetInfo(PluginManifest manifest, string offReason) =>
+        string.Join(" | ", new[] { offReason, manifest.Author, manifest.Version }
             .Where(static part => !string.IsNullOrWhiteSpace(part)));
 
     private void ShowIcon(Row row)
@@ -433,5 +449,8 @@ internal sealed class PluginInstallerScreen(
         public IWidget Widget { get; } = widget;
 
         public IWidget Button { get; } = widget.Get<IWidget>("Button_Input")!;
+
+        /// <summary>Why the plugin is not on, as its card shows it. Empty when it is on, null before it was shown.</summary>
+        public string? OffReason { get; set; }
     }
 }

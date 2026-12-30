@@ -30,7 +30,7 @@ internal sealed unsafe class BattleEventHooks(Framework.Framework framework, Bat
         var broadcast = FMulticastScriptDelegate.Addresses.Broadcast.Value;
         if (broadcast == 0 || EventDispatcherObject.Addresses.Instance.Value == 0)
         {
-            Logger.Warning("No battle event hook: the events of IBattle from OnHit on will not run.");
+            Logger.Warning("No battle event hook: the events of IBattle from HitLanded on will not run.");
             return;
         }
 
@@ -95,7 +95,7 @@ internal sealed unsafe class BattleEventHooks(Framework.Framework framework, Bat
         {
             case EventDispatcherObject.OnHitOffset:
                 var hit = (EventOnHitParam*)address;
-                if (TryGetPlayer(hit->DamageCauser, "OnHit", out var attacker) && TryGetPlayer(hit->HitPlayerId, "OnHit", out var defender))
+                if (TryGetPlayer(hit->DamageCauser, "HitLanded", out var attacker) && TryGetPlayer(hit->HitPlayerId, "HitLanded", out var defender))
                 {
                     Battle.RaiseHit(new HitEvent(attacker, defender, hit->Damage, hit->Position.ToVector3(), hit->HitDirectionNormal.ToVector3()));
                 }
@@ -103,7 +103,7 @@ internal sealed unsafe class BattleEventHooks(Framework.Framework framework, Bat
                 break;
             case EventDispatcherObject.OnGuardOffset:
                 var guard = (EventOnGuardParam*)address;
-                if (TryGetPlayer(guard->DamageCauser, "OnGuard", out var blocked))
+                if (TryGetPlayer(guard->DamageCauser, "HitGuarded", out var blocked))
                 {
                     Battle.RaiseGuard(new GuardEvent(blocked, guard->Damage, guard->Position.ToVector3(), guard->HitDirectionNormal.ToVector3()));
                 }
@@ -111,7 +111,7 @@ internal sealed unsafe class BattleEventHooks(Framework.Framework framework, Bat
                 break;
             case EventDispatcherObject.OnWallHitOffset:
                 var wallHit = (EventOnWallHitParam*)address;
-                if (TryGetPlayer(wallHit->PlayerId, "OnWallHit", out var wallHitPlayer))
+                if (TryGetPlayer(wallHit->PlayerId, "WallHit", out var wallHitPlayer))
                 {
                     Battle.RaiseWallHit(new WallHitEvent(wallHitPlayer, wallHit->Damage, wallHit->Position.ToVector3(), wallHit->Direction.ToVector3()));
                 }
@@ -119,7 +119,7 @@ internal sealed unsafe class BattleEventHooks(Framework.Framework framework, Bat
                 break;
             case EventDispatcherObject.OnWallBreakOffset:
                 var wallBreak = (EventOnWallBreakParam*)address;
-                if (TryGetPlayer(wallBreak->PlayerId, "OnWallBreak", out var wallBreakPlayer))
+                if (TryGetPlayer(wallBreak->PlayerId, "WallBroken", out var wallBreakPlayer))
                 {
                     Battle.RaiseWallBreak(new WallBreakEvent(wallBreakPlayer, wallBreak->WallAttribute, wallBreak->Position.ToVector3(),
                         wallBreak->Direction.ToVector3()));
@@ -132,7 +132,7 @@ internal sealed unsafe class BattleEventHooks(Framework.Framework framework, Bat
                 {
                     Battle.RaiseTimeUp(null);
                 }
-                else if (TryGetPlayer(timeUp->WinningPlayerId, "OnTimeUp", out var winner))
+                else if (TryGetPlayer(timeUp->WinningPlayerId, "TimeUp", out var winner))
                 {
                     Battle.RaiseTimeUp(winner);
                 }
@@ -140,21 +140,21 @@ internal sealed unsafe class BattleEventHooks(Framework.Framework framework, Bat
                 break;
             case EventDispatcherObject.OnRageStateChangedOffset:
                 var rage = (EventOnRageStateChangedParam*)address;
-                if (TryGetPlayer(rage->PlayerId, "OnRageChanged", out var ragePlayer))
+                if (TryGetPlayer(rage->PlayerId, "RageChanged", out var ragePlayer))
                 {
                     Battle.RaiseRageChanged(new RageChangedEvent(ragePlayer, rage->IsRage, rage->IsZone, rage->IsResume));
                 }
 
                 break;
             case EventDispatcherObject.OnRageArtsBeginOffset:
-                if (TryGetPlayer(((EventOnRageArtsBeginParam*)address)->PlayerId, "OnRageArtStarted", out var starting))
+                if (TryGetPlayer(((EventOnRageArtsBeginParam*)address)->PlayerId, "RageArtStarted", out var starting))
                 {
                     Battle.RaiseRageArtStarted(starting);
                 }
 
                 break;
             case EventDispatcherObject.OnRageArtsEndOffset:
-                if (TryGetPlayer(((EventOnRageArtsEndParam*)address)->PlayerId, "OnRageArtEnded", out var ending))
+                if (TryGetPlayer(((EventOnRageArtsEndParam*)address)->PlayerId, "RageArtEnded", out var ending))
                 {
                     Battle.RaiseRageArtEnded(ending);
                 }
@@ -162,7 +162,7 @@ internal sealed unsafe class BattleEventHooks(Framework.Framework framework, Bat
                 break;
             case EventDispatcherObject.OnZoneBeginOffset:
                 var heat = (EventOnZoneBeginParam*)address;
-                if (TryGetPlayer(heat->PlayerId, "OnHeatStarted", out var heatPlayer))
+                if (TryGetPlayer(heat->PlayerId, "HeatStarted", out var heatPlayer))
                 {
                     Battle.RaiseHeatStarted(new HeatStartedEvent(heatPlayer, (HeatType)heat->Type, heat->Position.ToVector3()));
                 }
@@ -170,7 +170,7 @@ internal sealed unsafe class BattleEventHooks(Framework.Framework framework, Bat
                 break;
             case EventDispatcherObject.OnZoneEndOffset:
                 var heatEnd = (EventOnZoneEndParam*)address;
-                if (TryGetPlayer(heatEnd->PlayerId, "OnHeatEnded", out var heatEndPlayer))
+                if (TryGetPlayer(heatEnd->PlayerId, "HeatEnded", out var heatEndPlayer))
                 {
                     Battle.RaiseHeatEnded(new HeatEndedEvent(heatEndPlayer, heatEnd->IsDoingZone, heatEnd->IsRage));
                 }

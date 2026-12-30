@@ -33,8 +33,6 @@ internal sealed class PluginManager(
 
     private const int UnloadCheckIntervalTicks = 30;
 
-    private const string LoadProblem = "It failed to load. Hemisphere.log says why.";
-
     private readonly List<LoadedPlugin> _plugins = [];
 
     /// <summary>Folders with a change waiting for the next game-thread pass (see <see cref="QueueChange"/>).</summary>
@@ -44,7 +42,7 @@ internal sealed class PluginManager(
     private readonly Dictionary<string, (DateTime, long, DateTime, long)> _loadedStamps = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Why enabled plugins are not running, for the plugin list.</summary>
-    private readonly Dictionary<string, string> _problems = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, PluginProblem> _problems = new(StringComparer.OrdinalIgnoreCase);
     private FileSystemWatcher? _watcher;
     private bool _holdLogged;
     private int _generation;
@@ -177,7 +175,7 @@ internal sealed class PluginManager(
     public bool IsEnabled(string name) => !disabled.Contains(name);
 
     /// <summary>Why an enabled plugin is not running, or null.</summary>
-    public string? GetProblem(string name) => _problems.GetValueOrDefault(name);
+    public PluginProblem? GetProblem(string name) => _problems.GetValueOrDefault(name);
 
     /// <summary>Turns a plugin on or off, for the next starts too. It loads or unloads at once, or once
     /// <c>holdChanges</c> is false.</summary>
@@ -436,11 +434,11 @@ internal sealed class PluginManager(
         if (manifest.Incompatibility is { } incompatibility)
         {
             _problems[name] = incompatibility;
-            Logger.Error($"Skipping plugins/{name}: {incompatibility}");
+            Logger.Error($"Skipping plugins/{name}: {incompatibility.Reason}");
             return;
         }
 
-        _problems[name] = LoadProblem; // until it is through
+        _problems[name] = PluginProblem.Failed; // until it is through
         PluginLoadContext loadContext;
         Assembly assembly;
         try
@@ -451,6 +449,7 @@ internal sealed class PluginManager(
         }
         catch (Exception ex)
         {
+            _problems[name] = PluginProblem.From(ex);
             Logger.Error($"Could not load plugins/{name}/{name}.dll.", ex);
             return;
         }
@@ -465,6 +464,7 @@ internal sealed class PluginManager(
         catch (Exception ex)
         {
             // Usually a plugin built against a different Hemisphere.API.
+            _problems[name] = PluginProblem.From(ex);
             Logger.Error($"Could not read types of {name}.dll. Was it built against this Hemisphere version?", ex);
             ReleaseContext(loadContext);
             return;
@@ -522,6 +522,7 @@ internal sealed class PluginManager(
             {
                 // Constructors are called through reflection; report the plugin's own exception.
                 var cause = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
+                _problems[name] = PluginProblem.From(cause);
                 Logger.Error($"Plugin {type.FullName} failed to load; it is disabled.", cause);
                 SafeDispose(instance, scope);
             }
@@ -573,7 +574,7 @@ internal sealed class PluginManager(
             Logger.Error($"Plugin {plugin.Type.FullName} failed to initialise; it is disabled.", cause);
             plugin.State = PluginState.Failed;
             _plugins.Remove(plugin);
-            _problems[plugin.Folder] = LoadProblem;
+            _problems[plugin.Folder] = PluginProblem.From(cause);
             SafeDispose(plugin.Instance, plugin.Scope);
             ReleaseIfUnused(plugin.LoadContext);
         }

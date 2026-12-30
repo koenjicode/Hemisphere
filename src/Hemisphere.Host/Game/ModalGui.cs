@@ -124,23 +124,25 @@ internal sealed class ModalGui : IModalGui, IDisposable
         if (text is null)
         {
             RunBind(nameof(options.OnCancelled), options.OnCancelled);
+            await RunBindAsync(nameof(options.OnCancelledAsync), options.OnCancelledAsync);
             return null;
         }
 
         RunBind(nameof(options.OnCommitted), options.OnCommitted is { } onCommitted ? () => onCommitted(text) : null);
-        if (options.OnCommittedAsync is { } onCommittedAsync)
+        await RunBindAsync(nameof(options.OnCommittedAsync), options.OnCommittedAsync is { } onCommittedAsync ? () => onCommittedAsync(text) : null);
+        return text;
+
+        async Task RunBindAsync(string name, Func<Task>? bind)
         {
             try
             {
-                await onCommittedAsync(text);
+                await (bind?.Invoke() ?? Task.CompletedTask);
             }
             catch (Exception ex)
             {
-                _log.Error($"{nameof(options.OnCommittedAsync)} handler of text entry '{options.Title}' threw.", ex);
+                _log.Error($"{name} handler of text entry '{options.Title}' threw.", ex);
             }
         }
-
-        return text;
 
         void RunBind(string name, Action? bind)
         {

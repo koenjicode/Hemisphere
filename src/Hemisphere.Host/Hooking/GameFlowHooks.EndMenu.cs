@@ -183,7 +183,7 @@ internal sealed unsafe partial class GameFlowHooks
 
         for (var i = 0; i < menu.Count; i++)
         {
-            if (menu[i].Item is null || menu[i].Item != original[i].Item || menu[i].OnSelected is not null)
+            if (menu[i].Item is null || menu[i].Item != original[i].Item || menu[i].OnTriggered is not null)
             {
                 return false;
             }
@@ -218,14 +218,14 @@ internal sealed unsafe partial class GameFlowHooks
             _nextEndMenuTextId = 0;
         }
 
-        _endMenuTexts = new OptionTexts(_nextEndMenuTextId, [.. options.Select(static o => o.Text)]);
+        _endMenuTexts = new OptionTexts(_nextEndMenuTextId, [.. options.Select(static o => o.Label)]);
         for (var i = 0; i < options.Length; i++)
         {
             var textId = Encoding.ASCII.GetBytes($"{EndMenuTextIdPrefix}{_nextEndMenuTextId++}");
             WriteShortString(_endMenuState->Labels + (i * 0x20), textId);
 
             // The game ignores which option of Arcade's win window is picked, so it has no action for Next opponent.
-            var isGames = options[i] is { OnSelected: null, Item: not EndMenuItem.NextOpponent };
+            var isGames = options[i] is { OnTriggered: null, Item: not EndMenuItem.NextOpponent };
             _endMenuState->Ids[i] = options[i].Item is { } item ? (int)item : FirstOwnOptionId + i;
             _endMenuState->IsHandled[i] = isGames ? (byte)0 : (byte)1;
         }
@@ -279,7 +279,7 @@ internal sealed unsafe partial class GameFlowHooks
         {
             var option = menu.Options[picked - 1];
             Logger.Info($"Custom mode '{session.Id}': '{option}' was picked on the end menu.");
-            if (option.OnSelected is null)
+            if (option.OnTriggered is null)
             {
                 menu.Match.End();
             }
@@ -295,7 +295,7 @@ internal sealed unsafe partial class GameFlowHooks
         var succeeded = menu.Bind is { IsCompletedSuccessfully: true, Result: true };
         menu.Bind = null;
         var ending = menu.Match.Ending;
-        if (ending is null && !succeeded && menu.Options.All(static o => o.OnSelected is not null))
+        if (ending is null && !succeeded && menu.Options.All(static o => o.OnTriggered is not null))
         {
             // None of the game's own ways out are left, so the player could be stuck here.
             ending = MatchEnding.MainMenu;

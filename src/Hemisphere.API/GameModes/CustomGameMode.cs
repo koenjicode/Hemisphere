@@ -39,7 +39,7 @@ public abstract class ModeContext
     /// <summary>Cancelled when the mode ends.</summary>
     public abstract CancellationToken Ended { get; }
 
-    /// <summary>The current difficulty: the last choice on <see cref="DifficultySelect"/>, or what the player changed it to
+    /// <summary>The current difficulty: the last choice on <see cref="ShowDifficultySelect"/>, or what the player changed it to
     /// on the menu after a lost match (<see cref="BattleMenus.Arcade"/>). Such a change also moves the CPU level of the
     /// retried match by 2 per step.</summary>
     public abstract ModeDifficulty Difficulty { get; }
@@ -47,13 +47,13 @@ public abstract class ModeContext
     /// <summary>Shows the difficulty select of Arcade Battle: Easy, Normal or Hard, with the game's own texts. Backing
     /// out asks the player to confirm first, as in Arcade.</summary>
     /// <returns>The choice, or null when the player backed out.</returns>
-    public abstract Task<ModeDifficulty?> DifficultySelect();
+    public abstract Task<ModeDifficulty?> ShowDifficultySelect();
 
     /// <summary>Shows side select, then a character select where the player picks only their own fighter. Going back
     /// from character select returns to side select.</summary>
     /// <param name="showSideSelect">False goes straight to character select and keeps the last side.</param>
     /// <returns>The pick, or null when the player backed out of side select.</returns>
-    public abstract Task<CharacterPick?> CharacterSelect(bool showSideSelect = true);
+    public abstract Task<CharacterPick?> ShowCharacterSelect(bool showSideSelect = true);
 
     /// <summary>
     /// Plays a match: the loading screen, the battle and what comes after it. The player is
@@ -69,7 +69,7 @@ public abstract class ModeContext
     /// <returns>A task that completes when the match ended with <see cref="FinishedMatch.End"/>, <see cref="PausedMatch.End"/> or
     /// Arcade's win window (<see cref="BattleMenus.Arcade"/>). A rematch plays the same match again first. Every other way out,
     /// such as Main menu on the pause menu, ends the mode: the task is then cancelled, see <see cref="CustomGameMode.RunAsync"/>.</returns>
-    public abstract Task Battle(BattleOptions options, BattleSetup? setup = null);
+    public abstract Task PlayBattle(BattleOptions options, BattleSetup? setup = null);
 
     /// <summary>
     /// Plays a video full screen, such as an introduction to the mode, and returns once it has ended or the player has skipped
@@ -144,7 +144,7 @@ public sealed record VideoSetup
 /// var stage = 1; var runOver = false;
 /// while (!runOver)
 /// {
-///     await ctx.Battle(NextMatch(stage), new BattleSetup
+///     await ctx.PlayBattle(NextMatch(stage), new BattleSetup
 ///     {
 ///         Menus = BattleMenus.Arcade,
 ///         OnCompleted = match =>
@@ -152,7 +152,7 @@ public sealed record VideoSetup
 ///             if (match.PlayerWon)
 ///             {
 ///                 stage++;
-///                 return; // Arcade's win window, then Battle returns
+///                 return; // Arcade's win window, then PlayBattle returns
 ///             }
 ///
 ///             match.PostMenu =
@@ -167,8 +167,6 @@ public sealed record VideoSetup
 /// </example>
 public sealed record BattleSetup
 {
-    private readonly Action<FinishedMatch>? _onCompleted;
-
     /// <summary>Which pause menu and after-battle menu the match has.</summary>
     public BattleMenus Menus { get; init; }
 
@@ -215,23 +213,15 @@ public sealed record BattleSetup
     /// </summary>
     /// <remarks>
     /// Runs on the game thread, again after each rematch, and not at all when the player leaves from the pause menu. Its errors
-    /// are logged. The mode's screens, such as <see cref="ModeContext.CharacterSelect"/>, cannot be opened in it: end the match,
+    /// are logged. The mode's screens, such as <see cref="ModeContext.ShowCharacterSelect"/>, cannot be opened in it: end the match,
     /// and open them in <see cref="CustomGameMode.RunAsync"/>.
     /// </remarks>
     /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method. The game would not wait for
     /// it.</exception>
     public Action<FinishedMatch>? OnCompleted
     {
-        get => _onCompleted;
-        init
-        {
-            if (value?.Method.IsDefined(typeof(AsyncStateMachineAttribute), false) == true)
-            {
-                throw new ArgumentException($"An async handler belongs in {nameof(OnCompletedAsync)}.", nameof(value));
-            }
-
-            _onCompleted = value;
-        }
+        get;
+        init => field = Handlers.CheckNotAsync(value, nameof(OnCompletedAsync));
     }
 
     /// <summary>As <see cref="OnCompleted"/>, for a handler that awaits something, such as an <see cref="IModalGui"/> modal. The
@@ -239,19 +229,16 @@ public sealed record BattleSetup
     public Func<FinishedMatch, Task>? OnCompletedAsync { get; init; }
 }
 
-/// <summary>An option of a menu: a text, and what happens when the player picks it.</summary>
-/// <param name="Text">The text.</param>
-/// <param name="OnSelected">Runs on the game thread when the player picks the option, as do its awaits.</param>
-public sealed record SelectableOption(HemisphereText Text, Func<Task> OnSelected)
+/// <summary>An option of a menu: a text, and what happens when the player picks it. That can be a normal method or an
+/// <c>async</c> one.</summary>
+/// <param name="Label">The text.</param>
+/// <param name="OnTriggered">Runs on the game thread when the player picks the option, as do its awaits.</param>
+public sealed record SelectableOption(HemisphereText Label, Func<Task> OnTriggered)
 {
-    /// <param name="text">The text.</param>
-    /// <param name="onSelected">Runs on the game thread when the player picks the option.</param>
-    public SelectableOption(HemisphereText text, Action onSelected)
-        : this(text, () =>
-        {
-            onSelected();
-            return Task.CompletedTask;
-        })
+    /// <param name="label">The text.</param>
+    /// <param name="onTriggered">Runs on the game thread when the player picks the option.</param>
+    public SelectableOption(HemisphereText label, Action onTriggered)
+        : this(label, Handlers.ToTask(onTriggered))
     {
     }
 }
@@ -312,14 +299,14 @@ public abstract class FinishedMatch
         }
     }
 
-    /// <summary>Plays the same match again, without a loading screen. <see cref="ModeContext.Battle"/> does not return
+    /// <summary>Plays the same match again, without a loading screen. <see cref="ModeContext.PlayBattle"/> does not return
     /// yet.</summary>
     public abstract void Rematch();
 
-    /// <summary>Ends the match: <see cref="ModeContext.Battle"/> returns, and the mode decides what comes next.</summary>
+    /// <summary>Ends the match: <see cref="ModeContext.PlayBattle"/> returns, and the mode decides what comes next.</summary>
     public abstract void End();
 
-    /// <summary>Ends the match and the mode, and goes to the main menu. <see cref="ModeContext.Battle"/> does not return: it
+    /// <summary>Ends the match and the mode, and goes to the main menu. <see cref="ModeContext.PlayBattle"/> does not return: it
     /// throws <see cref="OperationCanceledException"/>, see <see cref="CustomGameMode.RunAsync"/>.</summary>
     public abstract void MainMenu();
 }
@@ -330,7 +317,7 @@ public enum BattleMenus
     /// <summary>Versus's pause menu, and its menu after every match.</summary>
     Versus,
 
-    /// <summary>Arcade's shorter pause menu. A won match shows the win window, and then <see cref="ModeContext.Battle"/> returns;
+    /// <summary>Arcade's shorter pause menu. A won match shows the win window, and then <see cref="ModeContext.PlayBattle"/> returns;
     /// a lost one shows Continue (a rematch), Change difficulty, Character select and Main menu.</summary>
     Arcade,
 }
@@ -343,7 +330,7 @@ public enum ModeDifficulty
     Hard,
 }
 
-/// <summary>What the player picked on <see cref="ModeContext.CharacterSelect"/>.</summary>
+/// <summary>What the player picked on <see cref="ModeContext.ShowCharacterSelect"/>.</summary>
 /// <param name="Fighter">The fighter.</param>
 /// <param name="CostumeType">As <see cref="BattleFighter.CostumeType"/>.</param>
 /// <param name="CustomizeSlot">As <see cref="BattleFighter.CustomizeSlot"/>.</param>

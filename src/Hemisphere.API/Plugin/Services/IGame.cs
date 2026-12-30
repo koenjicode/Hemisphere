@@ -42,13 +42,13 @@ public interface IGame : IHemisphereService
     /// true).</summary>
     /// <remarks>Not raised for a login that happened before the handler was added: check <see cref="IsLoggedIn"/> too,
     /// or use <see cref="WhenReached"/> with <see cref="GameState.LoggedIn"/>.</remarks>
-    event Action? OnLogin;
+    event Action? LoggedIn;
 
     /// <summary>Raised on the game thread when the game loses its online login (<see cref="IsLoggedIn"/> turns false
     /// after having been true). Not raised at start when the game never logged in.</summary>
     /// <remarks>Read from the same status the main menu checks, once a frame. A short drop the game recovers from shows
-    /// as <see cref="OnDisconnected"/> followed by <see cref="OnLogin"/>.</remarks>
-    event Action? OnDisconnected;
+    /// as <see cref="Disconnected"/> followed by <see cref="LoggedIn"/>.</remarks>
+    event Action? Disconnected;
 
     /// <summary>True when the game has reached <paramref name="state"/> (for <see cref="GameState.LoggedIn"/>: is
     /// logged in now).</summary>
@@ -123,7 +123,7 @@ public interface IGame : IHemisphereService
     bool IsCustomModeRunning { get; }
 
     /// <summary>
-    /// Starts <paramref name="mode"/>, usually from a main menu entry's <see cref="IMainMenuItem.OnTriggered"/>. The
+    /// Starts <paramref name="mode"/>, usually from a main menu entry's <see cref="IMainMenuItem.Triggered"/>. The
     /// main menu stays open until the mode asks for its first screen.
     /// </summary>
     /// <remarks>
