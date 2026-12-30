@@ -432,7 +432,8 @@ internal sealed class PluginManager(
         }
 
         _loadedStamps[name] = Stamp(name);
-        if (PluginManifest.Read(ManifestPath(name)).Incompatibility is { } incompatibility)
+        var manifest = PluginManifest.Read(ManifestPath(name));
+        if (manifest.Incompatibility is { } incompatibility)
         {
             _problems[name] = incompatibility;
             Logger.Error($"Skipping plugins/{name}: {incompatibility}");
@@ -471,7 +472,7 @@ internal sealed class PluginManager(
 
         if (types.Length == 0)
         {
-            Logger.Warning($"{name}.dll has no public class implementing IHemispherePlugin.");
+            Logger.Warning($"{name}.dll has no public class made from HemispherePlugin or implementing IHemispherePlugin.");
             ReleaseContext(loadContext);
             return;
         }
@@ -482,7 +483,7 @@ internal sealed class PluginManager(
             PluginServiceScope scope;
             try
             {
-                scope = services.CreateScope(new PluginIdentity(name, type.Name, folder, keys));
+                scope = services.CreateScope(new PluginIdentity(name, FirstText(manifest.Name, name), type.Name, folder, keys));
             }
             catch (Exception ex)
             {

@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Hemisphere.Host.Logging;
 using Hemisphere.IoC;
 using Hemisphere.Plugin;
@@ -71,7 +72,8 @@ internal sealed class PluginServiceScope(string pluginName) : IDisposable
 
     /// <summary>
     /// Creates the plugin through its public constructor (every parameter must be a service), then fills its
-    /// <see cref="PluginServiceAttribute"/> properties.
+    /// <see cref="PluginServiceAttribute"/> properties. Static ones, and the services of a <see cref="HemispherePlugin"/>, are
+    /// there before the constructor runs.
     /// </summary>
     public object CreateInstance(Type pluginType)
     {
@@ -86,17 +88,32 @@ internal sealed class PluginServiceScope(string pluginName) : IDisposable
         var arguments = constructor.GetParameters()
             .Select(p => Get(p.ParameterType, $"constructor parameter '{p.Name}'"))
             .ToArray();
-        var instance = constructor.Invoke(arguments);
 
-        InjectProperties(instance);
+        InjectProperties(pluginType, null);
+        var instance = RuntimeHelpers.GetUninitializedObject(pluginType);
+        if (instance is HemispherePlugin plugin)
+        {
+            plugin.SetServices(new PluginServices(this));
+        }
+
+        constructor.Invoke(instance, arguments);
+        InjectProperties(pluginType, instance);
         return instance;
     }
 
-    private void InjectProperties(object instance)
+    /// <summary>Fills the properties of <paramref name="instance"/>, or the static ones when it is null.</summary>
+    private void InjectProperties(Type pluginType, object? instance)
     {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-        for (var type = instance.GetType(); type is not null && type != typeof(object); type = type.BaseType)
+        var flags = (instance is null ? BindingFlags.Static : BindingFlags.Instance) |
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        for (var type = pluginType; type is not null && type != typeof(object); type = type.BaseType)
         {
+            if (instance is null)
+            {
+                // Its static initializers (= null!) would otherwise run later and clear what is filled in here.
+                RuntimeHelpers.RunClassConstructor(type.TypeHandle);
+            }
+
             foreach (var property in type.GetProperties(flags))
             {
                 if (property.GetCustomAttribute<PluginServiceAttribute>() is null)

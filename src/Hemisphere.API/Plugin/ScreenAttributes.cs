@@ -6,15 +6,15 @@ namespace Hemisphere.Plugin;
 /// <summary>
 /// Calls this method of the plugin class each time the game opens <see cref="Screen"/>, as
 /// <see cref="IGame.ScreenChanged"/> reports it. Also called once right after
-/// <see cref="IHemispherePlugin.Initialize"/> when that screen is already open.
+/// <see cref="HemispherePlugin.OnLoad"/> when that screen is already open.
 /// </summary>
 /// <remarks>
 /// The method can be public or not, and takes no parameters or one <see cref="GameScreen"/> (the screen). Its return
-/// value is ignored. Calls start after Initialize, run on the game thread, and stop when the plugin unloads; an exception
+/// value is ignored. Calls start after OnLoad, run on the game thread, and stop when the plugin unloads; an exception
 /// is logged against the plugin. A method with other parameters disables the plugin with an error naming it.
 /// </remarks>
 /// <example><code>[ScreenOpened(GameScreen.MainMenu)]
-/// private void OnMainMenu() { ... }</code></example>
+/// private void ShowNews() { ... }</code></example>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = true, Inherited = true)]
 public sealed class ScreenOpenedAttribute(GameScreen screen) : Attribute
 {

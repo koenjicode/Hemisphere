@@ -5,12 +5,17 @@ namespace Hemisphere.Plugin;
 
 /// <summary>
 /// The plugin's own side of Hemisphere: who it is, where it lives and the keys it saves. Game services (log, framework, hooks,
-/// scanner, addresses) are not here; request them with <see cref="PluginServiceAttribute"/> properties.
+/// scanner, addresses) are not here: they are on <see cref="HemispherePlugin"/>, or requested with
+/// <see cref="PluginServiceAttribute"/> properties.
 /// </summary>
-/// <remarks>Each plugin gets its own instance. It is passed to <see cref="IHemispherePlugin.Initialize"/> and can
-/// also be requested like any other service.</remarks>
+/// <remarks>Each plugin gets its own instance: <see cref="HemispherePlugin.Plugin"/>. It is also passed to
+/// <see cref="IHemispherePlugin.Initialize"/> and can be requested like any other service.</remarks>
 public interface IHemispherePluginInterface : IServiceProvider
 {
+    /// <summary>The plugin's name for players: <c>Name</c> in its project file, or <see cref="InternalName"/> without
+    /// one.</summary>
+    string Name { get; }
+
     /// <summary>The plugin's folder name under <c>Hemisphere/plugins</c>, which is also its assembly name.</summary>
     string InternalName { get; }
 
@@ -19,9 +24,9 @@ public interface IHemispherePluginInterface : IServiceProvider
 
     /// <summary>
     /// Opens the plugin's settings, when the player chooses Plugin Settings on the Hemisphere Plugins page. Set it in
-    /// <see cref="IHemispherePlugin.Initialize"/>; without it the plugin has no such option. It is usually a screen of the
+    /// <see cref="HemispherePlugin.OnLoad"/>; without it the plugin has no such option. It is usually a screen of the
     /// plugin's own, which takes the page's place until it closes:
-    /// <code>pluginInterface.OpenSettings = () => Widgets.Show(new MySettingsScreen());</code>
+    /// <code>Plugin.OpenSettings = () => Widgets.Show(new MySettingsScreen());</code>
     /// </summary>
     /// <remarks>Called on the game thread. The page takes no buttons until the task completes. For rows like the game's own
     /// options, add a page with <see cref="Services.IOptionsMenu.AddSettingsPage"/> instead; it is used before this one wherever it can open.</remarks>

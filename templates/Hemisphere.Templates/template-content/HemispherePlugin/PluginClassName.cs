@@ -1,28 +1,26 @@
 namespace PluginNamespaceName;
 
-/// <summary>The plugin. Hemisphere finds it because it implements <see cref="IHemispherePlugin"/>, fills the
-/// <see cref="PluginServiceAttribute"/> properties, then calls <see cref="Initialize"/>.</summary>
+/// <summary>The plugin. Hemisphere creates it and calls <see cref="OnLoad"/>. The services (MainMenu, Modal, Log and the others)
+/// come with <see cref="HemispherePlugin"/>.</summary>
 // To start later, once the game is further along, add for example [LoadWhen(GameState.MainMenuReached)].
-public sealed class PluginClassName : IHemispherePlugin
+public sealed class PluginClassName : HemispherePlugin
 {
-    [PluginService] private IPluginLog Log { get; set; } = null!;
-    [PluginService] private IMainMenu MainMenu { get; set; } = null!;
-    [PluginService] private IModalGui Modal { get; set; } = null!;
-
-    private IMainMenuEntry? _menuEntry;
-
-    public string Name => "MyHemispherePlugin";
-
-    public void Initialize(IHemispherePluginInterface pluginInterface)
+    // Runs once, when the plugin starts. Type "override" in this class to see the other methods, such as OnUpdate.
+    protected override void OnLoad()
     {
-        Log.Info($"Loaded from {pluginInterface.GetPluginDirectory}.");
+        Log.Info($"{Plugin.Name} loaded.");
 
-        _menuEntry = MainMenu.AddEntry(MainMenuTabId.Offline, new MainMenuEntryOptions
+        MainMenu.AddEntry(MainMenuTabId.Offline, new MainMenuEntryOptions
         {
             Label = "MyHemispherePlugin",
             Description = "Added by the MyHemispherePlugin plugin.",
             OnTriggered = ShowHello,
         });
+    }
+
+    // Runs when the plugin is turned off or reloaded. Hemisphere removes the menu entry by itself.
+    protected override void OnUnload()
+    {
     }
 
     private async void ShowHello()
@@ -39,11 +37,5 @@ public sealed class PluginClassName : IHemispherePlugin
         {
             Log.Error("The hello modal failed.", ex);
         }
-    }
-
-    public void Dispose()
-    {
-        // Hemisphere also removes this plugin's hooks and event handlers when it unloads.
-        _menuEntry?.Dispose();
     }
 }

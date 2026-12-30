@@ -5,7 +5,7 @@
     <Name>Hello World</Name>
     <Author>Hemisphere</Author>
     <Punchline>Now say, Hello World!</Punchline>
-    <Description>Minimal Hemisphere plugin: logs engine and battle frames.</Description>
+    <Description>Minimal Hemisphere plugin: a main menu entry that says hello.</Description>
   </PropertyGroup>
 
 </Project>

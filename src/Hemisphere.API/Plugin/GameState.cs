@@ -4,7 +4,7 @@ namespace Hemisphere.Plugin;
 
 /// <summary>
 /// Points in the game's start-up and online status that a plugin can wait for, with <see cref="LoadWhenAttribute"/>
-/// before <see cref="IHemispherePlugin.Initialize"/> runs, or with <see cref="IGame.WhenReached"/> afterwards.
+/// before <see cref="HemispherePlugin.OnLoad"/> runs, or with <see cref="IGame.WhenReached"/> afterwards.
 /// </summary>
 /// <remarks>Every state but <see cref="LoggedIn"/> stays reached once it has been reached.</remarks>
 public enum GameState

@@ -17,11 +17,14 @@ internal sealed class PluginInterface : IHemispherePluginInterface
     [ServiceConstructor]
     public PluginInterface(PluginIdentity identity, PluginServiceScope scope)
     {
+        Name = identity.DisplayName;
         InternalName = identity.InternalName;
         GetPluginDirectory = identity.Directory;
         this.scope = scope;
         keys = identity.Keys;
     }
+
+    public string Name { get; }
 
     public string InternalName { get; }
 

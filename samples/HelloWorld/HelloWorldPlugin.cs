@@ -1,23 +1,16 @@
 namespace HelloWorld;
 
-/// <summary>Says hello, then counts battle frames. Services arrive through <see cref="PluginServiceAttribute"/>
-/// properties, filled by Hemisphere before <see cref="Initialize"/>.</summary>
-public sealed class HelloWorldPlugin : IHemispherePlugin
+/// <summary>Adds an entry to the main menu that says hello. The services (MainMenu, Modal, Log and the others) come with
+/// <see cref="HemispherePlugin"/>, and so do the methods to override.</summary>
+public sealed class HelloWorldPlugin : HemispherePlugin
 {
-    [PluginService] private IPluginLog Log { get; set; } = null!;
-    [PluginService] private IMainMenu MainMenu { get; set; } = null!;
-    [PluginService] private IModalGui Modal { get; set; } = null!;
-    
-    private IMainMenuEntry? _menuEntry;
-
-    public string Name => "Hello World";
-
-    public void Initialize(IHemispherePluginInterface pluginInterface)
+    // Runs once, when the plugin starts.
+    protected override void OnLoad()
     {
-        Log.Info($"Hello from Hemisphere! Loaded from plugins/{pluginInterface.InternalName}");
-        
+        Log.Info($"Hello from Hemisphere! Loaded from plugins/{Plugin.InternalName}");
+
         // This adds a menu entry, we can use the game's pre-existing tabs or specify our own.
-        _menuEntry = MainMenu.AddEntry(MainMenuTabId.Offline, new MainMenuEntryOptions
+        MainMenu.AddEntry(MainMenuTabId.Offline, new MainMenuEntryOptions
         {
             Label = "Hello World",
             Description = "Added by the Hello World plugin.",
@@ -26,6 +19,12 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
             OnTriggered = AskFromMenu,
         });
     }
+
+    // Runs in every battle, when the fighters can move. Type "override" to see the other methods.
+    protected override void OnRoundStarted(int round) => Log.Info($"Round {round}, good luck!");
+
+    // Hemisphere removes the menu entry by itself, so there is nothing else to do here.
+    protected override void OnUnload() => Log.Info("Goodbye from Hemisphere...");
 
     // Picking the menu entry asks a question in the game's own choice modal.
     private async void AskFromMenu()
@@ -48,11 +47,5 @@ public sealed class HelloWorldPlugin : IHemispherePlugin
         {
             Log.Error("The hello modal failed.", ex);
         }
-    }
-
-    public void Dispose()
-    {
-        _menuEntry?.Dispose();
-        Log.Info("Goodbye from Hemisphere...");
     }
 }
