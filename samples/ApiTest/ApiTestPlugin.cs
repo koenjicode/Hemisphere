@@ -136,6 +136,12 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 },
                 new()
                 {
+                    Label = "Images",
+                    Description = "Pictures from PNG files and the game, with their load times. The last two should stay plain squares.",
+                    OnTriggered = Test("Plugin screen: images", () => Widgets.Show(new ImageTestScreen(Log, Widgets, Check))),
+                },
+                new()
+                {
                     Label = "Levels",
                     Description = "Triangle opens a level, Square a second screen, select a modal. Back goes up one at a time.",
                     OnTriggered = Test("Plugin screen: levels", async () =>

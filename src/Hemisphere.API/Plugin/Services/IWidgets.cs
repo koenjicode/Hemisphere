@@ -1,4 +1,5 @@
 using System.Numerics;
+using Hemisphere.Helper;
 
 namespace Hemisphere.Plugin.Services;
 
@@ -104,6 +105,19 @@ public interface IWidget : IEquatable<IWidget>
     /// <param name="name">Its <see cref="Name"/>.</param>
     /// <returns>The part, or null when there is none.</returns>
     IWidget? FindPart(string name);
+
+    /// <summary>Shows a picture in this widget, which has to be an <c>Image</c>, in place of the one it has. Its tint stays, so a
+    /// dark one darkens the picture too.</summary>
+    /// <param name="image">A PNG of the plugin or a texture of the game.</param>
+    /// <param name="matchSize">Whether the widget asks for the picture's own size. That only shows where its place in the layout
+    /// follows its content, not in a canvas slot with a fixed size. False keeps the size it was made with.</param>
+    /// <returns>False when the picture can't be loaded, which is logged, or the widget was deleted. The widget keeps the picture it
+    /// had then.</returns>
+    /// <remarks>The game waits while the picture loads, each time this is called, so set pictures when a screen opens and not every
+    /// frame. Call it from a screen's own methods, as for <see cref="IWidgets.Create"/>: in a menu's handlers the game can't
+    /// load its textures. The picture stays until the game deletes the widget, also when the plugin unloads.</remarks>
+    /// <exception cref="InvalidOperationException">Not on the game thread, or the widget is not an <c>Image</c>.</exception>
+    bool SetImage(HemisphereImage image, bool matchSize = false);
 
     /// <summary>Calls one of the widget's functions by name, such as a Blueprint event or function, or one of Unreal's
     /// (<c>SetVisibility</c>, <c>PlayAnimation</c> and so on).</summary>

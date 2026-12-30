@@ -196,7 +196,7 @@ public static class EntryPoint
             holdChanges: () => gameFlowHooks.Online.Match != OnlineMatchType.None,
             reloadAlert);
         var hotReload = HemisphereSettings.IsHotReloadEnabled(hemisphereDirectory);
-        var ownWidgets = new Widgets(widgets, _framework, screens, new PluginLog("Hemisphere"));
+        var ownWidgets = new Widgets(widgets, _framework, screens, new PluginLog("Hemisphere"), hemisphereDirectory);
         var optionsMenuHooks = _optionsMenuHooks;
         Func<string, Func<Task>?> getSettingsPage = plugin => optionsMenuHooks.FindSettingsPage(plugin) is { } page
             ? () => screens.Leave((opened, closing, ending) => optionsMenuHooks.ShowSettingsPage(page, opened, closing, ending))

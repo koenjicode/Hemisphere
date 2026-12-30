@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text;
+using Hemisphere.Helper;
 using Hemisphere.Host.IoC;
 using Hemisphere.Host.Plugins;
 using Hemisphere.Plugin.Services;
@@ -19,15 +20,22 @@ internal sealed class Widgets : IWidgets, IDisposable, IOwnedReport
     private readonly Framework _framework;
     private readonly PluginScreens _screens;
     private readonly IPluginLog _log;
+    private readonly string _directory; // where the paths of its pictures start
     private readonly CancellationTokenSource _unloading = new();
 
     [ServiceConstructor]
-    public Widgets(WidgetStore store, Framework framework, PluginScreens screens, IPluginLog log)
+    public Widgets(WidgetStore store, Framework framework, PluginScreens screens, IPluginLog log, PluginIdentity plugin)
+        : this(store, framework, screens, log, plugin.Directory)
+    {
+    }
+
+    public Widgets(WidgetStore store, Framework framework, PluginScreens screens, IPluginLog log, string directory)
     {
         _store = store;
         _framework = framework;
         _screens = screens;
         _log = log;
+        _directory = directory;
     }
 
     public IWidget? Find(string name)
@@ -112,6 +120,54 @@ internal sealed class Widgets : IWidgets, IDisposable, IOwnedReport
         {
             return FromGame(UnrealReflection.Call(widget.Object, function, converted, ToGameType(returnType)), returnType);
         }
+    }
+
+    private unsafe bool SetImage(WidgetStore.Ref widget, HemisphereImage image, bool matchSize)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        if (!widget.Object->IsA("Image"))
+        {
+            throw new InvalidOperationException($"'{widget.Object->GetName()}' is not an Image, so it can't show a picture.");
+        }
+
+        nint texture;
+        try
+        {
+            texture = image.IsGame ? LoadGameTexture(image.Path) : LoadFile(image.Path);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or NotSupportedException)
+        {
+            _log.Warning($"The picture '{image}' can't be shown: {ex.Message}");
+            return false;
+        }
+
+        // Right away: nothing else keeps the texture alive.
+        UnrealReflection.Call(widget.Object, "SetBrushFromTexture", [texture, matchSize], null);
+        return true;
+    }
+
+    private nint LoadFile(string path)
+    {
+        var file = Path.GetFullPath(path, _directory);
+        if (!File.Exists(file))
+        {
+            throw new FileNotFoundException($"there is no file '{file}'.");
+        }
+
+        return WidgetHost.LoadImage(file) is var texture and not 0
+            ? texture : throw new InvalidOperationException("the game can't read the file. Is it a PNG?");
+    }
+
+    private static unsafe nint LoadGameTexture(string path)
+    {
+        var asset = WidgetHost.LoadAsset(path, isClass: false);
+        if (asset == null)
+        {
+            throw new InvalidOperationException("the game has no such texture.");
+        }
+
+        return asset->IsA("Texture2D")
+            ? (nint)asset : throw new InvalidOperationException($"it is a {((UObject*)asset->ClassPrivate)->GetName()}, not a Texture2D.");
     }
 
     private static Type? ToGameType(Type? type) => type == typeof(IWidget) ? typeof(nint) : type;
@@ -200,6 +256,8 @@ internal sealed class Widgets : IWidgets, IDisposable, IOwnedReport
             ArgumentException.ThrowIfNullOrEmpty(name);
             return Use() && owner._store.FindPart(_widget, name) is { } part ? owner.Wrap(part) : null;
         }
+
+        public bool SetImage(HemisphereImage image, bool matchSize = false) => Use() && owner.SetImage(_widget, image, matchSize);
 
         public nint Address => _widget.Address;
 

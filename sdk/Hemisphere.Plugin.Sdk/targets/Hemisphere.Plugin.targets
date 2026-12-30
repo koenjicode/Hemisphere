@@ -5,6 +5,7 @@
 
        Properties for the plugin list (all optional): Name (the assembly's name by default), Author, Punchline (one short line),
        Description, Version, RepoUrl and Tags (separated by ;). An icon.png in the project folder is the plugin's picture.
+       Everything in the project's images folder is copied next to the dll, for HemisphereImage.File("images/...").
 
        Properties a plugin can set (in its project file, or as environment variables):
          HemisphereGameDir     The TEKKEN 8 folder, for example C:\Program Files (x86)\Steam\steamapps\common\TEKKEN 8.
@@ -41,7 +42,7 @@
   </Target>
 
   <ItemGroup>
-    <None Update="icon.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="icon.png;images\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- <AssemblyName>.json: what Hemisphere's plugin list shows, also while the plugin is disabled. It is written only when it
