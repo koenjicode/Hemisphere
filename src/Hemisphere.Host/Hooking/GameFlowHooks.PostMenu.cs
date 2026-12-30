@@ -1,8 +1,8 @@
 using System.Text;
-using Hemisphere.Helper;
+using Hemisphere.GameModes;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
-using Hemisphere.Plugin.Services;
+using Hemisphere.Utility;
 using PolarisStructs.Tekken.Flow;
 
 namespace Hemisphere.Host.Hooking;

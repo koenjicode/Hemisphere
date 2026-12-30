@@ -1,6 +1,6 @@
 namespace Hemisphere.Data;
 
-/// <summary>Moveset extra property IDs for <see cref="Plugin.Services.ModeContext.ApplyExtraProperty"/>. Only IDs checked
+/// <summary>Moveset extra property IDs for <see cref="GameModes.ModeContext.ApplyExtraProperty"/>. Only IDs checked
 /// against the game's code are listed; any other ID can be passed as a number.</summary>
 /// <remarks>The community moveset sheet lists the rest:
 /// https://docs.google.com/spreadsheets/d/1DBkC-HfqD0KWQNeOTKjJWmPxdbEuCcGZxkPxQpsLkOY (tab Extra Move Properties).</remarks>

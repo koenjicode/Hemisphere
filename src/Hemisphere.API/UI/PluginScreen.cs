@@ -1,4 +1,8 @@
-namespace Hemisphere.Plugin.Services;
+using Hemisphere.Data;
+using Hemisphere.Menus;
+using Hemisphere.Plugin.Services;
+
+namespace Hemisphere.UI;
 
 /// <summary>What every <see cref="PluginScreen{TResult}"/> has, whatever it gives back. Derive from that one.</summary>
 public abstract class PluginScreen

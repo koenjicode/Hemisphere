@@ -1,10 +1,4 @@
 using System.Numerics;
-using Hemisphere;
-using Hemisphere.Data;
-using Hemisphere.Helper;
-using Hemisphere.IoC;
-using Hemisphere.Plugin;
-using Hemisphere.Plugin.Services;
 
 namespace ApiTest;
 
@@ -23,16 +17,11 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     [PluginService] private IPracticeMenu PracticeMenu { get; set; } = null!;
     [PluginService] private IModalGui Modal { get; set; } = null!;
     [PluginService] private IGameData GameData { get; set; } = null!;
-    [PluginService] private IUnlocks Unlocks { get; set; } = null!;
-    [PluginService] private IPlayerSettings PlayerSettings { get; set; } = null!;
-    [PluginService] private IPlayerStats PlayerStats { get; set; } = null!;
-    [PluginService] private IGameFlow GameFlow { get; set; } = null!;
+    [PluginService] private IProfile Profile { get; set; } = null!;
     [PluginService] private IAudio Audio { get; set; } = null!;
-    [PluginService] private IQuickSelect QuickSelect { get; set; } = null!;
     [PluginService] private IWidgets Widgets { get; set; } = null!;
     [PluginService] private INavBar NavBar { get; set; } = null!;
     [PluginService] private IBattle Battle { get; set; } = null!;
-    [PluginService] private ICustomGameModes CustomGameModes { get; set; } = null!;
     [PluginService] private IOptionsMenu OptionsMenu { get; set; } = null!;
 
     private ApiTestMode? _mode;
@@ -69,11 +58,11 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Battle.OnRageArtEnded += LogRageArtEnded;
         Battle.OnHeatStarted += LogHeatStarted;
         Battle.OnHeatEnded += LogHeatEnded;
-        GameFlow.ScreenChanged += LogScreen;
-        GameFlow.OnlineStateChanged += LogOnline;
+        Game.ScreenChanged += LogScreen;
+        Game.OnlineStateChanged += LogOnline;
         Audio.OnBGMStarted += LogBGM;
 
-        _mode = new ApiTestMode(GameData, Unlocks, Modal, Battle, Audio, Log, Plugin);
+        _mode = new ApiTestMode(GameData, Modal, Battle, Audio, Log, Plugin);
 
         AddOptionsTests();
 
@@ -709,7 +698,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
     private async Task TestCharacterList(CharacterListCursor cursor, string? start, bool isCentered = false)
     {
-        var fighter = await QuickSelect.ShowCharacterList(new CharacterListOptions
+        var fighter = await Modal.ShowCharacterList(new CharacterListOptions
         {
             Selected = start is null ? null : GameData.Fighters[start],
             Cursor = cursor,
@@ -720,7 +709,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
     private async Task TestStageList(string? start)
     {
-        var stage = await QuickSelect.ShowStageList(new StageListOptions { Selected = start is null ? null : GameData.Stages[start] });
+        var stage = await Modal.ShowStageList(new StageListOptions { Selected = start is null ? null : GameData.Stages[start] });
         Log.Info(stage is null ? "Stage list: went back." : $"Stage list: chose {stage.Name} ({stage.Code}, ID {stage.Id}).");
     }
 
@@ -824,20 +813,20 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
     private void TestPlayerSettings()
     {
-        var game = PlayerSettings.Game;
+        var game = Profile.Settings.Game;
         Log.Info($"Game options: {game with { Tournament = new() }}");
         Log.Info($"Tournament: {game.Tournament}");
-        Log.Info($"Sound: {PlayerSettings.Sound}");
-        Log.Info($"Camera: {PlayerSettings.Camera}");
-        Log.Info($"Player: {PlayerSettings.Player}");
-        Log.Info($"Fight Money: {PlayerStats.FightMoney}");
+        Log.Info($"Sound: {Profile.Settings.Sound}");
+        Log.Info($"Camera: {Profile.Settings.Camera}");
+        Log.Info($"Player: {Profile.Settings.Player}");
+        Log.Info($"Fight Money: {Profile.FightMoney}");
 
-        var highest = PlayerStats.GetHighestRankedFighter();
+        var highest = Profile.GetHighestRankedFighter();
         Log.Info($"Highest ranked fighter: {highest?.Fighter.Name ?? "none"}, rank {highest?.HighestRank}");
         foreach (var fighter in GameData.Fighters)
         {
             // Only the fighters the player has played, to keep the log short.
-            if (PlayerStats.GetFighterStats(fighter) is { } stats
+            if (Profile.GetFighterStats(fighter) is { } stats
                 && stats.RankedMatch.Battles + stats.QuickMatch.Battles + stats.PlayerMatch.Battles + stats.GroupMatch.Battles
                 + stats.ArcadeBattle.Battles + stats.ArcadeQuest.Battles > 0)
             {
@@ -915,13 +904,13 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
     private void TestUnlocks()
     {
-        var fighters = Unlocks.GetFighters();
-        var stages = Unlocks.GetStages();
+        var fighters = GameData.Fighters.Where(f => f.IsUnlocked).ToList();
+        var stages = GameData.Stages.Where(s => s.IsUnlocked).ToList();
         Log.Info($"{fighters.Count} fighters unlocked: {string.Join(", ", fighters.Select(f => f.Name))}.");
         Log.Info($"{stages.Count} stages unlocked: {string.Join(", ", stages.Select(s => s.Name))}.");
         Check("Some fighters and stages are unlocked", fighters.Count > 0 && stages.Count > 0);
-        Check("Unlocked fighters are in IGameData", fighters.All(GameData.Fighters.Contains));
-        Check("Unlocked stages are in IGameData", stages.All(GameData.Stages.Contains));
+        Check("Paul is unlocked", GameData.Fighters["GRF"].IsUnlocked);
+        Check("Arena is unlocked", GameData.Stages["Arena"].IsUnlocked);
     }
 
     // ---- Battles and the custom game mode ----------------------------------------------------------------------
@@ -948,7 +937,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
     private async Task TestCreateBattle()
     {
-        var started = await GameFlow.CreateBattle(new BattleOptions
+        var started = await Game.StartBattle(new BattleOptions
         {
             Mode = GameMode.Versus,
             Type = VersusType.PlayerVsCpu,
@@ -957,12 +946,12 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             Stage = GameData.Stages["Arena"],
             RoundCount = 2,
         });
-        Check("CreateBattle opened the loading screen", started);
+        Check("StartBattle opened the loading screen", started);
     }
 
     private async Task TestCharacterSelect()
     {
-        var opened = await GameFlow.OpenCharacterSelect(new CharacterSelectOptions
+        var opened = await Game.OpenCharacterSelect(new CharacterSelectOptions
         {
             Type = VersusType.PlayerVsCpu,
             DisableSideSelect = true,
@@ -974,7 +963,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     private async Task TestCustomMode()
     {
         // Completes once the mode has ended.
-        var ran = await CustomGameModes.Start(_mode!);
+        var ran = await Game.StartMode(_mode!);
         Check("The custom game mode ran", ran);
     }
 
@@ -989,7 +978,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Log.Info($"Battle: round {round} started.");
 
         // Check by eye: the mode, the rounds to win and the time, which should be the round's full time here.
-        Log.Info($"Battle: {Battle.GameMode} (mode 0x{GameFlow.CurrentMode:X}), first to {Battle.RoundCount}, {Time()} left.");
+        Log.Info($"Battle: {Battle.GameMode} (mode 0x{Game.CurrentMode:X}), first to {Battle.RoundCount}, {Time()} left.");
         Check("CurrentRound is the round that started", Battle.CurrentRound == round);
         Check("GameMode is known in battle", Battle.GameMode is not null);
         for (var i = 0; i < Battle.Players.Count; i++)
@@ -1004,9 +993,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             Log.Info($"Battle: {Side(i)} is {player.Fighter?.Name ?? "unknown"}, health {player.Health:0} of {player.MaxHealth:0}.");
 
             // Check by eye: Kuma and Panda are bears, Jack-8 and Fahkumram are big, Panda is female, Jack-8 and Azazel are neither.
-            Log.Info($"Battle: {Side(i)} male {player.CheckRequirement(RequirementId.IsMale)}, " +
-                     $"female {player.CheckRequirement(RequirementId.IsFemale)}, big {player.CheckRequirement(RequirementId.IsBig)}, " +
-                     $"bear {player.CheckRequirement(RequirementId.IsBear)}, opponent bear {player.CheckRequirement(RequirementId.OpponentIsBear)}.");
+            Log.Info($"Battle: {Side(i)} male {player.IsMale}, female {player.IsFemale}, big {player.IsBig}, " +
+                     $"bear {player.IsBear}, opponent bear {player.Opponent?.IsBear}.");
             Check($"Players[{i}] has its own index, a fighter and an address", player.Index == i && player.Fighter is not null && player.Address != 0);
 
             Check($"Players[{i}] has health", player.Health > 0 && player.Health <= player.MaxHealth);
@@ -1068,9 +1056,9 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     }
 
     private void LogOnline(OnlineState state) =>
-        Log.Info($"Online: {state.Match}, spectating {state.IsSpectating} (mode 0x{GameFlow.CurrentMode:X}).");
+        Log.Info($"Online: {state.Match}, spectating {state.IsSpectating} (mode 0x{Game.CurrentMode:X}).");
 
-    private void LogScreen(GameScreen screen) => Log.Info($"Screen: {screen} (mode {GameFlow.CurrentMode}).");
+    private void LogScreen(GameScreen screen) => Log.Info($"Screen: {screen} (mode {Game.CurrentMode}).");
 
     private string Time() => Battle.Time is { } time ? $"{time.TotalSeconds:0.0} s" : "unlimited time";
 
@@ -1318,8 +1306,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Battle.OnRageArtEnded -= LogRageArtEnded;
         Battle.OnHeatStarted -= LogHeatStarted;
         Battle.OnHeatEnded -= LogHeatEnded;
-        GameFlow.ScreenChanged -= LogScreen;
-        GameFlow.OnlineStateChanged -= LogOnline;
+        Game.ScreenChanged -= LogScreen;
+        Game.OnlineStateChanged -= LogOnline;
         Audio.OnBGMStarted -= LogBGM;
 
         // The other entries are removed by Hemisphere when the plugin unloads.

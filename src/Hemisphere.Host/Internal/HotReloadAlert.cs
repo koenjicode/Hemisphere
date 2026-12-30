@@ -1,6 +1,6 @@
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Logging;
-using Hemisphere.Plugin.Services;
+using Hemisphere.UI;
 
 namespace Hemisphere.Host.Internal;
 

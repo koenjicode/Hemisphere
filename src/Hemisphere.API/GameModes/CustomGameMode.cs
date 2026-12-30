@@ -1,30 +1,12 @@
 using System.Runtime.CompilerServices;
 using Hemisphere.Data;
-using Hemisphere.Helper;
+using Hemisphere.Plugin;
+using Hemisphere.Plugin.Services;
+using Hemisphere.Utility;
 
-namespace Hemisphere.Plugin.Services;
+namespace Hemisphere.GameModes;
 
-/// <summary>Runs game modes made by plugins.</summary>
-public interface ICustomGameModes : IHemisphereService
-{
-    /// <summary>Whether a custom mode, from any plugin, is running.</summary>
-    bool IsRunning { get; }
-
-    /// <summary>
-    /// Starts <paramref name="mode"/>, usually from a main menu entry's <see cref="IMainMenuItem.OnTriggered"/>. The
-    /// main menu stays open until the mode asks for its first screen.
-    /// </summary>
-    /// <remarks>
-    /// One custom mode runs at a time. The mode ends when <see cref="CustomGameMode.RunAsync"/> returns, which takes the
-    /// player back to the main menu, or when the player leaves for another game mode. Can be called from any thread.
-    /// </remarks>
-    /// <returns>A task that completes when the mode has ended: true, or false when it could not start (another custom
-    /// mode is running, the main menu is not open, its <see cref="CustomGameMode.Base"/> is not supported yet, or the game
-    /// version is not supported). Errors in the mode are logged, not thrown here.</returns>
-    Task<bool> Start(CustomGameMode mode);
-}
-
-/// <summary>A game mode made by a plugin. Derive from it, and start it with <see cref="ICustomGameModes.Start"/>.</summary>
+/// <summary>A game mode made by a plugin. Derive from it, and start it with <see cref="IGame.StartMode"/>.</summary>
 /// <remarks>The same object can be started again after it ended; fields then keep their values.</remarks>
 public abstract class CustomGameMode
 {
@@ -147,7 +129,7 @@ public sealed record VideoSetup
     /// starts its own music. The video's own sound plays too.</remarks>
     public BGM? BGM { get; init; }
 
-    /// <summary>The options of the pause menu, from top to bottom. Null for <see cref="Services.PauseMenu.CreateVideoDefault"/>:
+    /// <summary>The options of the pause menu, from top to bottom. Null for <see cref="GameModes.PauseMenu.CreateVideoDefault"/>:
     /// Skip Movie and Main Menu. With an empty one the video can't be paused or skipped.</summary>
     /// <remarks>As on <see cref="BattleSetup.PauseMenu"/>. In the binds, <see cref="PausedMatch.End"/> skips the video. The game's
     /// options that need a match, such as Move List, are left out unless they have a bind.</remarks>
@@ -220,7 +202,7 @@ public sealed record BattleSetup
     /// <see cref="HideVersionInfo"/>, and with "Fixed Rules" also
     /// <see cref="BattleOptions.RoundCount"/>, for 3 rounds of 60 seconds. Options that are off change nothing. The rematch
     /// options only count for the game's own after-battle menu. To read the player's choices, use
-    /// <see cref="GameOptionSettings.Tournament"/> of <see cref="IPlayerSettings.Game"/>.</remarks>
+    /// <see cref="GameOptionSettings.Tournament"/> of <see cref="IProfile.Settings"/>.</remarks>
     public bool TournamentModeEnabled { get; init; }
 
     /// <summary>Text for the spot where Arcade shows "Stage 1" or "Final Stage"; null shows nothing.</summary>
@@ -301,7 +283,7 @@ public abstract class FinishedMatch
     /// The original menu (<see cref="EndMenu"/>) does not open then, unless an option's bind sets this to null.</summary>
     /// <remarks>On the original menu a retry is a <see cref="Rematch"/>, and Arcade's win window, which it shows after a won
     /// match, is an <see cref="End"/>. Every other exit goes to the main menu, Character select included: a mode that wants that
-    /// option gives it a bind with <see cref="Services.EndMenu.Bind(EndMenuItem, Action)"/>, or sets its own menu.
+    /// option gives it a bind with <see cref="GameModes.EndMenu.Bind(EndMenuItem, Action)"/>, or sets its own menu.
     /// <para>The menu closes when the player picks an option, and then the option's bind runs. When the bind returns
     /// without ending the match, such as when the player said no to a modal, the menu opens again with the options this has
     /// by then. When a bind fails, the error is logged and the original menu opens.</para></remarks>

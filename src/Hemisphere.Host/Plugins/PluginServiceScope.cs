@@ -1,6 +1,6 @@
-using Hemisphere.IoC;
 using System.Reflection;
 using Hemisphere.Host.Logging;
+using Hemisphere.IoC;
 using Hemisphere.Plugin;
 using Hemisphere.Plugin.Services;
 
@@ -9,7 +9,7 @@ namespace Hemisphere.Host.Plugins;
 /// <summary>
 /// The services of one plugin. Only interfaces that extend <see cref="IHemisphereService"/> can be registered or
 /// requested. Scoped services belong to this plugin and are disposed with the scope (removing its hooks and frame
-/// handlers); shared services (the scanner, the address table) are only handed out.
+/// handlers); shared services (the game data) are only handed out.
 /// </summary>
 internal sealed class PluginServiceScope(string pluginName) : IDisposable
 {

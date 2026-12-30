@@ -1,3 +1,4 @@
+using Hemisphere.Data;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Logging;
 using Hemisphere.Plugin;

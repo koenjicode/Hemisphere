@@ -1,8 +1,10 @@
 ﻿using System.Runtime.InteropServices;
 using Hemisphere.Data;
+using Hemisphere.Hooking;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
+using Hemisphere.Menus;
 using Hemisphere.Plugin.Services;
 using Reloaded.Hooks.Definitions.X64;
 
@@ -20,7 +22,7 @@ namespace Hemisphere.Host.Hooking;
 /// online items instead, which shows the "Online Mode" message and offers to log in.</item>
 /// <item>After every cursor move the game updates the description line. That call tells which item the cursor is on;
 /// when it arrives on one of Hemisphere's, the next engine tick raises <see cref="IMainMenuItem.OnHovered"/>.</item>
-/// <item>Plugin tabs (<see cref="IMainMenu.AddTab(Hemisphere.Helper.HemisphereText)"/>) are added the same way, as a menu node plus their id at the
+/// <item>Plugin tabs (<see cref="IMainMenu.AddTab(Hemisphere.Utility.HemisphereText)"/>) are added the same way, as a menu node plus their id at the
 /// end of the controller's tab list, in creation order and only while an entry is in them: the game expects every
 /// tab to have items.</item>
 /// <item>Bottom bar buttons (<see cref="IMainMenu.AddShortcut"/>, the game's "shortcuts") are items too: their id goes

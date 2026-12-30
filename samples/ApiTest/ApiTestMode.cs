@@ -1,7 +1,4 @@
-using Hemisphere;
-using Hemisphere.Data;
-using Hemisphere.Plugin;
-using Hemisphere.Plugin.Services;
+using PolarisStructs.Tekken.Battle;
 
 namespace ApiTest;
 
@@ -10,7 +7,7 @@ namespace ApiTest;
 /// thing a bind can do with the match. Every second match has Arcade's menus, with the pause menu edited instead of
 /// replaced. Both menus can change how the next match handles pausing, the win streak and skipping intros. The first time, a video
 /// plays before all that.</summary>
-public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui modal, IBattle battle, IAudio audio, IPluginLog log,
+public sealed class ApiTestMode(IGameData gameData, IModalGui modal, IBattle battle, IAudio audio, IPluginLog log,
     IHemispherePluginInterface plugin)
     : CustomGameMode
 {
@@ -202,9 +199,16 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
         }));
     }
 
-    private static string Describe(BattlePlayer player) =>
-        $"health {player.Health:0}/{player.MaxHealth:0}, stocks >= 1 {player.CheckRequirement(RequirementId.StockLevelAtLeast, 1)}, " +
-        $"Warrior Instinct {player.CheckRequirement(RequirementId.WarriorInstinctActive, 1)}";
+    // Stocks and Warrior Instinct are not in Hemisphere's API, so they come straight from PolarisStructs.
+    private static unsafe string Describe(BattlePlayer player)
+    {
+        var fighter = (Player*)player.Address;
+        return fighter == null
+            ? "not in battle"
+            : $"health {player.Health:0}/{player.MaxHealth:0}, " +
+              $"stocks >= 1 {fighter->CheckRequirement(MovesetRequirement.SelfStockLevelAtLeast, 1)}, " +
+              $"Warrior Instinct {fighter->CheckRequirement(MovesetRequirement.SelfWarriorInstinct, 1)}";
+    }
 
     // Adds options until the pause menu has as many as the player entered. They show the next time the player pauses.
     private Task ChoosePauseMenuSize(PauseMenu menu) => modal.ShowTextInput(new TextInputOptions
@@ -310,7 +314,7 @@ public sealed class ApiTestMode(IGameData gameData, IUnlocks unlocks, IModalGui 
 
     private Stage NextStage(int match)
     {
-        var stages = unlocks.GetStages();
+        var stages = gameData.Stages.Where(s => s.IsUnlocked).ToList();
         return stages.Count == 0 ? gameData.Stages["Arena"] : stages[(match - 1) % stages.Count];
     }
 }

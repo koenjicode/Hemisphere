@@ -1,8 +1,8 @@
-using Hemisphere.Host.Plugins;
 using System.Reflection;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.IoC;
 using Hemisphere.Host.Logging;
+using Hemisphere.Host.Plugins;
 using Hemisphere.Plugin;
 using Hemisphere.Plugin.Services;
 
@@ -620,7 +620,7 @@ internal sealed class PluginManager(
         public bool IsReady(GameStates states) => Required.All(states.HasReached);
 
         /// <summary>Calls the plugin's <see cref="ScreenOpenedAttribute"/> and <see cref="ScreenClosedAttribute"/>
-        /// methods from its own <see cref="IGameFlow.ScreenChanged"/>, so they are removed with the plugin.</summary>
+        /// methods from its own <see cref="IGame.ScreenChanged"/>, so they are removed with the plugin.</summary>
         public void ConnectScreenMethods()
         {
             if (screenMethods.Count == 0)
@@ -628,7 +628,7 @@ internal sealed class PluginManager(
                 return;
             }
 
-            var flow = (IGameFlow)Scope.Get(typeof(IGameFlow), "screen methods");
+            var flow = (IGame)Scope.Get(typeof(IGame), "screen methods");
             var log = (IPluginLog)Scope.Get(typeof(IPluginLog), "screen methods");
             var last = flow.CurrentScreen;
             flow.ScreenChanged += screen =>

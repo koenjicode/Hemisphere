@@ -1,7 +1,7 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using Hemisphere.Data;
 
-namespace Hemisphere.Helper;
+namespace Hemisphere.Utility;
 
 /// <summary>Text in one or more languages. Hemisphere picks the game's language each time it shows the text, so the text
 /// follows the game when its language changes.</summary>

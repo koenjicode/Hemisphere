@@ -34,14 +34,20 @@ public abstract class BattlePlayer
     /// <summary>The health of a full bar, with the bonus some fighters have.</summary>
     public abstract float MaxHealth { get; }
 
-    /// <summary>Asks the game's moveset requirement check about this fighter, against its opponent: the same code a move uses to
-    /// decide whether it can come out, so it follows the game's rules and new fighters.</summary>
-    /// <param name="requirementId">What to check, such as <see cref="RequirementId.IsBear"/>. Other IDs can be passed as numbers.</param>
-    /// <param name="value">The requirement's parameter, such as the health for <see cref="RequirementId.HealthBelow"/>. 0 for
-    /// checks that have none.</param>
-    /// <returns>Whether the requirement holds. False when the battle is over.</returns>
-    /// <remarks>Game thread only. Read only, so it can be used in any mode.</remarks>
-    public abstract bool CheckRequirement(int requirementId, int value = 0);
+    /// <summary>Whether the fighter counts as male in the game's rules (Kuma and Leo included). Some fighters are neither male nor
+    /// female, such as Jack-8 and Azazel.</summary>
+    /// <remarks>This and the three below ask the check the game's own moves use, so they follow the game's rules and new fighters.
+    /// For its other checks, such as stocks, use <c>Player.CheckRequirement</c> in PolarisStructs with <see cref="Address"/>.</remarks>
+    public abstract bool IsMale { get; }
+
+    /// <summary>Whether the fighter counts as female in the game's rules (Panda and Roger Jr. included).</summary>
+    public abstract bool IsFemale { get; }
+
+    /// <summary>Whether the fighter is a big character (Jack-8, Fahkumram, Jack-7, Seiryu).</summary>
+    public abstract bool IsBig { get; }
+
+    /// <summary>Whether the fighter is a bear (Kuma or Panda).</summary>
+    public abstract bool IsBear { get; }
 
     /// <summary>The fighter on the other side, or null when there is none.</summary>
     public abstract BattlePlayer? Opponent { get; }

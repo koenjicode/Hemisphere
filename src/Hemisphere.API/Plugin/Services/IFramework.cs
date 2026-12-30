@@ -1,9 +1,6 @@
-namespace Hemisphere.Plugin.Services;
+using Hemisphere.Data;
 
-/// <summary>Arguments of <see cref="IFramework.Update"/>.</summary>
-/// <param name="FrameCount">Engine frames since Hemisphere started.</param>
-/// <param name="DeltaTime">Wall-clock time since the previous engine frame.</param>
-public readonly record struct FrameworkUpdate(ulong FrameCount, TimeSpan DeltaTime);
+namespace Hemisphere.Plugin.Services;
 
 /// <summary>Game loop events and game-thread dispatch.</summary>
 /// <remarks>

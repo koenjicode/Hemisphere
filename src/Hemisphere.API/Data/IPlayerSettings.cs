@@ -1,9 +1,13 @@
-namespace Hemisphere.Plugin.Services;
+using Hemisphere.GameModes;
+using Hemisphere.Plugin.Services;
 
-/// <summary>What the player chose in the game's own options, one property for each options screen.</summary>
+namespace Hemisphere.Data;
+
+/// <summary>What the player chose in the game's own options, one property for each options screen. From
+/// <see cref="IProfile.Settings"/>.</summary>
 /// <remarks>Read live from the game, so a change counts at once. Before the game has loaded its save data, everything has the
 /// value the game starts with.</remarks>
-public interface IPlayerSettings : IHemisphereService
+public interface IPlayerSettings
 {
     /// <summary>The Game Options screen, with the Tournament Settings.</summary>
     GameOptionSettings Game { get; }

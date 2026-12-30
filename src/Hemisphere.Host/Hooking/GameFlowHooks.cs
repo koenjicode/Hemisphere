@@ -1,5 +1,8 @@
 ﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Hemisphere.Data;
+using Hemisphere.GameModes;
+using Hemisphere.Hooking;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
@@ -7,12 +10,12 @@ using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Flow;
 using PolarisStructs.Tekken.Match;
 using Reloaded.Hooks.Definitions.X64;
-using GameMode = Hemisphere.Plugin.Services.GameMode;
+using GameMode = Hemisphere.Data.GameMode;
 
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
-/// Host-wide side of <see cref="IGameFlow"/>, on the game's sequence system (see PolarisStructs.Tekken.Flow).
+/// Host-wide side of <see cref="IGame"/>, on the game's sequence system (see PolarisStructs.Tekken.Flow).
 /// <para>
 /// Every game mode is a sequence that owns its screens (scenes). Each frame the sequence manager calls the current
 /// sequence's update, which runs the current scene through <see cref="GameSequence.UpdateScene"/>. That function is
@@ -164,14 +167,14 @@ internal sealed unsafe partial class GameFlowHooks
         }
         else
         {
-            Logger.Warning("No online match state on this game version: IGameFlow.OnlineMatch reports Ranked, Quick "
+            Logger.Warning("No online match state on this game version: IGame.OnlineMatch reports Ranked, Quick "
                 + "and Group matches as Other.");
         }
 
         var updateScene = GameSequence.Addresses.UpdateScene.Value;
         if (updateScene == 0)
         {
-            Logger.Warning("No sequence scene update on this game version: IGameFlow will not work.");
+            Logger.Warning("No sequence scene update on this game version: IGame will not work.");
             return;
         }
 

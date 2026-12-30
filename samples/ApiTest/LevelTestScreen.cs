@@ -1,6 +1,3 @@
-using Hemisphere;
-using Hemisphere.Plugin.Services;
-
 namespace ApiTest;
 
 /// <summary>

@@ -1,14 +1,14 @@
 using Hemisphere.Data;
-using Hemisphere.Helper;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
+using Hemisphere.Utility;
 using PolarisStructs.Tekken.Data;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>One plugin's <see cref="IPlayerStats"/>.</summary>
-[ScopedService(typeof(IPlayerStats))]
-internal sealed unsafe class PlayerStats : IPlayerStats
+/// <summary>One plugin's <see cref="IProfile"/>.</summary>
+[ScopedService(typeof(IProfile))]
+internal sealed unsafe class Profile : IProfile
 {
     // Ranks 0 to 29 are in the first text table, the later ones came with an update.
     private const int FirstUpdatedRank = 30;
@@ -17,11 +17,14 @@ internal sealed unsafe class PlayerStats : IPlayerStats
     private readonly GameData _gameData;
 
     [ServiceConstructor]
-    public PlayerStats(IPluginLog log, GameData gameData)
+    public Profile(IPluginLog log, GameData gameData)
     {
         _log = log;
         _gameData = gameData;
+        Settings = new PlayerSettings(log);
     }
+
+    public IPlayerSettings Settings { get; }
 
     public long FightMoney
     {

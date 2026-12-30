@@ -1,3 +1,4 @@
+using Hemisphere.Data;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Battle;

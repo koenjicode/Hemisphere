@@ -18,7 +18,7 @@ internal sealed class ScopedServiceRegistry
     private sealed record Registration(Type ServiceType, Type Implementation, ConstructorInfo Constructor);
 
     /// <param name="globals">Host-wide objects scoped services may depend on (the engine framework, the scanner,
-    /// the address table). Each is available by its own type and by every interface it implements; the ones that
+    /// the game data). Each is available by its own type and by every interface it implements; the ones that
     /// are Hemisphere services are also given to every plugin as shared services.</param>
     public ScopedServiceRegistry(params object[] globals)
     {

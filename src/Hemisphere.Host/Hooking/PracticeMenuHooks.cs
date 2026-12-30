@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Hemisphere.Data;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;

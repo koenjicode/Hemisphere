@@ -1,6 +1,6 @@
-using Hemisphere.Host.Plugins;
 using System.Diagnostics.CodeAnalysis;
 using Hemisphere.Host.IoC;
+using Hemisphere.Host.Plugins;
 using Hemisphere.Plugin;
 using Hemisphere.Plugin.Services;
 

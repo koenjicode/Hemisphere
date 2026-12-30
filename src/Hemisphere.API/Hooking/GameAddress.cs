@@ -1,20 +1,9 @@
-namespace Hemisphere.Plugin.Services;
+using Hemisphere.Plugin.Services;
+using Hemisphere.UI;
 
-/// <summary>Named addresses Hemisphere resolves at start-up from signatures. When a game patch moves code, a
-/// Hemisphere update fixes the signature here and every plugin using the name keeps working.</summary>
-public interface IGameAddresses : IHemisphereService
-{
-    /// <summary>Names that resolved.</summary>
-    IReadOnlyCollection<string> Names { get; }
+namespace Hemisphere.Hooking;
 
-    /// <summary>Returns the address, or throws <see cref="KeyNotFoundException"/> if the name is unknown or
-    /// did not resolve on this game version.</summary>
-    nint this[string name] { get; }
-
-    bool TryGet(string name, out nint address);
-}
-
-/// <summary>Names of the addresses Hemisphere ships.</summary>
+/// <summary>Names of the addresses Hemisphere ships, for <see cref="IGameMemory"/>.</summary>
 public static class GameAddress
 {
     /// <summary><c>void FEngineLoop::Tick(FEngineLoop* this)</c>: one engine frame on the game thread.</summary>

@@ -1,12 +1,12 @@
 using System.Runtime.InteropServices;
 using Hemisphere.Data;
+using Hemisphere.Hooking;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
-using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>The game's own text by key, in its current language, for <see cref="Hemisphere.Helper.HemisphereText.Game"/>.
+/// <summary>The game's own text by key, in its current language, for <see cref="Hemisphere.Utility.HemisphereText.Game"/>.
 /// Answers are kept until the language changes.</summary>
 internal static unsafe class GameText
 {

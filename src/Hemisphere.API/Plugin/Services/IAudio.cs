@@ -48,20 +48,3 @@ public interface IAudio : IHemisphereService
     /// <summary>Plays one of the game's menu sounds once, on any screen. The music plays on. Use it on the game thread.</summary>
     void PlaySound(MenuSound sound);
 }
-
-/// <summary>Sounds of the game's menus, for <see cref="IAudio.PlaySound"/> and
-/// <see cref="ScreenContext{TResult}.PlaySound"/>.</summary>
-public enum MenuSound
-{
-    /// <summary>The cursor moves.</summary>
-    Move = 0x111,
-
-    /// <summary>Something is chosen.</summary>
-    Decide = 0x110,
-
-    /// <summary>Going back.</summary>
-    Cancel = 0xEF,
-
-    /// <summary>What was chosen can't be used.</summary>
-    NotAvailable = 0x2AB0,
-}

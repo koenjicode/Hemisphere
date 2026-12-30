@@ -1,8 +1,3 @@
-using Hemisphere;
-using Hemisphere.IoC;
-using Hemisphere.Plugin;
-using Hemisphere.Plugin.Services;
-
 namespace HelloWorld;
 
 /// <summary>Says hello, then counts battle frames. Services arrive through <see cref="PluginServiceAttribute"/>

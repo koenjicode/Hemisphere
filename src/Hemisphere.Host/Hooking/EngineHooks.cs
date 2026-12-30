@@ -1,7 +1,8 @@
+using Hemisphere.Data;
+using Hemisphere.Hooking;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
-using Hemisphere.Plugin.Services;
 using Reloaded.Hooks.Definitions.X64;
 
 namespace Hemisphere.Host.Hooking;

@@ -5,7 +5,7 @@ using PolarisStructs.Unreal.CoreUObject;
 namespace Hemisphere.Host.Framework;
 
 /// <summary>
-/// The event banners of main menu entries (<see cref="Plugin.Services.IMainMenuEntry.BannerText"/>). The game doesn't send its
+/// The event banners of main menu entries (<see cref="Menus.IMainMenuEntry.BannerText"/>). The game doesn't send its
 /// own banner flag when it creates the rows, only when it updates one, so this calls the row's <c>Set Event Ribbon</c> itself
 /// once the rows are there. That makes a <c>WBP_UI_LobbyEL_Icon_Event</c> after the label, whose text is always the Tekken
 /// Fight Lounge's: its <c>TB_Event</c> then gets a text id of Hemisphere's.

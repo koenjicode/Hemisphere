@@ -1,4 +1,4 @@
-using Hemisphere.Plugin.Services;
+using Hemisphere.Hooking;
 
 namespace Hemisphere.Host.Memory;
 
@@ -6,7 +6,7 @@ namespace Hemisphere.Host.Memory;
 /// The single source of game offsets. Every address Hemisphere or a plugin needs by name is defined here as a
 /// signature plus how to turn the match into the address. After a game patch, fix the signatures here.
 /// </summary>
-internal sealed class GameAddresses : IGameAddresses
+internal sealed class GameAddresses
 {
     /// <summary>How to find one named address.</summary>
     /// <param name="Name">Name exposed to plugins (see <see cref="GameAddress"/>).</param>

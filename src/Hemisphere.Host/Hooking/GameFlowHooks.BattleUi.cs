@@ -1,10 +1,12 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
-using Hemisphere.Helper;
+using Hemisphere.Data;
+using Hemisphere.GameModes;
+using Hemisphere.Hooking;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
-using Hemisphere.Plugin.Services;
+using Hemisphere.Utility;
 using PolarisStructs.Tekken.Battle;
 using PolarisStructs.Tekken.Flow;
 using PolarisStructs.Tekken.Match;

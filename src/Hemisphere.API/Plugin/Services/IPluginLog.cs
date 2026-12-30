@@ -1,6 +1,4 @@
-using Hemisphere.Plugin.Services;
-
-namespace Hemisphere;
+namespace Hemisphere.Plugin.Services;
 
 /// <summary>Plugin logger. Thread-safe.</summary>
 public interface IPluginLog : IHemisphereService

@@ -1,12 +1,13 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using Hemisphere.Helper;
+using Hemisphere.Data;
+using Hemisphere.GameModes;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
-using Hemisphere.Plugin.Services;
+using Hemisphere.Utility;
 using PolarisStructs.Tekken.Battle;
 using PolarisStructs.Tekken.Flow;
-using PauseMenu = Hemisphere.Plugin.Services.PauseMenu;
+using PauseMenu = Hemisphere.GameModes.PauseMenu;
 using PauseMenuObject = PolarisStructs.Tekken.Flow.PauseMenu;
 
 namespace Hemisphere.Host.Hooking;

@@ -1,4 +1,4 @@
-namespace Hemisphere.Plugin.Services;
+namespace Hemisphere.Menus;
 
 /// <summary>How a menu gets out of the way of what was chosen in it.</summary>
 public enum MenuTransition

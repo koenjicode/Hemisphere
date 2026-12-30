@@ -15,7 +15,13 @@ internal sealed unsafe class GameData : IGameData
 {
     private readonly Framework _framework;
 
-    public GameData(Framework framework) => _framework = framework;
+    private readonly Unlocks _unlocks;
+
+    public GameData(Framework framework)
+    {
+        _framework = framework;
+        _unlocks = new Unlocks(framework);
+    }
 
     public GameDataList<Fighter> Fighters { get; } = new("fighter");
 
@@ -78,7 +84,7 @@ internal sealed unsafe class GameData : IGameData
             var code = Marshal.PtrToStringAnsi((nint)FighterRow.GetCode(row.FighterId, true));
             var id = row.FighterId;
             entries.Add(id, code == FighterRow.UnknownCode ? null : code, row.Name.ToString(), row.NameTextId.ToString(),
-                (c, dataCode, name) => new Fighter(id, c, dataCode, name), _framework);
+                (c, dataCode, name) => new Fighter(id, c, dataCode, name, () => _unlocks.IsFighterUnlocked(id)), _framework);
         }
 
         entries.LoadInto(Fighters);
@@ -97,7 +103,7 @@ internal sealed unsafe class GameData : IGameData
             var code = Marshal.PtrToStringAnsi((nint)StageRow.GetKey(null, row.StageId));
             var id = row.StageId;
             entries.Add(id, code, row.Name.ToString(), row.NameTextId.ToString(),
-                (c, dataCode, name) => new Stage(id, c, dataCode, name), _framework);
+                (c, dataCode, name) => new Stage(id, c, dataCode, name, () => _unlocks.IsStageUnlocked(id)), _framework);
         }
 
         entries.LoadInto(Stages);

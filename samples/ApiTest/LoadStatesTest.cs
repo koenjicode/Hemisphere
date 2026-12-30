@@ -1,8 +1,3 @@
-using Hemisphere;
-using Hemisphere.IoC;
-using Hemisphere.Plugin;
-using Hemisphere.Plugin.Services;
-
 namespace ApiTest;
 
 /// <summary>A second plugin in the ApiTest assembly that tries plugin load states: it waits for the main menu before it

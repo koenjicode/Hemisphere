@@ -1,10 +1,3 @@
-using Hemisphere;
-using Hemisphere.Data;
-using Hemisphere.Helper;
-using Hemisphere.IoC;
-using Hemisphere.Plugin;
-using Hemisphere.Plugin.Services;
-
 namespace SuperSurvival;
 
 /// <summary>Adds Super Survival to the Offline tab of the main menu.</summary>
@@ -12,11 +5,8 @@ public sealed class SuperSurvivalPlugin : IHemispherePlugin
 {
     [PluginService] private IPluginLog Log { get; set; } = null!;
     [PluginService] private IMainMenu MainMenu { get; set; } = null!;
-    [PluginService] private ICustomGameModes CustomGameModes { get; set; } = null!;
-    
     [PluginService] private IGame Game { get; set; } = null!;
     [PluginService] private IGameData GameData { get; set; } = null!;
-    [PluginService] private IUnlocks Unlocks { get; set; } = null!;
     [PluginService] private IModalGui Modal { get; set; } = null!;
     [PluginService] IHemispherePluginInterface Plugin { get; set; } = null!;
 
@@ -83,7 +73,7 @@ public sealed class SuperSurvivalPlugin : IHemispherePlugin
 
     public void Initialize(IHemispherePluginInterface pluginInterface)
     {
-        var survivalMode = new SuperSurvivalMode(Plugin, GameData, Unlocks, Modal, Log);
+        var survivalMode = new SuperSurvivalMode(Plugin, GameData, Modal, Log);
 
         Log.Info($"Playing in {Game.Language}, label text has {_survivalLabel.Entries.Count} entries.");
 
@@ -95,7 +85,7 @@ public sealed class SuperSurvivalPlugin : IHemispherePlugin
         });
         
         _menuEntry.OnHovered += OnMenuHovered;
-        _menuEntry.OnTriggered += () => _ = CustomGameModes.Start(survivalMode);
+        _menuEntry.OnTriggered += () => _ = Game.StartMode(survivalMode);
     }
 
     public void Dispose() => _menuEntry?.Dispose();

@@ -1,6 +1,6 @@
-using Hemisphere.Helper;
+using Hemisphere.Utility;
 
-namespace Hemisphere.Plugin.Services;
+namespace Hemisphere.GameModes;
 
 /// <summary>The options of the game's Versus pause menu, and of the one over its videos. Each one does what it does in the game
 /// unless it has a bind.</summary>

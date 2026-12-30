@@ -1,6 +1,6 @@
 using System.Collections;
 
-namespace Hemisphere.Plugin.Services;
+namespace Hemisphere.GameModes;
 
 /// <summary>The options of one of the game's battle menus, from top to bottom: an <see cref="EndMenu"/> or a
 /// <see cref="PauseMenu"/>.</summary>

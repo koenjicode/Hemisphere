@@ -8,7 +8,7 @@ namespace Hemisphere.Plugin.Services;
 /// </summary>
 /// <remarks>
 /// Most services are scoped to one plugin: its <see cref="IPluginLog"/> is tagged with the plugin's name, and the
-/// hooks and event handlers it registers through <see cref="IHookService"/> and <see cref="IFramework"/> belong to
+/// hooks and event handlers it registers through <see cref="IGameMemory"/> and <see cref="IFramework"/> belong to
 /// it. Hemisphere disposes a plugin's scoped services when the plugin unloads, which removes those hooks and handlers
 /// even if the plugin's own <c>Dispose</c> forgets to.
 /// </remarks>

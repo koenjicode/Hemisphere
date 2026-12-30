@@ -1,101 +1,83 @@
-using Hemisphere.Data;
-using Hemisphere.Host.IoC;
-using Hemisphere.Plugin.Services;
+using Hemisphere.Host.Logging;
 using PolarisStructs.Tekken.Battle;
 using PolarisStructs.Tekken.Data;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>One plugin's <see cref="IUnlocks"/>, over the game's own checks (see tekken8_unlock_check_report.md).</summary>
-[ScopedService(typeof(IUnlocks))]
-internal sealed unsafe class Unlocks : IUnlocks
+/// <summary>What the player can pick, from the game's own checks (see tekken8_unlock_check_report.md). Behind
+/// <see cref="Data.Fighter.IsUnlocked"/> and <see cref="Data.Stage.IsUnlocked"/>.</summary>
+internal sealed unsafe class Unlocks(Framework framework)
 {
-    private readonly Framework _framework;
-    private readonly GameData _gameData;
-    private readonly IPluginLog _log;
+    private bool _warnedFighters;
+    private bool _warnedStages;
 
-    [ServiceConstructor]
-    public Unlocks(Framework framework, GameData gameData, IPluginLog log)
-    {
-        _framework = framework;
-        _gameData = gameData;
-        _log = log;
-    }
-
-    public IReadOnlyList<Fighter> GetFighters()
+    public bool IsFighterUnlocked(int fighterId)
     {
         RequireGameThread();
         if (FighterRoster.Addresses.Instance.Value == 0 || FighterRoster.Addresses.IsAvailable.Value == 0)
         {
-            _log.Warning("The unlocked fighters are not available on this game version.");
-            return [];
+            WarnOnce(ref _warnedFighters, "fighters");
+            return false;
         }
 
         var roster = FighterRoster.Instance();
-        if (roster == null)
+        if (roster == null || !roster->IsAvailable(fighterId))
         {
-            return [];
+            return false;
         }
 
         // Character select checks the DLC licence again when a pick is confirmed, and falls back to Paul.
         var context = GameContext.Instance();
         var licences = context == null ? null : context->FighterLicences;
         var checkLicence = licences != null && licences->Manager != null && FighterLicences.Addresses.Check.Value != 0;
-
-        var fighters = new List<Fighter>();
-        foreach (var fighter in _gameData.Fighters)
-        {
-            if (roster->IsAvailable(fighter.Id) && (!checkLicence || licences->Check(fighter.Id) == fighter.Id))
-            {
-                fighters.Add(fighter);
-            }
-        }
-
-        return fighters;
+        return !checkLicence || licences->Check(fighterId) == fighterId;
     }
 
-    public IReadOnlyList<Stage> GetStages()
+    public bool IsStageUnlocked(int stageId)
     {
         RequireGameThread();
         if (StageManager.Addresses.Instance.Value == 0 || StageManager.Addresses.GetStageId.Value == 0
             || StageManager.Addresses.GetUnlockId.Value == 0 || StageManager.Addresses.IsSelectable.Value == 0
             || SaveData.Addresses.Instance.Value == 0 || UnlockBits.Addresses.GetState.Value == 0)
         {
-            _log.Warning("The unlocked stages are not available on this game version.");
-            return [];
+            WarnOnce(ref _warnedStages, "stages");
+            return false;
         }
 
         var manager = StageManager.Instance();
         var save = SaveData.Instance();
         if (manager == null || save == null)
         {
-            return [];
+            return false;
         }
 
-        var stages = new List<Stage>();
         var onlyFiltered = false;
         for (var row = 0; row < manager->RowCount; row++)
         {
-            if (!manager->IsSelectable(row, &onlyFiltered, true)
-                || save->Unlocks.GetState(manager->GetUnlockId(row)) == UnlockBits.Locked)
+            if (manager->GetStageId(row) == stageId && manager->IsSelectable(row, &onlyFiltered, true)
+                && save->Unlocks.GetState(manager->GetUnlockId(row)) != UnlockBits.Locked)
             {
-                continue;
-            }
-
-            if (_gameData.Stages.TryGetById(manager->GetStageId(row), out var stage))
-            {
-                stages.Add(stage);
+                return true;
             }
         }
 
-        return stages;
+        return false;
+    }
+
+    private static void WarnOnce(ref bool warned, string what)
+    {
+        if (!warned)
+        {
+            warned = true;
+            Logger.Warning($"The unlocked {what} are not available on this game version: IsUnlocked is false for all of them.");
+        }
     }
 
     private void RequireGameThread()
     {
-        if (!_framework.IsGameThread)
+        if (!framework.IsGameThread)
         {
-            throw new InvalidOperationException("The unlock lists can only be read on the game thread.");
+            throw new InvalidOperationException("IsUnlocked can only be read on the game thread. Use IFramework.RunOnGameThread.");
         }
     }
 }

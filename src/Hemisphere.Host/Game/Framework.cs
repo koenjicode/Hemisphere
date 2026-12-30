@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Hemisphere.Data;
 using Hemisphere.Host.Logging;
 using Hemisphere.Plugin.Services;
 

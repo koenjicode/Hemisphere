@@ -1,17 +1,16 @@
 using System.Text;
-using Hemisphere.Host.IoC;
+using Hemisphere.Data;
+using Hemisphere.GameModes;
 using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Data;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>One plugin's <see cref="IPlayerSettings"/>, over the game's save data.</summary>
-[ScopedService(typeof(IPlayerSettings))]
+/// <summary>One plugin's <see cref="IProfile.Settings"/>, over the game's save data.</summary>
 internal sealed unsafe class PlayerSettings : IPlayerSettings
 {
     private readonly IPluginLog _log;
 
-    [ServiceConstructor]
     public PlayerSettings(IPluginLog log)
     {
         _log = log;

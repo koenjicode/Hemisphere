@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using Hemisphere.Data;
 using Hemisphere.Host.Logging;
-using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Data;
 using PolarisStructs.Tekken.Sound;
 using PolarisStructs.Unreal.CoreUObject;

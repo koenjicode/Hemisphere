@@ -1,9 +1,11 @@
 using System.Runtime.InteropServices;
-using Hemisphere.Helper;
+using Hemisphere.Data;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Plugins;
 using Hemisphere.Plugin.Services;
+using Hemisphere.UI;
+using Hemisphere.Utility;
 
 namespace Hemisphere.Host.Internal;
 

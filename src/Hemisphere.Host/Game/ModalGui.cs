@@ -1,22 +1,29 @@
-using Hemisphere.Helper;
+using Hemisphere.Data;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
+using Hemisphere.UI;
+using Hemisphere.Utility;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>One plugin's <see cref="IModalGui"/>. Disposing it closes the text entry or waiting modal the plugin has open.</summary>
+/// <summary>One plugin's <see cref="IModalGui"/>. Disposing it closes the text entry, waiting modal or Quick Select list the
+/// plugin has open.</summary>
 [ScopedService(typeof(IModalGui))]
 internal sealed class ModalGui : IModalGui, IDisposable
 {
     private readonly ModalHooks _hooks;
+    private readonly QuickSelectLists _lists;
+    private readonly Framework _framework;
     private readonly IPluginLog _log;
     private readonly CancellationTokenSource _unloaded = new();
 
     [ServiceConstructor]
-    public ModalGui(ModalHooks hooks, IPluginLog log)
+    public ModalGui(ModalHooks hooks, QuickSelectLists lists, Framework framework, IPluginLog log)
     {
         _hooks = hooks;
+        _lists = lists;
+        _framework = framework;
         _log = log;
     }
 
@@ -145,6 +152,28 @@ internal sealed class ModalGui : IModalGui, IDisposable
             {
                 _log.Error($"{name} handler of text entry '{options.Title}' threw.", ex);
             }
+        }
+    }
+
+    public Task<Fighter?> ShowCharacterList(CharacterListOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        CheckListThread();
+        return _lists.ShowCharacters(options, _unloaded.Token);
+    }
+
+    public Task<Stage?> ShowStageList(StageListOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        CheckListThread();
+        return _lists.ShowStages(options, _unloaded.Token);
+    }
+
+    private void CheckListThread()
+    {
+        if (!_framework.IsGameThread)
+        {
+            throw new InvalidOperationException("The lists can only be opened on the game thread. Use IFramework.RunOnGameThread.");
         }
     }
 

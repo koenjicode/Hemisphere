@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using Hemisphere.Data;
+using Hemisphere.GameModes;
+using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
 using Hemisphere.Host.Logging;
 using Hemisphere.Plugin;
@@ -17,20 +19,30 @@ internal sealed unsafe class Game : IGame, IDisposable
 
     private readonly IFramework _framework;
     private readonly GameStates _states;
+    private readonly GameFlowHooks _flow;
+    private readonly IPluginLog _log;
+    private readonly CustomGameModes _modes;
     private readonly ScopedEvent _onLogin;
     private readonly ScopedEvent _onDisconnected;
+    private readonly ScopedEvent<GameScreen> _screenChanged;
+    private readonly ScopedEvent<OnlineState> _onlineStateChanged;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Lock _gate = new();
     private GameLanguage? _pendingLanguage;
     private bool _waiting;
 
     [ServiceConstructor]
-    public Game(IFramework framework, GameStates states, IPluginLog log)
+    public Game(IFramework framework, Framework hostFramework, GameStates states, GameFlowHooks flow, IPluginLog log, PluginIdentity identity)
     {
         _framework = framework;
         _states = states;
+        _flow = flow;
+        _log = log;
+        _modes = new CustomGameModes(flow, hostFramework, log, identity);
         _onLogin = new(h => states.LoggedIn += h, h => states.LoggedIn -= h, nameof(OnLogin), log);
         _onDisconnected = new(h => states.Disconnected += h, h => states.Disconnected -= h, nameof(OnDisconnected), log);
+        _screenChanged = new(h => flow.ScreenChanged += h, h => flow.ScreenChanged -= h, nameof(ScreenChanged), log);
+        _onlineStateChanged = new(h => flow.OnlineStateChanged += h, h => flow.OnlineStateChanged -= h, nameof(OnlineStateChanged), log);
     }
 
     public GameLanguage Language => Read().Language;
@@ -73,6 +85,39 @@ internal sealed unsafe class Game : IGame, IDisposable
 
     public string Version => ExeVersion.Value;
 
+    public int CurrentMode => _flow.CurrentMode;
+
+    public GameScreen CurrentScreen => _flow.CurrentScreen;
+
+    public event Action<GameScreen>? ScreenChanged
+    {
+        add => _screenChanged.Add(value);
+        remove => _screenChanged.Remove(value);
+    }
+
+    public OnlineMatchType OnlineMatch => _flow.Online.Match;
+
+    public bool IsSpectating => _flow.Online.IsSpectating;
+
+    public event Action<OnlineState>? OnlineStateChanged
+    {
+        add => _onlineStateChanged.Add(value);
+        remove => _onlineStateChanged.Remove(value);
+    }
+
+    public Task<bool> OpenCharacterSelect(CharacterSelectOptions? options = null) =>
+        _flow.OpenCharacterSelect(options ?? new CharacterSelectOptions(), _log);
+
+    public Task<bool> StartBattle(BattleOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return _flow.CreateBattle(options, _log);
+    }
+
+    public bool IsCustomModeRunning => _modes.IsRunning;
+
+    public Task<bool> StartMode(CustomGameMode mode) => _modes.Start(mode);
+
     public bool IsLanguageReady => GameLanguageSwitch.IsReady;
 
     public void SetLanguage(GameLanguage language)
@@ -107,6 +152,9 @@ internal sealed unsafe class Game : IGame, IDisposable
         _framework.Update -= ApplyPending;
         _onLogin.Dispose();
         _onDisconnected.Dispose();
+        _screenChanged.Dispose();
+        _onlineStateChanged.Dispose();
+        _modes.Dispose();
         if (!_lifetime.IsCancellationRequested)
         {
             _lifetime.Cancel();

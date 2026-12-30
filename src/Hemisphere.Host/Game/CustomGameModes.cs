@@ -1,13 +1,14 @@
 using Hemisphere.Data;
+using Hemisphere.GameModes;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.IoC;
 using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>One plugin's <see cref="ICustomGameModes"/>. Disposing it ends the plugin's running mode.</summary>
-[ScopedService(typeof(ICustomGameModes))]
-internal sealed class CustomGameModes : ICustomGameModes, IDisposable
+/// <summary>One plugin's custom game modes, behind <see cref="IGame.StartMode"/>. Disposing it ends the plugin's running
+/// mode.</summary>
+internal sealed class CustomGameModes : IDisposable
 {
     private readonly GameFlowHooks _hooks;
     private readonly Framework _framework;
@@ -17,7 +18,6 @@ internal sealed class CustomGameModes : ICustomGameModes, IDisposable
 
     private ModeSession? _session;
 
-    [ServiceConstructor]
     public CustomGameModes(GameFlowHooks hooks, Framework framework, IPluginLog log, PluginIdentity identity)
     {
         _hooks = hooks;

@@ -1,11 +1,7 @@
 ﻿using Hemisphere.Data;
+using Hemisphere.GameModes;
 
 namespace Hemisphere.Plugin.Services;
-
-/// <summary>Arguments of <see cref="IBattle.PreBattleFrame"/> and <see cref="IBattle.PostBattleFrame"/>.</summary>
-/// <param name="Flag">First argument of the game's battle frame function. Meaning not mapped yet.</param>
-/// <param name="StepTime">Second argument (a float the game stores in the training module). Meaning not mapped yet.</param>
-public readonly record struct BattleFrameUpdate(bool Flag, float StepTime);
 
 /// <summary>The running battle: its mode, round, time and fighters, and events around each simulated battle frame and at the steps of a
 /// match.</summary>

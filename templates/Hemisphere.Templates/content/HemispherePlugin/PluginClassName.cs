@@ -1,8 +1,3 @@
-using Hemisphere;
-using Hemisphere.IoC;
-using Hemisphere.Plugin;
-using Hemisphere.Plugin.Services;
-
 namespace PluginNamespaceName;
 
 /// <summary>The plugin. Hemisphere finds it because it implements <see cref="IHemispherePlugin"/>, fills the

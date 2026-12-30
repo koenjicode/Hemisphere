@@ -1,10 +1,11 @@
+using Hemisphere.Data;
 using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Plugin;
 
 /// <summary>
 /// Calls this method of the plugin class each time the game opens <see cref="Screen"/>, as
-/// <see cref="IGameFlow.ScreenChanged"/> reports it. Also called once right after
+/// <see cref="IGame.ScreenChanged"/> reports it. Also called once right after
 /// <see cref="IHemispherePlugin.Initialize"/> when that screen is already open.
 /// </summary>
 /// <remarks>
@@ -23,7 +24,7 @@ public sealed class ScreenOpenedAttribute(GameScreen screen) : Attribute
 
 /// <summary>
 /// Calls this method of the plugin class each time the game leaves <see cref="Screen"/> for another screen, as
-/// <see cref="IGameFlow.ScreenChanged"/> reports it.
+/// <see cref="IGame.ScreenChanged"/> reports it.
 /// </summary>
 /// <remarks>The method rules are those of <see cref="ScreenOpenedAttribute"/>; a <see cref="GameScreen"/> parameter
 /// gets the screen that was left.</remarks>

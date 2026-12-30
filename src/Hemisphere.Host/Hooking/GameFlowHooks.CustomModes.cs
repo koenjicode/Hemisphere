@@ -1,3 +1,5 @@
+using Hemisphere.Data;
+using Hemisphere.GameModes;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Plugin.Services;
@@ -5,13 +7,13 @@ using PolarisStructs.Tekken.Battle;
 using PolarisStructs.Tekken.Data;
 using PolarisStructs.Tekken.Flow;
 using PolarisStructs.Tekken.Match;
-using GameMode = Hemisphere.Plugin.Services.GameMode;
+using GameMode = Hemisphere.Data.GameMode;
 using FlowMode = PolarisStructs.Tekken.Flow.GameMode;
 
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
-/// Custom game modes (<see cref="ICustomGameModes"/>), run on a Versus Player vs CPU sequence.
+/// Custom game modes (<see cref="IGame.StartMode"/>), run on a Versus Player vs CPU sequence.
 /// <para>
 /// Each screen is one of the game's scenes. A scene reports its result in <see cref="SequenceControl.SceneResult"/>,
 /// and the sequence reads it right after <see cref="GameSequence.UpdateScene"/> to change scene. The hook on that

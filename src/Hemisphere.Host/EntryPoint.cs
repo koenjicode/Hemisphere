@@ -1,15 +1,16 @@
 ﻿using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Hemisphere.Data;
+using Hemisphere.Hooking;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Internal;
 using Hemisphere.Host.Interop;
+using Hemisphere.Host.IoC;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
-using Hemisphere.Host.IoC;
 using Hemisphere.Host.Plugins;
-using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host;
 
@@ -178,8 +179,8 @@ public static class EntryPoint
 
         StartupModal.Install(_modalHooks, _gameFlowHooks, _framework, addresses);
 
-        // Host-wide objects the per-plugin services are built from; the scanner and addresses are also shared
-        // with every plugin as services.
+        // Host-wide objects the per-plugin services are built from; the game data is also shared
+        // with every plugin as a service.
         var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _music, quickSelectLists, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, _optionsMenuHooks, battleState, battlePlayers, widgets, screens, gameStates);
         Logger.Info($"Plugin services: {string.Join(", ", services.ServiceTypes.Select(static t => t.Name))}.");
         var gameFlowHooks = _gameFlowHooks;

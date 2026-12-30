@@ -1,9 +1,10 @@
 using System.Numerics;
 using System.Text;
-using Hemisphere.Helper;
 using Hemisphere.Host.IoC;
 using Hemisphere.Host.Plugins;
 using Hemisphere.Plugin.Services;
+using Hemisphere.UI;
+using Hemisphere.Utility;
 using PolarisStructs.Unreal.CoreUObject;
 
 namespace Hemisphere.Host.Framework;

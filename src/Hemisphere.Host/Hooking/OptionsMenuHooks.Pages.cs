@@ -1,9 +1,12 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using Hemisphere.Data;
+using Hemisphere.Hooking;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
+using Hemisphere.Menus;
 using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Data;
 using PolarisStructs.Unreal.CoreUObject;

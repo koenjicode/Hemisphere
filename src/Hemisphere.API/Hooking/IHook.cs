@@ -1,4 +1,4 @@
-namespace Hemisphere.Plugin.Services;
+namespace Hemisphere.Hooking;
 
 /// <summary>A function hook. The detour runs instead of the game function; call <see cref="Original"/> to run
 /// the game's code.</summary>
@@ -17,14 +17,4 @@ public interface IHook<TDelegate> : IDisposable where TDelegate : Delegate
     void Enable();
 
     void Disable();
-}
-
-/// <summary>Creates hooks owned by the calling plugin. Hooks start disabled; call <see cref="IHook{TDelegate}.Enable"/>.
-/// They are disabled automatically when the plugin unloads.</summary>
-public interface IHookService : IHemisphereService
-{
-    IHook<TDelegate> Create<TDelegate>(nint address, TDelegate detour) where TDelegate : Delegate;
-
-    /// <summary>Hooks a named address from <see cref="IGameAddresses"/>.</summary>
-    IHook<TDelegate> Create<TDelegate>(string addressName, TDelegate detour) where TDelegate : Delegate;
 }

@@ -1,10 +1,9 @@
 using System.Globalization;
-using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Memory;
 
 /// <summary>Scans the game image for byte patterns.</summary>
-internal sealed unsafe class SigScanner(nint moduleBase, nint moduleSize) : ISigScanner
+internal sealed unsafe class SigScanner(nint moduleBase, nint moduleSize)
 {
     public nint ModuleBase { get; } = moduleBase;
 

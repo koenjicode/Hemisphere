@@ -1,12 +1,8 @@
-using Hemisphere;
-using Hemisphere.Plugin;
-using Hemisphere.Plugin.Services;
-
 namespace SuperSurvival;
 
 /// <summary>For now: matches in a row against random CPUs on random stages, until the player loses, which ends
 /// the run. The player's health carries over from match to match. Waves come later.</summary>
-public sealed class SuperSurvivalMode(IHemispherePluginInterface plugin, IGameData gameData, IUnlocks unlocks, IModalGui modal,
+public sealed class SuperSurvivalMode(IHemispherePluginInterface plugin, IGameData gameData, IModalGui modal,
     IPluginLog log)
     : CustomGameMode
 {
@@ -106,8 +102,8 @@ public sealed class SuperSurvivalMode(IHemispherePluginInterface plugin, IGameDa
     private BattleOptions NextMatch(CharacterPick pick, float health, int cpuLevel)
     {
         // Paul and Arena are always there, should the game not have its unlocks ready.
-        var opponent = PickRandom(unlocks.GetFighters(), gameData.Fighters["GRF"]);
-        var stage = PickRandom(unlocks.GetStages(), gameData.Stages["Arena"]);
+        var opponent = PickRandom(gameData.Fighters.Where(f => f.IsUnlocked).ToList(), gameData.Fighters["GRF"]);
+        var stage = PickRandom(gameData.Stages.Where(s => s.IsUnlocked).ToList(), gameData.Stages["Arena"]);
         log.Info($"Next match: {pick.Fighter.Name} ({pick.Side}, {health:0}% health) vs {opponent.Name}, CPU level {cpuLevel}, on {stage.Name}.");
 
         return new BattleOptions

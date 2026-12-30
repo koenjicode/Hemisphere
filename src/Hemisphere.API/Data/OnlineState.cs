@@ -1,0 +1,32 @@
+﻿using Hemisphere.Plugin.Services;
+
+namespace Hemisphere.Data;
+
+/// <summary>The kind of online match the player is in, from <see cref="IGame.OnlineMatch"/>.</summary>
+public enum OnlineMatchType
+{
+    /// <summary>Not in an online match: offline, in the online lobby, or waiting for a match (Practice while
+    /// matching counts as Practice).</summary>
+    None,
+
+    /// <summary>Ranked Match.</summary>
+    Ranked,
+
+    /// <summary>Quick Match.</summary>
+    Quick,
+
+    /// <summary>Player Match: in a player match room or one of its battles.</summary>
+    Player,
+
+    /// <summary>Group Match: a match found through group matching in the online lobby.</summary>
+    Group,
+
+    /// <summary>An online match of a kind Hemisphere doesn't tell apart yet.</summary>
+    Other,
+}
+
+/// <summary>What <see cref="IGame.OnlineStateChanged"/> reports: the online match and whether the player is
+/// spectating.</summary>
+/// <param name="Match">The online match the player is in.</param>
+/// <param name="IsSpectating">The player is watching someone else's match.</param>
+public readonly record struct OnlineState(OnlineMatchType Match, bool IsSpectating);

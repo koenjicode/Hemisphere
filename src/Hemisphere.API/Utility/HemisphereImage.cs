@@ -1,6 +1,6 @@
-namespace Hemisphere.Helper;
+namespace Hemisphere.Utility;
 
-/// <summary>A picture to show in a widget with <see cref="Plugin.Services.IWidget.SetImage"/>: a file of the plugin, or a texture
+/// <summary>A picture to show in a widget with <see cref="UI.IWidget.SetImage"/>: a file of the plugin, or a texture
 /// of the game.</summary>
 /// <remarks>This only says which picture. It is loaded each time a widget is given it.</remarks>
 /// <example><code>

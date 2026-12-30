@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Logging;
-using Hemisphere.Plugin.Services;
+using Hemisphere.UI;
 using PolarisStructs.Tekken.Flow;
 using PolarisStructs.Unreal.Core;
 using PolarisStructs.Unreal.CoreUObject;

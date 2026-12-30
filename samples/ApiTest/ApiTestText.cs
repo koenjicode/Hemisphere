@@ -1,6 +1,3 @@
-using Hemisphere.Data;
-using Hemisphere.Helper;
-
 namespace ApiTest;
 
 /// <summary>The text of the Localisation test, in every language the game supports.</summary>

@@ -11,7 +11,8 @@
          HemisphereGameDir     The TEKKEN 8 folder, for example C:\Program Files (x86)\Steam\steamapps\common\TEKKEN 8.
                                When set, each build copies the plugin to <game>\Polaris\Binaries\Win64\Hemisphere\plugins\<AssemblyName>.
          HemispherePluginsDir  The plugins folder itself, when Hemisphere is installed somewhere else. Wins over HemisphereGameDir.
-         HemisphereDeploy      false to build without copying. -->
+         HemisphereDeploy      false to build without copying.
+         HemisphereImplicitUsings  false to write the using lines for Hemisphere's namespaces yourself. -->
 
   <PropertyGroup>
     <HemisphereReferenceDir Condition="'$(HemisphereReferenceDir)' == ''">$(MSBuildThisFileDirectory)..\reference\</HemisphereReferenceDir>
@@ -32,6 +33,19 @@
   <ItemGroup Condition="'$(HemisphereUseProjectReferences)' == 'true'">
     <ProjectReference Include="$(HemisphereApiProject)" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="$(PolarisStructsProject)" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <!-- The using lines most plugins need, so their files can start without them. Hemisphere.Hooking and PolarisStructs are left to
+       the files that use them. -->
+  <ItemGroup Condition="'$(HemisphereImplicitUsings)' != 'false'">
+    <Using Include="Hemisphere.Data" />
+    <Using Include="Hemisphere.GameModes" />
+    <Using Include="Hemisphere.IoC" />
+    <Using Include="Hemisphere.Menus" />
+    <Using Include="Hemisphere.Plugin" />
+    <Using Include="Hemisphere.Plugin.Services" />
+    <Using Include="Hemisphere.UI" />
+    <Using Include="Hemisphere.Utility" />
   </ItemGroup>
 
   <Target Name="HemisphereRemoveHostAssemblies" AfterTargets="ResolveAssemblyReferences">

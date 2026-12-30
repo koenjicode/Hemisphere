@@ -3,7 +3,9 @@ using Hemisphere.Host.Framework;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Plugins;
+using Hemisphere.Menus;
 using Hemisphere.Plugin.Services;
+using Hemisphere.UI;
 
 namespace Hemisphere.Host.Internal;
 

@@ -1,6 +1,9 @@
+using Hemisphere.Data;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Logging;
+using Hemisphere.Menus;
 using Hemisphere.Plugin.Services;
+using Hemisphere.UI;
 using PolarisStructs.Unreal.CoreUObject;
 
 namespace Hemisphere.Host.Framework;

@@ -112,18 +112,18 @@ internal sealed unsafe class BattlePlayers : IReadOnlyList<BattlePlayer?>
 
         public override BattlePlayer? Opponent => owner[1 - index];
 
-        /// <summary>Asks the game's moveset requirement check about this fighter, with a one-entry requirement.</summary>
-        public override bool CheckRequirement(int requirementId, int value = 0)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(requirementId);
-            var player = owner.Find(index);
-            if (player == null || MovesetRequirement.Addresses.Check.Value == 0)
-            {
-                return false;
-            }
+        public override bool IsMale => Check(MovesetRequirement.SelfIsMale);
 
-            var requirement = new MovesetRequirement { Id = (uint)requirementId, Param0 = (uint)value };
-            return MovesetRequirement.Check(&requirement, player, player->Opponent);
+        public override bool IsFemale => Check(MovesetRequirement.SelfIsFemale);
+
+        public override bool IsBig => Check(MovesetRequirement.SelfIsBig);
+
+        public override bool IsBear => Check(MovesetRequirement.SelfIsBear);
+
+        private bool Check(uint requirementId)
+        {
+            var player = owner.Find(index);
+            return player != null && player->CheckRequirement(requirementId);
         }
 
         public override nint Address => (nint)owner.Find(index);

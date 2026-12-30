@@ -1,7 +1,8 @@
 using System.Runtime.InteropServices;
+using Hemisphere.Hooking;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
-using Hemisphere.Plugin.Services;
+using Hemisphere.UI;
 using PolarisStructs.Unreal.Core;
 using PolarisStructs.Unreal.CoreUObject;
 

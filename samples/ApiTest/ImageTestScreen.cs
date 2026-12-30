@@ -1,7 +1,4 @@
 using System.Diagnostics;
-using Hemisphere;
-using Hemisphere.Helper;
-using Hemisphere.Plugin.Services;
 
 namespace ApiTest;
 

@@ -2,13 +2,14 @@ using Hemisphere.Data;
 using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Logging;
 using Hemisphere.Plugin.Services;
+using Hemisphere.UI;
 using PolarisStructs.Tekken.Flow;
 using PolarisStructs.Tekken.Match;
 
 namespace Hemisphere.Host.Framework;
 
 /// <summary>
-/// Host-wide side of <see cref="IQuickSelect"/>: the character and stage lists of the game's Quick Select panel. They are the
+/// Host-wide side of <see cref="IModalGui.ShowCharacterList"/> and <see cref="IModalGui.ShowStageList"/>: the character and stage lists of the game's Quick Select panel. They are the
 /// game's own objects, which load, move, play sounds and close by themselves on its task system. This creates them, waits on the
 /// engine tick until the player is done, and deletes them. Game thread only.
 /// </summary>

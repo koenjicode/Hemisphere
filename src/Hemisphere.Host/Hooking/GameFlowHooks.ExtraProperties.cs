@@ -1,4 +1,5 @@
 using Hemisphere.Data;
+using Hemisphere.GameModes;
 using Hemisphere.Plugin.Services;
 using PolarisStructs.Tekken.Battle;
 using PolarisStructs.Tekken.Match;

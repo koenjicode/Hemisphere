@@ -1,6 +1,6 @@
-using Hemisphere.Helper;
+using Hemisphere.Utility;
 
-namespace Hemisphere.Plugin.Services;
+namespace Hemisphere.GameModes;
 
 /// <summary>The options the game has for its menu at the end of a match.</summary>
 public enum EndMenuItem
