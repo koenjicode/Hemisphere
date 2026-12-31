@@ -35,7 +35,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         var kind = _onlineMatchState();
-        if (kind == null || *kind == 0)
+        if (kind == null || *kind == OnlineMatchKind.None)
         {
             return false;
         }

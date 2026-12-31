@@ -99,26 +99,14 @@ internal sealed unsafe partial class GameFlowHooks
     private MainMenuHooks? _mainMenu;
     private GameData? _gameData;
     private SceneId _lastScene;
-    private delegate* unmanaged<int*> _onlineMatchState;
+    private delegate* unmanaged<OnlineMatchKind*> _onlineMatchState;
 
-    // Online sequences (GameSequence.Mode) and the spectating scene; see TrackOnline.
-    private const int ModeWatching = 0x0E;
-    private const int ModePlayerMatchRoom = 0x12;
-    private const int ModeOnlineMatch = 0x13;
-    private const int ModePlayerMatch = 0x14;
-    private const int ModeOnlineBattle = 0x17;
+    // Online modes that have not been seen running, so PolarisStructs doesn't name them; see TrackOnline.
+    private const int ModePlayerMatch = 0x12;
+    private const int ModeLoungeMatch = 0x13;
     private const uint SceneWatchingBattle = 0x0FC8A48B;
 
-    // First int of the online match state in 3.03.05. The December 2026 update put a new value in front, so all moved up by one:
-    // check them again after an update. 0 is none, 8 Ghost vs Ghost, 9 and 10 the event matches.
-    private const int KindPractice = 1;
-    private const int KindQuick = 2;
-    private const int KindRanked = 3;
-    private const int KindGroup = 4;
-    private const int KindPlayer = 5;
-    private const int KindTekkenBall = 7;
-
-    private int _onlineKind;
+    private OnlineMatchKind _onlineKind;
 
     // A match made here wrote the health settings.
     private bool _healthWritten;
@@ -155,7 +143,7 @@ internal sealed unsafe partial class GameFlowHooks
         _widgets = widgets;
         if (addresses.TryGet(GameAddress.OnlineMatchState, out var onlineMatchState))
         {
-            _onlineMatchState = (delegate* unmanaged<int*>)onlineMatchState;
+            _onlineMatchState = (delegate* unmanaged<OnlineMatchKind*>)onlineMatchState;
         }
         else
         {
@@ -948,19 +936,18 @@ internal sealed unsafe partial class GameFlowHooks
         _framework?.RunOnGameThread(() => ScreenChanged?.Invoke(screen));
     }
 
-    /// <summary>Online matches run in sequences of their own: <see cref="ModeOnlineMatch"/> sets one up from the lobby,
-    /// <see cref="ModeOnlineBattle"/> plays it, for every kind, <see cref="ModePlayerMatchRoom"/> and <see cref="ModePlayerMatch"/>
-    /// are the rooms of Player Match, and <see cref="ModeWatching"/> is spectating. Waiting for a match runs Practice (mode 0x1E)
-    /// with the kind already set, so the kind alone is not enough.</summary>
+    /// <summary>Online matches run in sequences of their own: <see cref="ModeLoungeMatch"/> sets one up from the lounge,
+    /// OnlineBattle plays it, for every kind, and <see cref="ModePlayerMatch"/> and PlayerMatchRoom are Player Match. Waiting for a
+    /// match runs Practice with the kind already set, so the kind alone is not enough.</summary>
     private void TrackOnline(int mode, SceneId scene)
     {
         var match = mode switch
         {
-            ModePlayerMatchRoom or ModePlayerMatch => OnlineMatchType.Player,
-            ModeOnlineMatch or ModeOnlineBattle => ReadMatchType(),
+            ModePlayerMatch or (int)PolarisStructs.Tekken.Flow.GameMode.PlayerMatchRoom => OnlineMatchType.Player,
+            ModeLoungeMatch or (int)PolarisStructs.Tekken.Flow.GameMode.OnlineBattle => ReadMatchType(),
             _ => OnlineMatchType.None,
         };
-        var state = new OnlineState(match, mode == ModeWatching || (uint)scene == SceneWatchingBattle);
+        var state = new OnlineState(match, mode == (int)PolarisStructs.Tekken.Flow.GameMode.Spectating || (uint)scene == SceneWatchingBattle);
         if (state == Online)
         {
             return;
@@ -987,12 +974,13 @@ internal sealed unsafe partial class GameFlowHooks
         _onlineKind = *state;
         return _onlineKind switch
         {
-            KindPractice => OnlineMatchType.Practice,
-            KindQuick => OnlineMatchType.Quick,
-            KindRanked => OnlineMatchType.Ranked,
-            KindGroup => OnlineMatchType.Group,
-            KindPlayer => OnlineMatchType.Player,
-            KindTekkenBall => OnlineMatchType.TekkenBall,
+            OnlineMatchKind.Practice => OnlineMatchType.Practice,
+            OnlineMatchKind.Quick => OnlineMatchType.Quick,
+            OnlineMatchKind.Ranked => OnlineMatchType.Ranked,
+            OnlineMatchKind.Group => OnlineMatchType.Group,
+            OnlineMatchKind.Player => OnlineMatchType.Player,
+            OnlineMatchKind.TekkenBall => OnlineMatchType.TekkenBall,
+            OnlineMatchKind.GhostVsGhost => OnlineMatchType.GhostVsGhost,
             _ => OnlineMatchType.Other,
         };
     }

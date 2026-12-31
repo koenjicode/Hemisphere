@@ -1,5 +1,6 @@
 using System.Numerics;
 using Hemisphere.Hooking;
+using OnlineMatchKind = PolarisStructs.Tekken.Flow.OnlineMatchKind;
 
 namespace ApiTest;
 
@@ -35,8 +36,9 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     private IPracticeMenuEntry? _hiddenPracticeEntry;
     private BattlePlayer? _lastPlayer;
     private bool _isInBattle;
-    private int _onlineKind = -1;
+    private OnlineMatchKind? _onlineKind;
     private bool _wasQueuePaused;
+    private int _gameMode;
     private bool _wasPaused;
 
     public string Name => "API Test";
@@ -72,6 +74,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Game.OnlineStateChanged += LogOnline;
         Framework.Update += LogOnlineKind;
         Framework.Update += LogPauses;
+        Framework.Update += LogMode;
         Audio.BGMStarted += LogBGM;
 
         _mode = new ApiTestMode(GameData, Modal, Battle, Audio, Log, Plugin);
@@ -1220,6 +1223,19 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Log.Info($"Online kind: {kind} (mode 0x{Game.CurrentMode:X}, OnlineMatch {Game.OnlineMatch}).");
     }
 
+    // Check by eye: open each menu once to see the number of its mode, and its name where PolarisStructs has one.
+    private void LogMode(FrameworkUpdate update)
+    {
+        if (Game.CurrentMode == _gameMode)
+        {
+            return;
+        }
+
+        _gameMode = Game.CurrentMode;
+        var name = Enum.GetName((PolarisStructs.Tekken.Flow.GameMode)_gameMode) ?? "(no name yet)";
+        Log.Info($"Mode: 0x{_gameMode:X2} {name}");
+    }
+
     // Check by eye: opening and closing a pause menu or the Practice menu, and the same while waiting for a match.
     private void LogPauses(FrameworkUpdate update)
     {
@@ -1236,8 +1252,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         }
     }
 
-    private unsafe int ReadOnlineKind() =>
-        Memory.TryGetAddress(GameAddress.OnlineMatchState, out var address) ? *((delegate* unmanaged<int*>)address)() : -1;
+    private unsafe OnlineMatchKind? ReadOnlineKind() =>
+        Memory.TryGetAddress(GameAddress.OnlineMatchState, out var address) ? *((delegate* unmanaged<OnlineMatchKind*>)address)() : null;
 
     private void LogScreen(GameScreen screen) => Log.Info($"Screen: {screen} (mode {Game.CurrentMode}).");
 
@@ -1490,6 +1506,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Game.OnlineStateChanged -= LogOnline;
         Framework.Update -= LogOnlineKind;
         Framework.Update -= LogPauses;
+        Framework.Update -= LogMode;
         Audio.BGMStarted -= LogBGM;
 
         // The other entries are removed by Hemisphere when the plugin unloads.

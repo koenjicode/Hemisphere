@@ -57,7 +57,8 @@ public interface IGame : IHemisphereService
     /// <summary>The game's version, such as <c>3.03</c>. Empty when it can't be read.</summary>
     string Version { get; }
 
-    /// <summary>The game mode running now, as the game's mode ID (0 before the first update).</summary>
+    /// <summary>The game mode running now, as the game's mode ID (0 before the first update). PolarisStructs'
+    /// <c>GameMode</c> has names for the known ones.</summary>
     int CurrentMode { get; }
 
     /// <summary>The screen running now.</summary>

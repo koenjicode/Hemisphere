@@ -14,7 +14,7 @@ namespace Hemisphere.Host.Hooking;
 internal sealed unsafe partial class GameFlowHooks
 {
     // MatchSettings.MatchType of an online match (set at the end of the online setup, +5D37630). Practice is 1.
-    private const int OnlineMatchKind = 4;
+    private const int OnlineMatchSettingsType = 4;
 
     // The handler's switch needs bit 15; IDs are 16-bit in movesets.
     private const int FirstPropertyId = 0x8000;
@@ -107,6 +107,6 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         var settings = MatchSettings.Instance();
-        return settings != null && settings->MatchType == OnlineMatchKind;
+        return settings != null && settings->MatchType == OnlineMatchSettingsType;
     }
 }

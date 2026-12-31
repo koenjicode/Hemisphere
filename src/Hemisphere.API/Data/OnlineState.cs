@@ -28,7 +28,10 @@ public enum OnlineMatchType
     /// <see cref="None"/>.</summary>
     Practice,
 
-    /// <summary>An online match of another kind, such as Ghost vs Ghost or an event match.</summary>
+    /// <summary>Ghost vs Ghost: the player's ghost against another player's.</summary>
+    GhostVsGhost,
+
+    /// <summary>An online match of another kind, such as an event match.</summary>
     Other,
 }
 
