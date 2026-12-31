@@ -99,6 +99,8 @@ internal sealed unsafe class Game : IGame, IDisposable
 
     public bool IsSpectating => _flow.Online.IsSpectating;
 
+    public bool IsQueuePaused => _flow.IsQueuePaused();
+
     public event Action<OnlineState>? OnlineStateChanged
     {
         add => _onlineStateChanged.Add(value);

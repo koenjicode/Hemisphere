@@ -19,6 +19,9 @@ public interface IBattle : IHemisphereService
     /// <remarks>Check it before you change anything about the fighters: online, both games have to stay the same.</remarks>
     bool IsOnline { get; }
 
+    /// <summary>The battle state is paused.</summary>
+    bool IsPaused { get; }
+
     /// <summary>The stage the battle is on, as in <see cref="IGameData.Stages"/>. Null outside battle, and when the stage is
     /// not in that list. Use it on the game thread.</summary>
     Stage? Stage { get; }

@@ -25,6 +25,16 @@ internal sealed unsafe class BattleState(Framework framework, GameFlowHooks flow
     /// <summary>Whether this is an online match, or someone else's match being watched.</summary>
     public bool IsOnline => flow.IsOnline();
 
+    /// <summary>Whether a menu has paused the game.</summary>
+    public bool IsPaused
+    {
+        get
+        {
+            var context = GameContext.Instance();
+            return context != null && (context->PauseFlags & GamePauseFlags.Menu) != 0;
+        }
+    }
+
     public int CurrentRound
     {
         get

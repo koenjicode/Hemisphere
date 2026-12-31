@@ -73,6 +73,12 @@ public interface IGame : IHemisphereService
     /// <summary>The player is watching someone else's online match (spectating), not playing in it.</summary>
     bool IsSpectating { get; }
 
+    /// <summary>The player is looking for an online match, and the search is paused: the Practice menu is open while waiting in
+    /// Practice, or the game paused the search in the Fight Lounge. False when there is no search. Use it on the game
+    /// thread.</summary>
+    /// <remarks>If the Practice menu opens when an opponent was already found, the match can still start.</remarks>
+    bool IsQueuePaused { get; }
+
     /// <summary>Raised on the game thread when <see cref="OnlineMatch"/> or <see cref="IsSpectating"/> changes.</summary>
     event Action<OnlineState>? OnlineStateChanged;
 

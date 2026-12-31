@@ -36,6 +36,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     private BattlePlayer? _lastPlayer;
     private bool _isInBattle;
     private int _onlineKind = -1;
+    private bool _wasQueuePaused;
+    private bool _wasPaused;
 
     public string Name => "API Test";
 
@@ -69,6 +71,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Game.ScreenChanged += LogScreen;
         Game.OnlineStateChanged += LogOnline;
         Framework.Update += LogOnlineKind;
+        Framework.Update += LogPauses;
         Audio.BGMStarted += LogBGM;
 
         _mode = new ApiTestMode(GameData, Modal, Battle, Audio, Log, Plugin);
@@ -1152,6 +1155,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             Battle is { CurrentRound: 0, RoundCount: 0, Time: null, GameMode: null });
         Check("There is no stage outside battle", Battle.Stage is null);
         Check("There is no online battle outside battle", !Battle.IsOnline);
+        Check("The game is not paused outside battle", !Battle.IsPaused);
         Check("The last battle has ended", !_isInBattle);
         if (_lastPlayer is null)
         {
@@ -1183,6 +1187,22 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
         _onlineKind = kind;
         Log.Info($"Online kind: {kind} (mode 0x{Game.CurrentMode:X}, OnlineMatch {Game.OnlineMatch}).");
+    }
+
+    // Check by eye: opening and closing a pause menu or the Practice menu, and the same while waiting for a match.
+    private void LogPauses(FrameworkUpdate update)
+    {
+        if (Battle.IsPaused != _wasPaused)
+        {
+            _wasPaused = !_wasPaused;
+            Log.Info($"Battle: {(_wasPaused ? "paused" : "no longer paused")} (mode 0x{Game.CurrentMode:X}).");
+        }
+
+        if (Game.IsQueuePaused != _wasQueuePaused)
+        {
+            _wasQueuePaused = !_wasQueuePaused;
+            Log.Info($"Queue: {(_wasQueuePaused ? "paused" : "no longer paused")} (mode 0x{Game.CurrentMode:X}, kind {ReadOnlineKind()}).");
+        }
     }
 
     private unsafe int ReadOnlineKind() =>
@@ -1438,6 +1458,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Game.ScreenChanged -= LogScreen;
         Game.OnlineStateChanged -= LogOnline;
         Framework.Update -= LogOnlineKind;
+        Framework.Update -= LogPauses;
         Audio.BGMStarted -= LogBGM;
 
         // The other entries are removed by Hemisphere when the plugin unloads.

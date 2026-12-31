@@ -63,6 +63,8 @@ internal sealed partial class Battle : IBattle, IDisposable
 
     public bool IsOnline => _state.Mode is not null && _state.IsOnline;
 
+    public bool IsPaused => _state.Mode is not null && _state.IsPaused;
+
     public Stage? Stage => _players.Stage;
 
     public int CurrentRound => _state.CurrentRound;
