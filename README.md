@@ -6,6 +6,8 @@ happens in a battle.
 
 Hemisphere is loaded by [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader).
 
+## Example
+
 ```csharp
 public sealed class MyPlugin : HemispherePlugin
 {
@@ -14,5 +16,17 @@ public sealed class MyPlugin : HemispherePlugin
 }
 ```
 
-Hemisphere is not affiliated with Bandai Namco. It is released under the [MIT
-License](https://github.com/koenjicode/Hemisphere/blob/main/LICENSE).
+## LLM Usage
+
+This codebase uses LLMs in the following areas:
+
+- code assistance with the plugin loader, API and hooks
+- reverse engineering assistance with Ghidra, finding functions, offsets and structures
+- API test sample plugin
+- build configuration
+- drafting documentation and comments
+
+I take responsibility for every line of code in Hemisphere.
+
+
+##### Hemisphere is not affiliated with Bandai Namco Entertainment Inc. (BNEI) in any way.
