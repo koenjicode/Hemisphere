@@ -22,7 +22,7 @@ public sealed class HelloWorldPlugin : HemispherePlugin
         });
     }
 
-    // Runs in every battle, when the fighters can move. Type "override" to see the other methods.
+    // Runs in every battle, when a round is set up, before "Fight". Type "override" to see the other methods.
     protected override void OnRoundStarted(int round) => Log.Info($"Round {round}, good luck!");
 
     // Hemisphere removes the menu entries by itself, so there is nothing else to do here.

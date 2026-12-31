@@ -123,6 +123,7 @@ internal sealed unsafe partial class GameFlowHooks
     private const int ModePlayerMatchRoom = 0x12;
     private const int ModeOnlineMatch = 0x13;
     private const int ModePlayerMatch = 0x14;
+    private const int ModeOnlineMatchFromPractice = 0x17;
     private const uint SceneWatchingBattle = 0x0FC8A48B;
 
     // Second int of the online match state: how matching started (2 normal, 3 group matching in the lobby).
@@ -976,7 +977,8 @@ internal sealed unsafe partial class GameFlowHooks
     /// <summary>
     /// Online matches run in sequences of their own (found from the sequence factory at +5D419E0 and the online lobby
     /// menu's mode changes at +5CD6E60, 3.03): <see cref="ModeOnlineMatch"/> for matches made in the lobby (Ranked,
-    /// Quick, Group), <see cref="ModePlayerMatchRoom"/> and <see cref="ModePlayerMatch"/> for Player Match, and
+    /// Quick, Group), <see cref="ModeOnlineMatchFromPractice"/> for matches found while waiting in Practice (its start at +5D35490 reads
+    /// the same matching state), <see cref="ModePlayerMatchRoom"/> and <see cref="ModePlayerMatch"/> for Player Match, and
     /// <see cref="ModeWatching"/> for spectating (its sequence ends with WatchingEndScene). Ranked and Quick while
     /// waiting for a match run Practice (mode 0x1E) with the match type already set, so the type alone is not enough.
     /// </summary>
@@ -985,7 +987,7 @@ internal sealed unsafe partial class GameFlowHooks
         var match = mode switch
         {
             ModePlayerMatchRoom or ModePlayerMatch => OnlineMatchType.Player,
-            ModeOnlineMatch => ReadMatchType(),
+            ModeOnlineMatch or ModeOnlineMatchFromPractice => ReadMatchType(),
             _ => OnlineMatchType.None,
         };
         var state = new OnlineState(match, mode == ModeWatching || (uint)scene == SceneWatchingBattle);
@@ -1010,6 +1012,16 @@ internal sealed unsafe partial class GameFlowHooks
         if (state == null)
         {
             return OnlineMatchType.Other;
+        }
+
+        // Neither is made by group matching, so what the second value says is from an earlier match.
+        switch (state[0])
+        {
+            case 0:
+                // Not named anywhere. The setup gives it no rounds to win and it waits in Practice, which fits only this.
+                return OnlineMatchType.Practice;
+            case 6:
+                return OnlineMatchType.TekkenBall;
         }
 
         if (state[1] == MatchStartGroup)

@@ -6,6 +6,12 @@ namespace Hemisphere.Data;
 // Arguments of the IBattle events that carry more than one value. Positions and directions are in Unreal's world:
 // centimetres, with Z up.
 
+/// <summary>Arguments of <see cref="IBattle.BattleEnded"/>.</summary>
+/// <param name="Winner">The fighter who won the match. Null when it was a draw or was left before the end.</param>
+/// <param name="IsFinished">The match was fought to the end. False when it was left before that: through the pause menu, by a
+/// lost connection, or by leaving Practice, which has no end.</param>
+public readonly record struct BattleEndedEvent(BattlePlayer? Winner, bool IsFinished);
+
 /// <summary>Arguments of <see cref="IBattle.HitLanded"/>.</summary>
 /// <param name="Attacker">The fighter whose attack hit.</param>
 /// <param name="Defender">The fighter who was hit.</param>

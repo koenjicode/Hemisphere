@@ -21,6 +21,13 @@ public enum OnlineMatchType
     /// <summary>Group Match: a match found through group matching in the online lobby.</summary>
     Group,
 
+    /// <summary>Tekken Ball against another player from the online lobby.</summary>
+    TekkenBall,
+
+    /// <summary>Practice together with another player. Practice on your own while waiting for a match is
+    /// <see cref="None"/>.</summary>
+    Practice,
+
     /// <summary>An online match of a kind Hemisphere doesn't tell apart yet.</summary>
     Other,
 }

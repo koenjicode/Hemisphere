@@ -109,7 +109,20 @@ public abstract class HemispherePlugin : IHemispherePlugin
     {
     }
 
-    /// <summary>Runs when the fighters can move ("Fight").</summary>
+    /// <summary>Runs when a battle starts, before the intros. Also for a rematch, a restart and Practice
+    /// (<see cref="IBattle.BattleStarted"/>).</summary>
+    protected virtual void OnBattleStarted()
+    {
+    }
+
+    /// <summary>Runs when the battle is over, or was left (<see cref="IBattle.BattleEnded"/>).</summary>
+    /// <param name="result">Who won, and whether the match was fought to the end.</param>
+    protected virtual void OnBattleEnded(BattleEndedEvent result)
+    {
+    }
+
+    /// <summary>Runs when a round is set up and the fighters are back in their places, before "Fight"
+    /// (<see cref="IBattle.RoundStarted"/>).</summary>
     /// <param name="round">The round, from 1.</param>
     protected virtual void OnRoundStarted(int round)
     {
@@ -176,6 +189,16 @@ public abstract class HemispherePlugin : IHemispherePlugin
         if (IsOverridden(OnBattleFrame))
         {
             Battle.PostBattleFrame += OnBattleFrame;
+        }
+
+        if (IsOverridden(OnBattleStarted))
+        {
+            Battle.BattleStarted += OnBattleStarted;
+        }
+
+        if (IsOverridden(OnBattleEnded))
+        {
+            Battle.BattleEnded += OnBattleEnded;
         }
 
         if (IsOverridden(OnRoundStarted))

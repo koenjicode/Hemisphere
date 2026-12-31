@@ -173,6 +173,8 @@ public static class EntryPoint
         var gameStates = new GameStates(_framework, _gameFlowHooks, _mainMenuHooks);
         var battlePlayers = new BattlePlayers(battleState, _gameData);
         BattleWatcher.Fighters = battlePlayers;
+        BattleWatcher.State = battleState;
+        _gameFlowHooks.ScreenChanged += BattleWatcher.OnScreenChanged; // before any plugin's handlers
 
         _battleEventHooks = new BattleEventHooks(_framework, battlePlayers);
         _battleEventHooks.Install();

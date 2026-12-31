@@ -1,9 +1,10 @@
+using Hemisphere.Data;
 using PolarisStructs.Tekken.Battle;
 
 namespace Hemisphere.Host.Framework;
 
 /// <summary>
-/// Turns the state of the battle after each simulated frame into <see cref="Battle"/>'s intro, round and K.O. events. Each
+/// Turns the state of the battle after each simulated frame into <see cref="Battle"/>'s start, end, intro, round and K.O. events. Each
 /// is raised once, also when rollback goes back a few frames and simulates them again. Game thread only.
 /// </summary>
 internal static unsafe class BattleWatcher
@@ -14,12 +15,18 @@ internal static unsafe class BattleWatcher
     /// <summary>The fighters the events pass. Set once at start-up; no events run before that.</summary>
     public static BattlePlayers? Fighters { get; set; }
 
+    /// <summary>Tells whether a battle is on screen and online. Set once at start-up.</summary>
+    public static BattleState? State { get; set; }
+
+    private static readonly BattleTracker Tracker = new();
+    private static readonly RoundTracker Rounds = new();
+    private static GameScreen _screen;
+
     private static readonly bool[] Introduced = new bool[2];
     private static readonly bool[] KnockedOut = new bool[2];
     private static readonly float[] Healths = new float[2];
     private static int _mode = -1;
     private static int _frame;
-    private static bool _roundStarted;
 
     /// <summary>Health of a player when it was last fighting, in percent of its max.</summary>
     public static float GetHealth(int player) => Healths[player];
@@ -39,6 +46,23 @@ internal static unsafe class BattleWatcher
         _mode = battle->BattleMode;
         _frame = battle->FrameNumber;
 
+        if (State is { IsBattleScreen: true } state)
+        {
+            Raise(Tracker.Update(new BattleTracker.Frame(_mode, _frame, battle->Round, battle->WinnerSide, state.IsOnline)));
+        }
+
+        var round = Rounds.Update(_mode, _frame, battle->Round);
+        if (round.IsStarted)
+        {
+            Array.Clear(KnockedOut);
+            Battle.RaiseRoundStarted(battle->Round);
+        }
+
+        if (round.IsFightStarted)
+        {
+            Battle.RaiseRoundFightStarted(battle->Round);
+        }
+
         var intro = BattleModule.GetIntroPlayer(battle, players->GetPlayer(0));
         if (intro >= 0)
         {
@@ -46,25 +70,8 @@ internal static unsafe class BattleWatcher
             return;
         }
 
-        if (_mode == BattleModule.ModeRoundCall)
-        {
-            if (_frame < RollbackFrames)
-            {
-                _roundStarted = false;
-            }
-
-            return;
-        }
-
         if (_mode is BattleModule.ModeFighting or BattleModule.ModePractice)
         {
-            if (!_roundStarted)
-            {
-                _roundStarted = true;
-                Array.Clear(KnockedOut);
-                Battle.RaiseRoundStarted(battle->Round);
-            }
-
             for (var i = 0; i < Healths.Length; i++)
             {
                 var player = players->GetPlayer(i);
@@ -76,9 +83,41 @@ internal static unsafe class BattleWatcher
             }
         }
 
-        if (_roundStarted && battle->IsRoundDecided)
+        // Not when rollback went back into the round before: its K.O. has been raised.
+        if (_mode != BattleModule.ModeRoundCall && battle->Round == Rounds.Round && battle->IsRoundDecided)
         {
             UpdateKo(players);
+        }
+    }
+
+    /// <summary>Called when the game opens another screen: a battle that was still running has been left.</summary>
+    public static void OnScreenChanged(GameScreen screen)
+    {
+        var previous = _screen;
+        _screen = screen;
+
+        // A battle can start on the loading screen, so going from there to the battle does not end it.
+        if (previous == GameScreen.Battle || screen is not (GameScreen.Battle or GameScreen.Loading))
+        {
+            Raise(Tracker.Leave());
+            Rounds.Reset();
+            Fighters?.ForgetMoves();
+        }
+    }
+
+    private static void Raise(BattleTracker.Changes changes)
+    {
+        if (changes.Ended is { } ended)
+        {
+            Battle.RaiseBattleEnded(new BattleEndedEvent(
+                ended.WinnerSide is { } side ? Fighters!.Get(side) : null, ended.IsFinished));
+        }
+
+        if (changes.IsStarted)
+        {
+            Rounds.Reset();
+            Fighters!.ForgetMoves();
+            Battle.RaiseBattleStarted();
         }
     }
 

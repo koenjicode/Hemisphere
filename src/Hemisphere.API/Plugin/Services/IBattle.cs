@@ -17,6 +17,16 @@ public interface IBattle : IHemisphereService
     /// on the game thread.</summary>
     GameMode? GameMode { get; }
 
+    /// <summary>Whether the battle is an online match, or someone else's match you are watching. False outside battle, and in Practice
+    /// while you wait for a match. Use it on the game thread.</summary>
+    /// <remarks>Check it before you change anything about the fighters: online, both games have to stay the same.
+    /// <see cref="IGame.OnlineMatch"/> says which kind of match it is.</remarks>
+    bool IsOnline { get; }
+
+    /// <summary>The stage the battle is on, as in <see cref="IGameData.Stages"/>. Null outside battle, and when the stage is not in
+    /// that list. Use it on the game thread.</summary>
+    Stage? Stage { get; }
+
     /// <summary>The round being fought, from 1. 0 outside battle, and before the first round is set up. Use it on the game
     /// thread.</summary>
     int CurrentRound { get; }
@@ -47,14 +57,35 @@ public interface IBattle : IHemisphereService
     /// <summary>Raised after each simulated battle frame, when the frame's results can be read.</summary>
     event Action<BattleFrameUpdate>? PostBattleFrame;
     
+    /// <summary>Raised when a battle starts, on its first frame and before the intros. <see cref="Players"/> and
+    /// <see cref="Stage"/> are ready.</summary>
+    /// <remarks>Also raised for a rematch, for a restart from the pause menu and for Practice. Every start is followed by one
+    /// <see cref="BattleEnded"/>.</remarks>
+    event Action? BattleStarted;
+
+    /// <summary>Raised when the battle is over: when a fighter has won the last round, or when it is left before that.</summary>
+    /// <remarks>When it was fought to the end, the fighters can still be read in the handler; the game shows the win pose and its
+    /// menu after it. When it was left, they are gone. In an online match it comes half a second late, because rollback can
+    /// still take the last hit back.</remarks>
+    event Action<BattleEndedEvent>? BattleEnded;
+
     // TODO: Move these Binds into the BattlePlayer itself so binds can be isolated to the player.
 
     /// <summary>Raised when a fighter starts its intro, with that fighter. Once per fighter and match; not raised when
     /// the game skips the intros, as it does for a rematch.</summary>
     event Action<BattlePlayer>? PlayerIntroStarted;
 
-    /// <summary>Raised when the fighters can move ("Fight"), with the round number, from 1.</summary>
+    /// <summary>Raised when a round is set up, with the round number, from 1: the fighters are back in their places with
+    /// full health, and can't move until "Fight".</summary>
+    /// <remarks>The first round starts after the intros. For the moment the fighters can move, use
+    /// <see cref="RoundFightStarted"/>. In Practice it is raised once, when the battle starts.</remarks>
     event Action<int>? RoundStarted;
+
+    /// <summary>Raised when the fighters can move ("Fight"), with the round number, from 1. Every one comes after the round's
+    /// <see cref="RoundStarted"/>.</summary>
+    /// <remarks>Use it for what measures the fight itself, such as a timer. Practice has no "Fight", so there it is raised right after
+    /// <see cref="RoundStarted"/>.</remarks>
+    event Action<int>? RoundFightStarted;
 
     /// <summary>Raised when a fighter is knocked out, with the one who lost. A double K.O. raises it for
     /// both; running out of time does not raise it.</summary>

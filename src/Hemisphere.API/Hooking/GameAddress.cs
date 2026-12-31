@@ -217,7 +217,7 @@ public static class GameAddress
     public const string FiberWait = "Fiber.Wait";
 
     /// <summary><c>int* OnlineMatchState()</c>: the online matching state (a lazily built static). Its first int is the
-    /// match type (1 Ranked, 2 Quick, 3 Player), the second how matching started (3 for group matching).</summary>
+    /// match type (0 online Practice, 1 Ranked, 2 Quick, 3 Player, 6 Tekken Ball), the second how matching started (3 for group matching).</summary>
     public const string OnlineMatchState = "Online.MatchState";
 
     /// <summary>Address of the game's screen fader pointer: the object that fades the screen to and from black.</summary>

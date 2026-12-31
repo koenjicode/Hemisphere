@@ -31,6 +31,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     private IMainMenuItem? _hiddenEntry;
     private IPracticeMenuEntry? _hiddenPracticeEntry;
     private BattlePlayer? _lastPlayer;
+    private bool _isInBattle;
 
     public string Name => "API Test";
 
@@ -44,8 +45,11 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         // What Plugin Settings opens for this plugin on the Hemisphere Plugins page.
         Plugin.OpenSettings = () => Widgets.Show(new TextTestScreen(Log));
 
+        Battle.BattleStarted += LogBattleStarted;
+        Battle.BattleEnded += LogBattleEnded;
         Battle.PlayerIntroStarted += LogIntro;
         Battle.RoundStarted += LogRound;
+        Battle.RoundFightStarted += LogRoundFight;
         Battle.KnockedOut += LogKo;
         Battle.PreBattleFrame += CountFrame;
         Battle.HitLanded += LogHit;
@@ -338,6 +342,12 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             OnTriggeredAsync = () => Run("Practice menu: hidden entry", () => Task.CompletedTask),
         });
 
+        PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
+            Label = "API Test: Move Player",
+            Description = "Once the menu is closed: moves you half a metre away from the opponent, then back.",
+            OnTriggered = () => _ = Run("Practice menu: move player", TestSetPosition),
+        });
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
             Label = "API Test: Play BGM",
@@ -975,14 +985,91 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Check("The custom game mode ran", ran);
     }
 
+    private void LogBattleStarted()
+    {
+        Log.Info($"Battle: started on {Battle.Stage?.Name.ToString() ?? "an unknown stage"}, {Battle.GameMode}, frame {_battleFrame}.");
+        Check("The last battle ended before this one started", !_isInBattle);
+        Check("The stage is known", Battle.Stage is not null);
+
+        // Check by eye: offline, also in Practice while waiting for a match, this is "offline".
+        Log.Info($"Battle: {(Battle.IsOnline ? "online" : "offline")}, match {Game.OnlineMatch}, spectating {Game.IsSpectating}.");
+        Check("IsOnline is the same as Game says",
+            Battle.IsOnline == (Game.OnlineMatch != OnlineMatchType.None || Game.IsSpectating));
+        _isInBattle = true;
+        foreach (var player in Battle.Players)
+        {
+            Check("Both fighters are there when the battle starts", player?.Fighter is not null);
+
+            // Check by eye: the costume.
+            Log.Info($"Battle: {player}, costume {player?.CostumeType}, customize slot {player?.CustomizeSlot}, at {player?.Position}.");
+            Check("No rounds won yet", player?.RoundsWon == 0);
+        }
+    }
+
+    private void LogBattleEnded(BattleEndedEvent result)
+    {
+        Log.Info($"Battle: ended, {(result.IsFinished ? $"winner: {result.Winner?.ToString() ?? "none (draw)"}" : "left before the end")}.");
+        Check("A battle had started before this one ended", _isInBattle);
+        _isInBattle = false;
+        if (result.Winner is { } winner)
+        {
+            Log.Info($"Battle: rounds {Battle.Players[0]?.RoundsWon} to {Battle.Players[1]?.RoundsWon}.");
+            Check("The winner has won enough rounds", winner.RoundsWon >= Battle.RoundCount);
+        }
+    }
+
+    // Not waited for by the menu, because the battle stands still while the menu is open.
+    private async Task TestSetPosition()
+    {
+        if (Battle.LocalPlayer is not { Opponent: { } opponent } player)
+        {
+            Log.Info("There is no local player to move.");
+            return;
+        }
+
+        var start = player.Position;
+        var away = Vector3.Normalize(start - opponent.Position) * 50;
+        foreach (var target in new[] { start + away, start })
+        {
+            Check("SetPosition is accepted", player.SetPosition(target));
+            var frame = _battleFrame;
+            while (_battleFrame < frame + 2)
+            {
+                if (!player.IsValid)
+                {
+                    Log.Info("The battle was left before the player was moved.");
+                    return;
+                }
+
+                await Framework.DelayTicks(1);
+            }
+
+            // Standing still, a fighter moves a little on its own.
+            var distance = Vector3.Distance(player.Position, target);
+            Check($"The player is where SetPosition put them ({player.Position}, {distance:F1} cm off)", distance < 10);
+            await Framework.DelayTicks(60);
+        }
+    }
+
     private void LogIntro(BattlePlayer player)
     {
         Log.Info($"Battle: {player} started their intro.");
         Check("The player in the intro has a fighter", player.Fighter is not null);
     }
 
+    private int _startedRound;
+
+    // Check by eye: this should come with "Fight", a few seconds after "round started".
+    private void LogRoundFight(int round)
+    {
+        Log.Info($"Battle: the fight of round {round} started, {Time()} left.");
+        Check("The round had started before its fight", _startedRound == round);
+        _startedRound = 0;
+    }
+
     private void LogRound(int round)
     {
+        _startedRound = round;
         Log.Info($"Battle: round {round} started.");
 
         // Check by eye: the mode, the rounds to win and the time, which should be the round's full time here.
@@ -998,14 +1085,16 @@ public sealed class ApiTestPlugin : IHemispherePlugin
                 continue;
             }
 
-            Log.Info($"Battle: {Side(i)} is {player.Fighter?.Name ?? "unknown"}, health {player.Health:0} of {player.MaxHealth:0}.");
+            Log.Info($"Battle: {Side(i)} is {player.Fighter?.Name ?? "unknown"}, health {player.Health:0} of {player.MaxHealth:0}, at {player.Position}.");
 
             // Check by eye: Kuma and Panda are bears, Jack-8 and Fahkumram are big, Panda is female, Jack-8 and Azazel are neither.
             Log.Info($"Battle: {Side(i)} male {player.IsMale}, female {player.IsFemale}, big {player.IsBig}, " +
                      $"bear {player.IsBear}, opponent bear {player.Opponent?.IsBear}.");
             Check($"Players[{i}] has its own index, a fighter and an address", player.Index == i && player.Fighter is not null && player.Address != 0);
 
+            // A custom mode can start a fighter with less.
             Check($"Players[{i}] has health", player.Health > 0 && player.Health <= player.MaxHealth);
+            Check($"Players[{i}] is in its place", player.Position != Vector3.Zero);
             Check($"Players[{i}]'s opponent is the other player", player.Opponent is not null && player.Opponent == Battle.Players[1 - i]);
         }
 
@@ -1054,6 +1143,9 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Check("There is no local player outside battle", Battle.LocalPlayer is null);
         Check("There is no round, time or mode outside battle",
             Battle is { CurrentRound: 0, RoundCount: 0, Time: null, GameMode: null });
+        Check("There is no stage outside battle", Battle.Stage is null);
+        Check("There is no online battle outside battle", !Battle.IsOnline);
+        Check("The last battle has ended", !_isInBattle);
         if (_lastPlayer is null)
         {
             Log.Info("Play a match first to also test a player kept from it.");
@@ -1061,6 +1153,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         }
 
         Check("A player kept from the last match is no longer valid", _lastPlayer is { IsValid: false, Health: 0, Fighter: null });
+        Check("That player can't be moved", !_lastPlayer.SetPosition(Vector3.Zero));
     }
 
     private void LogOnline(OnlineState state) =>
@@ -1302,6 +1395,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     {
         Battle.PlayerIntroStarted -= LogIntro;
         Battle.RoundStarted -= LogRound;
+        Battle.RoundFightStarted -= LogRoundFight;
         Battle.KnockedOut -= LogKo;
         Battle.PreBattleFrame -= CountFrame;
         Battle.HitLanded -= LogHit;

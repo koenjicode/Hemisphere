@@ -17,8 +17,11 @@ internal sealed partial class Battle : IBattle, IDisposable
 
     private readonly ScopedEvent<BattleFrameUpdate> _preBattleFrame;
     private readonly ScopedEvent<BattleFrameUpdate> _postBattleFrame;
+    private readonly ScopedEvent _battleStarted;
+    private readonly ScopedEvent<BattleEndedEvent> _battleEnded;
     private readonly ScopedEvent<BattlePlayer> _playerIntroStarted;
     private readonly ScopedEvent<int> _roundStarted;
+    private readonly ScopedEvent<int> _roundFightStarted;
     private readonly ScopedEvent<BattlePlayer> _ko;
     private readonly BattleState _state;
     private readonly BattlePlayers _players;
@@ -30,8 +33,11 @@ internal sealed partial class Battle : IBattle, IDisposable
         _players = players;
         _preBattleFrame = new(h => PreBattleFrameHandlers += h, h => PreBattleFrameHandlers -= h, nameof(PreBattleFrame), log);
         _postBattleFrame = new(h => PostBattleFrameHandlers += h, h => PostBattleFrameHandlers -= h, nameof(PostBattleFrame), log);
+        _battleStarted = new(h => BattleStartedHandlers += h, h => BattleStartedHandlers -= h, nameof(BattleStarted), log);
+        _battleEnded = new(h => BattleEndedHandlers += h, h => BattleEndedHandlers -= h, nameof(BattleEnded), log);
         _playerIntroStarted = new(h => PlayerIntroStartedHandlers += h, h => PlayerIntroStartedHandlers -= h, nameof(PlayerIntroStarted), log);
         _roundStarted = new(h => RoundStartedHandlers += h, h => RoundStartedHandlers -= h, nameof(RoundStarted), log);
+        _roundFightStarted = new(h => RoundFightStartedHandlers += h, h => RoundFightStartedHandlers -= h, nameof(RoundFightStarted), log);
         _ko = new(h => KoHandlers += h, h => KoHandlers -= h, nameof(KnockedOut), log);
         _hit = new(h => HitHandlers += h, h => HitHandlers -= h, nameof(HitLanded), log);
         _guard = new(h => GuardHandlers += h, h => GuardHandlers -= h, nameof(HitGuarded), log);
@@ -52,11 +58,18 @@ internal sealed partial class Battle : IBattle, IDisposable
     private static event Action<BattleFrameUpdate>? PostBattleFrameHandlers;
 
     // The same for the steps of a match.
+    private static event Action? BattleStartedHandlers;
+    private static event Action<BattleEndedEvent>? BattleEndedHandlers;
     private static event Action<BattlePlayer>? PlayerIntroStartedHandlers;
     private static event Action<int>? RoundStartedHandlers;
+    private static event Action<int>? RoundFightStartedHandlers;
     private static event Action<BattlePlayer>? KoHandlers;
 
     public GameMode? GameMode => _state.Mode;
+
+    public bool IsOnline => _state.Mode is not null && _state.IsOnline;
+
+    public Stage? Stage => _players.Stage;
 
     public int CurrentRound => _state.CurrentRound;
 
@@ -80,6 +93,18 @@ internal sealed partial class Battle : IBattle, IDisposable
         remove => _postBattleFrame.Remove(value);
     }
 
+    public event Action? BattleStarted
+    {
+        add => _battleStarted.Add(value);
+        remove => _battleStarted.Remove(value);
+    }
+
+    public event Action<BattleEndedEvent>? BattleEnded
+    {
+        add => _battleEnded.Add(value);
+        remove => _battleEnded.Remove(value);
+    }
+
     public event Action<BattlePlayer>? PlayerIntroStarted
     {
         add => _playerIntroStarted.Add(value);
@@ -92,15 +117,27 @@ internal sealed partial class Battle : IBattle, IDisposable
         remove => _roundStarted.Remove(value);
     }
 
+    public event Action<int>? RoundFightStarted
+    {
+        add => _roundFightStarted.Add(value);
+        remove => _roundFightStarted.Remove(value);
+    }
+
     public event Action<BattlePlayer>? KnockedOut
     {
         add => _ko.Add(value);
         remove => _ko.Remove(value);
     }
 
+    public static void RaiseBattleStarted() => BattleStartedHandlers?.Invoke();
+
+    public static void RaiseBattleEnded(BattleEndedEvent args) => BattleEndedHandlers?.Invoke(args);
+
     public static void RaisePlayerIntroStarted(BattlePlayer player) => PlayerIntroStartedHandlers?.Invoke(player);
 
     public static void RaiseRoundStarted(int round) => RoundStartedHandlers?.Invoke(round);
+
+    public static void RaiseRoundFightStarted(int round) => RoundFightStartedHandlers?.Invoke(round);
 
     public static void RaiseKo(BattlePlayer player) => KoHandlers?.Invoke(player);
 
@@ -121,8 +158,11 @@ internal sealed partial class Battle : IBattle, IDisposable
     {
         _preBattleFrame.Dispose();
         _postBattleFrame.Dispose();
+        _battleStarted.Dispose();
+        _battleEnded.Dispose();
         _playerIntroStarted.Dispose();
         _roundStarted.Dispose();
+        _roundFightStarted.Dispose();
         _ko.Dispose();
         DisposeGameEvents();
     }

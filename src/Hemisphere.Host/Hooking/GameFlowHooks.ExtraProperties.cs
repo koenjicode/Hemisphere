@@ -15,8 +15,8 @@ namespace Hemisphere.Host.Hooking;
 /// </summary>
 internal sealed unsafe partial class GameFlowHooks
 {
-    // MatchSettings.MatchType of an online match.
-    private const int OnlineMatchKind = 1;
+    // MatchSettings.MatchType of an online match (set at the end of the online setup, +5D37630). Practice is 1.
+    private const int OnlineMatchKind = 4;
 
     // The handler's switch needs bit 15; IDs are 16-bit in movesets.
     private const int FirstPropertyId = 0x8000;
@@ -101,7 +101,7 @@ internal sealed unsafe partial class GameFlowHooks
     }
 
     /// <summary>Whether the player is in an online match, by Hemisphere's tracking or by the match's own type.</summary>
-    private bool IsOnline()
+    internal bool IsOnline()
     {
         if (Online.Match != OnlineMatchType.None || Online.IsSpectating)
         {

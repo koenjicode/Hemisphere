@@ -22,6 +22,9 @@ internal sealed unsafe class BattleState(Framework framework, GameFlowHooks flow
         }
     }
 
+    /// <summary>Whether this is an online match, or someone else's match being watched.</summary>
+    public bool IsOnline => flow.IsOnline();
+
     public int CurrentRound
     {
         get

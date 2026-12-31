@@ -3,8 +3,8 @@ namespace ApiTest;
 /// <summary>A third plugin in the ApiTest assembly that tries <see cref="HemispherePlugin"/>: its services, each method to
 /// override, and a static <see cref="PluginServiceAttribute"/> property. Results go to <c>Hemisphere.log</c> as PASS or
 /// FAIL.</summary>
-/// <remarks>Expected: "OnLoad", "OnScreenOpened" and "OnUpdate" at start-up, "OnScreenClosed" on the next screen, "OnRoundStarted"
-/// and "OnBattleFrame" in the first battle, and "OnUnload" when API Test is turned off or reloaded.</remarks>
+/// <remarks>Expected: "OnLoad", "OnScreenOpened" and "OnUpdate" at start-up, "OnScreenClosed" on the next screen, "OnBattleStarted",
+/// "OnBattleFrame", "OnRoundStarted" and "OnBattleEnded" in the first battle, and "OnUnload" when API Test is turned off or reloaded.</remarks>
 public sealed class BaseClassTest : HemispherePlugin
 {
     [PluginService] private static IGameMemory Memory { get; set; } = null!;
@@ -33,6 +33,10 @@ public sealed class BaseClassTest : HemispherePlugin
     protected override void OnUpdate(FrameworkUpdate update) => Check("OnUpdate", _loaded);
 
     protected override void OnBattleFrame(BattleFrameUpdate frame) => Check("OnBattleFrame", Battle.GameMode is not null);
+
+    protected override void OnBattleStarted() => Check("OnBattleStarted", !_seen.Contains("OnRoundStarted"));
+
+    protected override void OnBattleEnded(BattleEndedEvent result) => Check("OnBattleEnded", _seen.Contains("OnBattleStarted"));
 
     protected override void OnRoundStarted(int round) => Check("OnRoundStarted", round >= 1);
 
