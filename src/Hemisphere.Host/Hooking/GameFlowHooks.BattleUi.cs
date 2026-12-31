@@ -17,32 +17,22 @@ using PauseMenuObject = PolarisStructs.Tekken.Flow.PauseMenu;
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
-/// The menus and HUD text of a custom mode's match (<see cref="BattleSetup"/>). The match itself stays a Versus one.
-/// <para>
-/// Pause menu: the game picks a list of entries from the match type, through <see cref="PauseMenuObject.SetMenuType"/>; the hook
-/// changes Versus's lists to Arcade's. A plugin's own options replace the entries, see <see cref="UpdatePauseMenu"/>.
-/// </para>
-/// <para>
-/// After-battle menu: the battle task (+5C79090) calls one function per kind of menu. These run inside the task's fiber and
-/// wait there, so a managed hook on them is not safe. Instead the call to Versus's menu is pointed at Arcade's, which takes
-/// the same arguments, while such a match runs.
-/// </para>
-/// <para>
-/// <see cref="BattleSetup.OnCompleted"/>: for the same reason that call goes to a small native function
-/// (<see cref="BuildMatchEnd"/>) when the match has a handler. It waits in the fiber, as the menus do, until the scene update has
-/// run the handler and stored what to do (<see cref="UpdateMatchEnd"/>).
-/// </para>
-/// <para>
-/// Stage text: Arcade's HUD calls <see cref="BattleHudWidget.SetStage"/> with a text ID when it is created. Versus's doesn't,
-/// so this does it with an ID of our own. The HUD is created inside one of the game's fibers, where an exception in managed
-/// code can take the whole game down, so the hook only remembers the widget and the next scene update sets the text.
-/// </para>
-/// <para>
-/// HUD parts (<see cref="BattleSetup.HideButtonHelp"/>, <see cref="BattleSetup.HideVersionInfo"/>,
-/// <see cref="BattleSetup.HideBattleStatus"/>): the game decides the first two from the player's save, not from the match, so
-/// the check it asks and the call that shows the version are hooked. They also run in fibers, so they only read the setup.
-/// The battle status display gets its events through an object with an on switch, which the scene update keeps off.
-/// </para>
+/// The menus and HUD of a custom mode's match (<see cref="BattleSetup"/>). The match itself stays a Versus one.
+/// <list type="bullet">
+/// <item>Pause menu: the game picks its entries by match type, through <see cref="PauseMenuObject.SetMenuType"/>. The hook
+/// changes Versus's lists to Arcade's. For a plugin's own options see <see cref="UpdatePauseMenu"/>.</item>
+/// <item>After-battle menu: the battle task (+5C79090) calls one function per kind of menu, which waits inside the task's
+/// fiber, so a managed hook is not safe. Instead the call to Versus's menu is pointed at Arcade's, which takes the same
+/// arguments.</item>
+/// <item><see cref="BattleSetup.OnCompleted"/>: that same call goes to a native function (<see cref="BuildMatchEnd"/>), which
+/// waits in the fiber until the scene update has run the handler (<see cref="UpdateMatchEnd"/>).</item>
+/// <item>Stage text: Arcade's HUD calls <see cref="BattleHudWidget.SetStage"/> when it is created, Versus's doesn't. The HUD is
+/// created inside a fiber, where a managed exception can take the game down, so the hook only remembers the widget and the next
+/// scene update sets the text.</item>
+/// <item>Button help and version: the game decides these from the player's save, so the check it asks and the call that shows
+/// the version are hooked. They run in fibers too, so they only read the setup.</item>
+/// <item>Battle status: its events come through an object with an on switch, which the scene update keeps off.</item>
+/// </list>
 /// </summary>
 internal sealed unsafe partial class GameFlowHooks
 {
@@ -353,7 +343,7 @@ internal sealed unsafe partial class GameFlowHooks
         _decidedMatch = null;
         ClosePostMenu();
         var isEdited = ending is null && OpenEditedEndMenu(session, step, match);
-        Logger.Info($"Custom mode '{session.Id}': the match ends with "
+        Logger.Debug($"Custom mode '{session.Id}': the match ends with "
                     + $"{ending?.ToString() ?? (isEdited ? "the edited menu" : "the original menu")}.");
         switch (ending)
         {
@@ -400,11 +390,9 @@ internal sealed unsafe partial class GameFlowHooks
         _matchEnd->Command = MatchEndCommand.End;
     }
 
-    /// <summary>
-    /// Writes the function that takes the place of the after-battle menu when the match has a
-    /// <see cref="BattleSetup.OnCompleted"/> handler. Like the menus it gets the battle scene and the fiber it runs in, and returns 1
-    /// for a rematch, otherwise 0. It is native code because it waits inside the fiber.
-    /// </summary>
+    /// <summary>Writes the function that takes the place of the after-battle menu when the match has a handler. Like the menus
+    /// it gets the battle scene and the fiber, and returns 1 for a rematch, otherwise 0. Native code, because it waits inside
+    /// the fiber.</summary>
     private void BuildMatchEnd(SigScanner scanner)
     {
         if (!scanner.TryScan(FiberWait, out var wait) || !scanner.TryScan(SetAfterBattleChoice, out var setChoice)
@@ -701,6 +689,6 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         session.Difficulty = difficulty;
-        Logger.Info($"Game flow: the player changed the difficulty to {(ModeDifficulty)difficulty}, CPU level {level}.");
+        Logger.Debug($"Game flow: the player changed the difficulty to {(ModeDifficulty)difficulty}, CPU level {level}.");
     }
 }

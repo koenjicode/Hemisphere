@@ -4,20 +4,9 @@ using PolarisStructs.Unreal.CoreUObject;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>
-/// Makes the main menu go for a plugin screen and come back after it, in the order of the game's own screens (Play Data,
-/// +5F67820): <see cref="Hide"/> as when the game leaves the main menu (+5F18B70), <see cref="Show"/> as when it enters it
-/// (+5EEE830). The menu widget, the description bar and the navigation bar are done here, the 3D scene behind them by
-/// <see cref="MainMenuWipe"/>. One screen at a time (<see cref="GameOverlay"/>). Game thread only.
-/// </summary>
-/// <param name="framework">For waiting.</param>
-/// <param name="wipe">The 3D scene's part.</param>
-/// <param name="navBar">The navigation bar.</param>
-/// <param name="widgets">Finds the menu widget.</param>
-/// <param name="controller">The main menu controller while the main menu is open; 0 otherwise.</param>
-/// <param name="descriptionBarVar">Where the game keeps its description bar.</param>
-/// <param name="updateDescription">The controller's function that fills the description bar.</param>
-/// <param name="updateButtonHelp">The controller's function that fills the navigation bar, and shows it.</param>
+/// <summary>Hides the main menu for a plugin screen and brings it back, in the order of the game's own screens (Play Data,
+/// +5F67820): <see cref="Hide"/> is what the game does when it leaves the main menu (+5F18B70), <see cref="Show"/> when it
+/// enters it (+5EEE830). <see cref="MainMenuWipe"/> does the 3D scene behind the menu. Game thread only.</summary>
 internal sealed class MainMenuFade(
     Framework framework, MainMenuWipe wipe, NavBarHooks navBar, WidgetStore widgets, Func<nint> controller,
     nint descriptionBarVar, nint updateDescription, nint updateButtonHelp)
@@ -30,9 +19,6 @@ internal sealed class MainMenuFade(
 
     private const int BarShowSlot = 0x08;     // description bar vtable: (bar, show, flag)
 
-    // Main menu controller.
-    private const int FocusOffset = 0x8C;     // what the cursor is in: 0 = menu, 1 = bottom bar
-    private const int MenuStackOffset = 0xB0; // std::vector<MenuDef*>*: the open list and its sub menus
     private const int MenuCursorOffset = 0x04; // MenuDef: the row the cursor is on
 
     private const int FadeFrames = 30;    // how long the game itself waits for its fade
@@ -50,8 +36,7 @@ internal sealed class MainMenuFade(
         _look = null;
     }
 
-    /// <summary>Everything goes out together, and the next screen can come once it has: never sooner than with the
-    /// game's own screens.</summary>
+    /// <summary>Takes as long as the game's own screens at least.</summary>
     /// <returns>Whether the navigation bar went too. Not when there is no menu on screen.</returns>
     public async Task<bool> Hide()
     {
@@ -71,7 +56,7 @@ internal sealed class MainMenuFade(
             await navBarOut;
         }
 
-        Logger.Info($"Main menu: hidden ({(isCovered ? "with" : "without")} wipe, {(_menu is null ? "no menu on screen" : "UI faded")}).");
+        Logger.Debug($"Main menu: hidden ({(isCovered ? "with" : "without")} wipe, {(_menu is null ? "no menu on screen" : "UI faded")}).");
         if (isCovered)
         {
             await wipe.WaitCovered();
@@ -211,13 +196,12 @@ internal sealed class MainMenuFade(
     }
 
     /// <summary>
-    /// Hides the menu widget's buttons, so its in animation reveals them. That animation makes the lists, tabs and bottom bar
-    /// themselves visible at once and expects each button in them to be hidden already, as they are when the game has just
-    /// built the menu. The game's setup (vtable +0x70) hides the entries of the list and sub menu on screen and selects the
-    /// ones under the cursor; tabs and bottom bar buttons are only hidden where the game creates them, so that is done here.
-    /// The widget reveals the lists in its <c>InitedTables</c>, which the setup only adds to: emptied first, or lists from
-    /// before are revealed too. Each row also remembers its selection (<c>state</c>) and is only drawn again when that
-    /// changes: set back to none, as on a new menu, or the next refresh skips the rows whose look the setup has just reset.
+    /// Hides the menu widget's buttons, because its in animation expects each one to be hidden already, as in a menu the game
+    /// has just built. The game's setup (vtable +0x70) does it for the open list and sub menu, but not for tabs and bottom bar
+    /// buttons.
+    /// <para><c>InitedTables</c> has the lists to reveal. The setup only adds to it, so it is emptied first. Each row is only
+    /// drawn again when its <c>state</c> changes, so that is set back to none, or the next refresh skips the rows the setup has
+    /// reset.</para>
     /// </summary>
     private static unsafe void HideButtons(WidgetStore.Ref menu, nint controller)
     {
@@ -251,8 +235,8 @@ internal sealed class MainMenuFade(
     /// as when the game comes back to the main menu there.</summary>
     private static unsafe void ResetListBehindBottomBar(nint controller)
     {
-        var stack = *(nint**)(controller + MenuStackOffset);
-        if (*(int*)(controller + FocusOffset) == 1 && stack != null && stack[1] != stack[0])
+        var stack = *(nint**)(controller + MainMenuHooks.MenuStackOffset);
+        if (*(int*)(controller + MainMenuHooks.FocusOffset) == 1 && stack != null && stack[1] != stack[0])
         {
             stack[1] = stack[0] + sizeof(nint);
             *(int*)(*(nint*)stack[0] + MenuCursorOffset) = 0;

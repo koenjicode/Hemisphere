@@ -36,9 +36,8 @@ public enum PauseMenuItem
     PhotoMode = 0x1E,
 }
 
-/// <summary>One option of a <see cref="PauseMenu"/>: one of the game's (<see cref="Item"/>), or a plugin's own.</summary>
-/// <remarks>A <see cref="PauseMenuItem"/> and a <see cref="SelectableOption"/> can be used wherever one of these is
-/// expected.</remarks>
+/// <summary>One option of a <see cref="PauseMenu"/>: one of the game's (<see cref="Item"/>), or your own.</summary>
+/// <remarks>A <see cref="PauseMenuItem"/> or a <see cref="SelectableOption"/> converts to this.</remarks>
 public sealed class PauseMenuOption
 {
     private readonly SelectableOption? _own;
@@ -56,8 +55,8 @@ public sealed class PauseMenuOption
         Item = item;
     }
 
-    /// <summary>One of the game's options, with the game's text but another action. The game's "Return to ...?" question does
-    /// not show then.</summary>
+    /// <summary>One of the game's options, with the game's text but another action, and without the game's "Return to ...?"
+    /// question.</summary>
     /// <param name="item">The option.</param>
     /// <param name="onTriggered">Runs on the game thread instead of the game's action, as do its awaits.</param>
     public PauseMenuOption(PauseMenuItem item, Func<PausedMatch, Task> onTriggered)
@@ -137,12 +136,10 @@ public sealed class PauseMenuOption
     }
 }
 
-/// <summary>The options of the pause menu of a match, from top to bottom: see <see cref="BattleSetup.PauseMenu"/>. Also those of a
-/// video, see <see cref="VideoSetup.PauseMenu"/>.</summary>
-/// <remarks>
-/// The menu on screen is read from this when the player pauses, so a change shows the next time.
-/// <para>Back always resumes the match. There is room for about 20 options on the screen.</para>
-/// </remarks>
+/// <summary>The options of the pause menu of a match (<see cref="BattleSetup.PauseMenu"/>) or a video
+/// (<see cref="VideoSetup.PauseMenu"/>).</summary>
+/// <remarks>A change shows the next time the player pauses. Back always resumes the match. The screen has room for about 20
+/// options.</remarks>
 /// <example>
 /// <code>
 /// PauseMenu =
@@ -176,11 +173,10 @@ public sealed class PauseMenu : BattleMenuOptions<PauseMenuOption>
     /// Menu.</summary>
     public static PauseMenu CreateVideoDefault() => [PauseMenuItem.SkipMovie, PauseMenuItem.MainMenu];
 
-    /// <summary>Gives one of the game's options another action; its text stays. Nothing happens when it is not in the
-    /// menu.</summary>
+    /// <summary>Gives one of the game's options another action; its text stays.</summary>
     /// <param name="item">The option.</param>
     /// <param name="onTriggered">Runs on the game thread when the player picks the option.</param>
-    /// <returns>Whether it is in the menu.</returns>
+    /// <returns>False when the option is not in the menu.</returns>
     public bool Bind(PauseMenuItem item, Action<PausedMatch> onTriggered) => Replace(new PauseMenuOption(item, onTriggered));
 
     /// <summary>As <see cref="Bind(PauseMenuItem, Action{PausedMatch})"/>, for an action that awaits something.</summary>
@@ -191,25 +187,23 @@ public sealed class PauseMenu : BattleMenuOptions<PauseMenuOption>
     private protected override bool HasBind(PauseMenuOption option) => option.OnTriggered is not null;
 }
 
-/// <summary>
-/// The match or video that is paused, for the bind of a <see cref="PauseMenuOption"/>. The first call counts, and takes effect when the
-/// bind is done. Without a call, also when the bind failed, the pause menu comes back.
-/// </summary>
+/// <summary>The paused match or video, for the bind of a <see cref="PauseMenuOption"/>. The first call counts, and takes
+/// effect when the bind is done. Without a call, or when the bind failed, the pause menu comes back.</summary>
 public abstract class PausedMatch
 {
     /// <summary>Closes the menu; the match or video goes on.</summary>
     public abstract void Resume();
 
-    /// <summary>Plays the same match again from the first round, without a loading screen. <see cref="ModeContext.PlayBattle"/> does
-    /// not return yet. A video plays from its start.</summary>
+    /// <summary>Plays the same match again from the first round, without a loading screen.
+    /// <see cref="ModeContext.PlayBattle"/> does not return yet. A video plays from its start.</summary>
     public abstract void Restart();
 
-    /// <summary>Ends the match undecided: <see cref="ModeContext.PlayBattle"/> returns, and the mode decides what comes next.
-    /// <see cref="BattleSetup.OnCompleted"/> does not run. For a video this is skipping it: <see cref="ModeContext.PlayVideo"/>
-    /// returns.</summary>
+    /// <summary>Ends the match undecided, without <see cref="BattleSetup.OnCompleted"/>: <see cref="ModeContext.PlayBattle"/>
+    /// returns, and the mode decides what comes next. Skips a video.</summary>
     public abstract void End();
 
     /// <summary>Ends the match or video and the mode, and goes to the main menu. <see cref="ModeContext.PlayBattle"/> or
-    /// <see cref="ModeContext.PlayVideo"/> does not return: it throws <see cref="OperationCanceledException"/>, see <see cref="CustomGameMode.RunAsync"/>.</summary>
+    /// <see cref="ModeContext.PlayVideo"/> does not return: it throws <see cref="OperationCanceledException"/>, see
+    /// <see cref="CustomGameMode.RunAsync"/>.</summary>
     public abstract void MainMenu();
 }

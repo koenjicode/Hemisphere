@@ -6,13 +6,11 @@ using PolarisStructs.Tekken.Match;
 
 namespace Hemisphere.Host.Hooking;
 
-/// <summary>
-/// <see cref="ModeContext.ApplyExtraProperty"/>: hands a moveset extra property to the game's own handler, the way the game
-/// does outside movesets (a property on the stack, the other arguments zero). Calls are queued and run at the start of the next
-/// battle frame, inside the game's battle update (<see cref="global::Hemisphere.Host.Framework.Battle.HostPreBattleFrame"/>), so a call made while the
-/// game is paused waits for the unpause. Effects and sounds started outside the update looked to be dropped in game. Damage and healing only store a pending value on the fighter, which the next player
-/// update applies with the game's own bookkeeping, so health and "damage taken" stay consistent.
-/// </summary>
+/// <summary><see cref="ModeContext.ApplyExtraProperty"/>: hands a moveset extra property to the game's own handler, the way
+/// the game does outside movesets (a property on the stack, the other arguments zero). Calls run at the start of the next
+/// battle frame, inside the game's battle update, because effects and sounds started outside it looked to be dropped. Damage
+/// and healing only store a pending value, which the next player update applies, so health and "damage taken" stay
+/// consistent.</summary>
 internal sealed unsafe partial class GameFlowHooks
 {
     // MatchSettings.MatchType of an online match (set at the end of the online setup, +5D37630). Practice is 1.
@@ -71,8 +69,8 @@ internal sealed unsafe partial class GameFlowHooks
         return true;
     }
 
-    /// <summary>Runs the queued properties, at the start of a battle frame. Drops those whose battle ended or that would now run
-    /// online. Never throws.</summary>
+    /// <summary>Runs the queued properties, at the start of a battle frame. Drops those whose battle ended or that would now
+    /// run online. Never throws.</summary>
     private void RunPendingProperties()
     {
         while (_pendingProperties.TryDequeue(out var call))

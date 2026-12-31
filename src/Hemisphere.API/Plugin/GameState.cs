@@ -13,9 +13,8 @@ public enum GameState
     /// start here.</summary>
     GameThread,
 
-    /// <summary>The game has loaded its text tables in the language it starts in (from Steam), so
-    /// <see cref="IGame.Language"/> is final, <see cref="IGame.SetLanguage"/> sticks and game text lookups
-    /// (<c>HemisphereText.Game</c>) resolve. Same as <see cref="IGame.IsLanguageReady"/>.</summary>
+    /// <summary>The game has loaded its texts in the language it starts in (from Steam), so <see cref="IGame.Language"/> is
+    /// final and <c>HemisphereText.Game</c> finds its texts. Same as <see cref="IGame.IsLanguageReady"/>.</summary>
     TextReady,
 
     /// <summary>The title screen has been shown (or the game went past it to the main menu).</summary>

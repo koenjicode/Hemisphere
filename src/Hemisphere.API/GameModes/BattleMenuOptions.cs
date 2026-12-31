@@ -2,14 +2,11 @@ using System.Collections;
 
 namespace Hemisphere.GameModes;
 
-/// <summary>The options of one of the game's battle menus, from top to bottom: an <see cref="EndMenu"/> or a
-/// <see cref="PauseMenu"/>.</summary>
+/// <summary>The options of an <see cref="EndMenu"/> or a <see cref="PauseMenu"/>, from top to bottom.</summary>
 /// <typeparam name="TOption">An option of that menu.</typeparam>
-/// <remarks>
-/// An option is in the menu once. Adding or inserting one that is already there moves it, and it keeps its action when the new
-/// one has none. Options of the plugin's own are found by their <see cref="SelectableOption"/> object, so keep that to move or
-/// remove them later. Change the menu on the game thread.
-/// </remarks>
+/// <remarks>An option is in the menu once: adding it again moves it, and it keeps its action when the new one has none. To
+/// move or remove your own options later, keep their <see cref="SelectableOption"/> object. Change the menu on the game
+/// thread.</remarks>
 public abstract class BattleMenuOptions<TOption> : IReadOnlyList<TOption>
     where TOption : class
 {

@@ -7,11 +7,8 @@ using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Plugins;
 
-/// <summary>
-/// The services of one plugin. Only interfaces that extend <see cref="IHemisphereService"/> can be registered or
-/// requested. Scoped services belong to this plugin and are disposed with the scope (removing its hooks and frame
-/// handlers); shared services (the game data) are only handed out.
-/// </summary>
+/// <summary>The services of one plugin. Scoped services belong to this plugin and are disposed with the scope, which removes
+/// its hooks and handlers; shared services (the game data) are only handed out.</summary>
 internal sealed class PluginServiceScope(string pluginName) : IDisposable
 {
     private readonly Dictionary<Type, object> _services = [];
@@ -70,11 +67,9 @@ internal sealed class PluginServiceScope(string pluginName) : IDisposable
             $"{pluginName}: {requestedBy} asks for {type.FullName}, a service this version of Hemisphere does not provide.");
     }
 
-    /// <summary>
-    /// Creates the plugin through its public constructor (every parameter must be a service), then fills its
+    /// <summary>Creates the plugin through its public constructor (every parameter must be a service), then fills its
     /// <see cref="PluginServiceAttribute"/> properties. Static ones, and the services of a <see cref="HemispherePlugin"/>, are
-    /// there before the constructor runs.
-    /// </summary>
+    /// there before the constructor runs.</summary>
     public object CreateInstance(Type pluginType)
     {
         var constructors = pluginType.GetConstructors();

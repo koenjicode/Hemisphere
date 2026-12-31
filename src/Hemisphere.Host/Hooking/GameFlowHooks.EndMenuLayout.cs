@@ -8,12 +8,12 @@ using PolarisStructs.Tekken.Flow;
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
-/// Makes an edited end menu with many options look right. Both things are in the menu's Blueprint, <c>WBP_UI_Result_S3</c>:
+/// Makes an edited end menu with many options look right in the menu's Blueprint, <c>WBP_UI_Result_S3</c>:
 /// <list type="bullet">
 /// <item>The list is centred on a fixed point, so each option moves its bottom down by half a button. Past
-/// <see cref="EndMenu.SafeAmountCount"/> the panel it is in goes up by as much, so the bottom stays where it is.</item>
-/// <item>The buttons appear one by one, in an animation with eleven steps (<c>Dispatcher_Menu</c>). Later buttons would stay
-/// invisible until the cursor is on them, so they are shown here.</item>
+/// <see cref="EndMenu.SafeAmountCount"/> its panel goes up by as much.</item>
+/// <item>The buttons appear in an animation with eleven steps (<c>Dispatcher_Menu</c>). Later buttons would stay invisible
+/// until the cursor is on them, so they are shown here.</item>
 /// </list>
 /// </summary>
 internal sealed unsafe partial class GameFlowHooks
@@ -88,7 +88,7 @@ internal sealed unsafe partial class GameFlowHooks
                 var offset = (count - EndMenu.SafeAmountCount) * (listHeight / count) / 2;
                 _widgets.SetOffset(layout.Panel, new Vector2(0, -offset), this);
                 layout.IsPlaced = true;
-                Logger.Info($"End menu: {count} options, {listHeight:0} high, moved up by {offset:0}.");
+                Logger.Debug($"End menu: {count} options, {listHeight:0} high, moved up by {offset:0}.");
             }
         }
 
@@ -105,8 +105,8 @@ internal sealed unsafe partial class GameFlowHooks
 
         if (layout.LastButtonTime == 0)
         {
-            // HasInAnimationFinished is also false while any button opens, so it only counts before the first one here. It is for
-            // when the start of the game's last button was missed.
+            // HasInAnimationFinished is also false while any button opens, so it only counts before the first one here. It is
+            // for when the start of the game's last button was missed.
             if ((_widgets.GetChild(layout.List, AnimatedButtons - 1) is { } last && _widgets.CallBool(last.Object, "IsAnyAnimationPlaying"))
                 || _widgets.CallBool(layout.Widget.Object, "HasInAnimationFinished"))
             {

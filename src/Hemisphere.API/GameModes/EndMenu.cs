@@ -30,9 +30,8 @@ public enum EndMenuItem
     RematchRandomStage = 0x19,
 }
 
-/// <summary>One option of an <see cref="EndMenu"/>: one of the game's (<see cref="Item"/>), or a plugin's own.</summary>
-/// <remarks>An <see cref="EndMenuItem"/> and a <see cref="SelectableOption"/> can be used wherever one of these is
-/// expected.</remarks>
+/// <summary>One option of an <see cref="EndMenu"/>: one of the game's (<see cref="Item"/>), or your own.</summary>
+/// <remarks>An <see cref="EndMenuItem"/> or a <see cref="SelectableOption"/> converts to this.</remarks>
 public sealed class EndMenuOption
 {
     private readonly SelectableOption? _own;
@@ -98,13 +97,7 @@ public sealed class EndMenuOption
         || (Item is { } item ? item == other.Item : _own is not null && ReferenceEquals(_own, other._own));
 }
 
-/// <summary>The options of the game's menu at the end of a match, from top to bottom: see
-/// <see cref="FinishedMatch.EndMenu"/>.</summary>
-/// <remarks>
-/// An option is in the menu once. Adding or inserting one that is already there moves it, and it keeps its action when the new
-/// one has none. Options of the plugin's own are found by their <see cref="SelectableOption"/> object, so keep that to move or
-/// remove them later.
-/// </remarks>
+/// <summary>The options of the game's menu at the end of a match: see <see cref="FinishedMatch.EndMenu"/>.</summary>
 /// <example>
 /// <code>
 /// OnCompleted = match =>
@@ -122,19 +115,18 @@ public sealed class EndMenuOption
 /// </example>
 public sealed class EndMenu : BattleMenuOptions<EndMenuOption>
 {
-    /// <summary>How many options fit comfortably where the game puts its menu. With more, the menu moves up by half an option for
-    /// each, so its bottom stays in the same place.</summary>
+    /// <summary>How many options fit comfortably where the game puts its menu. With more, the menu moves up by half an option
+    /// for each, so its bottom stays in the same place.</summary>
     public const int SafeAmountCount = 8;
 
     /// <summary>How many options Hemisphere has room for, which is more than fit on the screen. When there are more, only the
     /// first ones are shown and a warning is logged.</summary>
     public const int MaxOptions = 32;
 
-    /// <summary>Gives one of the game's options another action; its text stays. Nothing happens when it is not in the
-    /// menu.</summary>
+    /// <summary>Gives one of the game's options another action; its text stays.</summary>
     /// <param name="item">The option.</param>
     /// <param name="onTriggered">Runs on the game thread when the player picks the option.</param>
-    /// <returns>Whether it is in the menu.</returns>
+    /// <returns>False when the option is not in the menu.</returns>
     public bool Bind(EndMenuItem item, Action onTriggered) => Replace(new EndMenuOption(item, onTriggered));
 
     /// <summary>As <see cref="Bind(EndMenuItem, Action)"/>, for an action that awaits something.</summary>

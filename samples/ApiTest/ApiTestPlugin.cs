@@ -3,7 +3,8 @@ using System.Numerics;
 namespace ApiTest;
 
 /// <summary>Adds an "API Test" tab to the main menu, with an entry for each part of the API to try in the game, and entries
-/// to the menu of Practice mode. Results go to <c>Hemisphere.log</c>: what can be checked by code is logged as PASS or FAIL, the rest says what happened.</summary>
+/// to the menu of Practice mode. Results go to <c>Hemisphere.log</c>: what can be checked by code is logged as PASS or FAIL,
+/// the rest says what happened.</summary>
 public sealed class ApiTestPlugin : IHemispherePlugin
 {
     private const string LaunchCountKey = "launch-count";
@@ -396,7 +397,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         }
     }
 
-    /// <summary>An entry built like the game's Training Mode: its first sub entry decides which of the others are shown.</summary>
+    /// <summary>An entry built like the game's Training Mode: its first sub entry decides which of the others are
+    /// shown.</summary>
     private void AddPracticeSubEntryTests()
     {
         var entry = PracticeMenu.AddEntry(new PracticeMenuEntryOptions
@@ -1087,7 +1089,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
 
             Log.Info($"Battle: {Side(i)} is {player.Fighter?.Name ?? "unknown"}, health {player.Health:0} of {player.MaxHealth:0}, at {player.Position}.");
 
-            // Check by eye: Kuma and Panda are bears, Jack-8 and Fahkumram are big, Panda is female, Jack-8 and Azazel are neither.
+            // Check by eye: Kuma and Panda are bears, Jack-8 and Fahkumram are big, Panda is female, Jack-8 and Azazel are
+            // neither.
             Log.Info($"Battle: {Side(i)} male {player.IsMale}, female {player.IsFemale}, big {player.IsBig}, " +
                      $"bear {player.IsBear}, opponent bear {player.Opponent?.IsBear}.");
             Check($"Players[{i}] has its own index, a fighter and an address", player.Index == i && player.Fighter is not null && player.Address != 0);
@@ -1173,10 +1176,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         return Task.CompletedTask;
     });
 
-    /// <summary>A menu handler that runs a test on the game thread and logs its start, its end and any error.</summary>
-    /// <summary>Rows on the game's Options pages: one of each kind on Game Option Settings (before Restore Default Settings), a
-    /// gauge before Hide Other Player Names on Screen Settings, Notification Settings hidden, and a plugin page from the top Options
-    /// list. Values are kept with keys.</summary>
+    /// <summary>Rows on the game's Options pages: one of each kind on Game Option Settings, a gauge on Screen Settings,
+    /// Notification Settings hidden, and a plugin page from the top Options list. Values are kept with keys.</summary>
     private void AddOptionsTests()
     {
         var game = OptionsMenu.Page(OptionPageKey.GameOptions);
@@ -1202,8 +1203,8 @@ public sealed class ApiTestPlugin : IHemispherePlugin
             Wrap = true,
             OnChanged = value => Plugin.SetKey("options-wrap", value),
         });
-        // A list built each time it opens: one more entry every opening (15 to 20), so a long list scrolls and the current entry
-        // is found again by name.
+        // A list built each time it opens: one more entry every opening (15 to 20), so a long list scrolls and the current
+        // entry is found again by name.
         var listOpenings = 0;
         game.Add(new OptionListOptions
         {

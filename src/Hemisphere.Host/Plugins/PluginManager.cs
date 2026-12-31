@@ -8,12 +8,9 @@ using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Plugins;
 
-/// <summary>
-/// Finds plugins in <c>Hemisphere/plugins/&lt;Name&gt;/&lt;Name&gt;.dll</c>, loads each into its own collectible
-/// <see cref="PluginLoadContext"/>, and creates and initialises its <see cref="IHemispherePlugin"/> classes, each
-/// with its own <see cref="PluginServiceScope"/>. A plugin folder can be unloaded and reloaded while the game runs
-/// (hot reload, see <see cref="StartWatching"/>); all loading and unloading happens on the game thread.
-/// </summary>
+/// <summary>Finds plugins in <c>Hemisphere/plugins/&lt;Name&gt;/&lt;Name&gt;.dll</c>, loads each into its own
+/// <see cref="PluginLoadContext"/>, and creates its <see cref="IHemispherePlugin"/> classes, each with its own
+/// <see cref="PluginServiceScope"/>. All loading and unloading happens on the game thread.</summary>
 internal sealed class PluginManager(
     string pluginsDirectory,
     string shadowDirectory,
@@ -81,11 +78,8 @@ internal sealed class PluginManager(
         }
     }
 
-    /// <summary>
-    /// Watches <c>plugins/</c> and reloads a plugin folder 500 ms after its DLLs stop changing: a changed DLL reloads
-    /// the plugin, a new folder loads it, and a deleted DLL or folder unloads it. Changes wait while
-    /// <c>holdChanges</c> is true (during an online match).
-    /// </summary>
+    /// <summary>Watches <c>plugins/</c> and loads, reloads or unloads a plugin folder 500 ms after its DLLs stop changing.
+    /// Changes wait while <c>holdChanges</c> is true (during an online match).</summary>
     public void StartWatching()
     {
         if (_watcher is not null)
@@ -345,11 +339,8 @@ internal sealed class PluginManager(
                 deps.Exists ? deps.LastWriteTimeUtc : default, deps.Exists ? deps.Length : -1);
     }
 
-    /// <summary>
-    /// Unloads every plugin class of the folder (each plugin's Dispose, then its services newest first), then its
-    /// load context. With <paramref name="checkMemory"/>, checks over the next frames that the context really left
-    /// memory and logs a leak report when it did not.
-    /// </summary>
+    /// <summary>Unloads every plugin class of the folder, then its load context. With <paramref name="checkMemory"/>, checks
+    /// over the next frames that the context really left memory, and logs a leak report when it did not.</summary>
     public void Unload(string name, bool checkMemory)
     {
         var plugins = _plugins.Where(p => string.Equals(p.Folder, name, StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -390,7 +381,7 @@ internal sealed class PluginManager(
             GC.Collect();
             if (!context.IsAlive)
             {
-                Logger.Info($"plugins/{name} left memory.");
+                Logger.Debug($"plugins/{name} left memory.");
                 return;
             }
         }

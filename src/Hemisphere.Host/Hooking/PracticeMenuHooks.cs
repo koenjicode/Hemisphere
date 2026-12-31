@@ -9,38 +9,35 @@ using Reloaded.Hooks.Definitions.X64;
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
-/// Host-wide hooks behind <see cref="IPracticeMenu"/>, for the menu class of normal Practice.
+/// The host side of <see cref="IPracticeMenu"/>, for the menu class of normal Practice.
 /// <list type="bullet">
-/// <item>The menu's left column is an array of rows, with a second array that has the item list of each row. One function,
-/// the builder, fills both again and again while the menu is open. They have next to no room left, so the menu's code is
-/// pointed at larger copies (<see cref="FindSites"/>). The builder keeps filling the game's own; after each run they are
-/// copied to ours, with the plugin rows before Return to Main Menu.</item>
-/// <item>Choosing a row without items, or an item, calls the menu's dispatcher. That one waits for dialogs in the menu's
-/// fiber, and the game cancels such a wait with a C++ exception, so managed code must not be on the stack. A native function
-/// takes its place in the vtable (<see cref="WriteDispatcher"/>). It jumps to the original for the game's rows. For a plugin
-/// row it opens the game's list of options when the item is a selection, notes the choice, and waits in the fiber until the
-/// handlers are done.</item>
-/// <item>The next engine tick runs the handlers, outside the fiber. When they are done, the lists they changed take the place
-/// of the old ones (<see cref="PracticeMenuLists"/>), and the native function has the menu read them again, as the game does
-/// when the player changes Training Mode.</item>
+/// <item>The menu's left column is an array of rows, with a second array for the item list of each row. The builder fills both
+/// again and again while the menu is open. They are nearly full, so the menu's code is pointed at larger copies
+/// (<see cref="FindSites"/>), which get the builder's rows plus the plugin rows after each run.</item>
+/// <item>Choosing a row or item calls the menu's dispatcher, which waits for dialogs in the menu's fiber. The game cancels
+/// such a wait with a C++ exception, so managed code must not be on the stack. A native function takes its place in the vtable
+/// (<see cref="WriteDispatcher"/>): it jumps to the original for the game's rows, and for a plugin row notes the choice and
+/// waits until the handlers are done.</item>
+/// <item>The next engine tick runs the handlers. Then the lists they changed take the place of the old ones
+/// (<see cref="PracticeMenuLists"/>), and the menu reads them again.</item>
 /// <item>While a plugin screen is open from a handler, the native function can run an Options page in the menu's fiber
 /// (<see cref="StartPage"/>), as the game does for Sound Options.</item>
-/// <item>The game draws the rows once, when the menu opens, and its loop keeps their number in its stack frame. The loop also
-/// calls a menu function that does nothing, once per frame and never while something waits in the fiber. A small native function
-/// takes its place (<see cref="WriteIdle"/>): when entries of plugins have changed, it has the rows drawn again
-/// (<see cref="OnRefresh"/>) and gives the loop the new numbers.</item>
-/// <item>The game sets the value text of its own items by their IDs. <see cref="OnBuildItems"/> does it for plugin items.</item>
-/// <item>Before the game confirms Return to Main Menu it plays the menu's window out, and back in when the player backs out.
-/// Modals that open while handlers run do the same.</item>
+/// <item>The game draws the rows once, when the menu opens, and its loop keeps their number in its stack frame. The loop calls
+/// an empty menu function once per frame. A native function takes its place (<see cref="WriteIdle"/>): when entries have
+/// changed, it has the rows drawn again (<see cref="OnRefresh"/>) and gives the loop the new numbers.</item>
+/// <item>The game sets the value text of its own items by their IDs. <see cref="OnBuildItems"/> does it for plugin
+/// items.</item>
+/// <item>Modals that open while handlers run play the menu's window out and back in, as Return to Main Menu does.</item>
 /// <item>Rows, items and options only carry text IDs, resolved through <see cref="MainMenuHooks.AddTextSource"/>.</item>
 /// </list>
 /// The managed hooks run inside the menu's fiber, where managed code must not throw: they only copy memory, write fields and
-/// call menu functions that do not wait. They and the engine tick all run on the game thread.
-/// Layouts are from static analysis of the game build with PE timestamp 1794591136, and checked against 1796739071.
+/// call menu functions that do not wait. Layouts are from the game build with PE timestamp 1794591136, checked against
+/// 1796739071.
 /// </summary>
 internal sealed unsafe class PracticeMenuHooks
 {
-    /// <summary>First ID handed to plugin entries and sub entries. The game's are below 0x100, and the field is a signed short.</summary>
+    /// <summary>First ID handed to plugin entries and sub entries. The game's are below 0x100, and the field is a signed
+    /// short.</summary>
     private const int FirstItemId = 0x4000;
 
     private const string TextIdPrefix = "HEMI_PRACTICE_";
@@ -91,14 +88,14 @@ internal sealed unsafe class PracticeMenuHooks
     private static ReadOnlySpan<byte> ShowWindowCode =>
         [0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8D, 0x99, 0x38, 0x02, 0x00, 0x00, 0x0F, 0xB6, 0xFA];
 
-    // The start of +5F91B40: void (menu, int item, int kind, not used, const std::string* textId, ..). It keeps the text ID in the
-    // drawn item; kind 2 is the value.
+    // The start of +5F91B40: void (menu, int item, int kind, not used, const std::string* textId, ..). It keeps the text ID in
+    // the drawn item; kind 2 is the value.
     private static ReadOnlySpan<byte> SetItemTextCode => [0x4C, 0x63, 0xCA, 0x85, 0xD2, 0x0F, 0x88];
     private const int ValueText = 2;
 
     // The dispatcher's first call (+5F89242) of +5F6ADC0: bool (menu, fiber, options, int item, int count, int* selected, int,
-    // bool, bool). It shows the options next to the item, waits in the fiber, and returns whether the player picked one. Not to
-    // be confused with the menu's slot 2B8h, which stores the choice in a setting of the game.
+    // bool, bool). It shows the options next to the item, waits in the fiber, and returns whether the player picked one. The
+    // menu's slot 2B8h is another function, which stores the choice in a setting of the game.
     private const int DispatchShowOptions = 0x409;
     private static ReadOnlySpan<byte> ShowOptionsCall => [0x4D, 0x8B, 0xC7, 0x48, 0x8B, 0xD6, 0x48, 0x8B, 0xCF, 0xE8];
     private static ReadOnlySpan<byte> ShowOptionsCode =>
@@ -378,7 +375,7 @@ internal sealed unsafe class PracticeMenuHooks
         }
 
         IsInstalled = true;
-        Logger.Info("Practice menu hooks installed.");
+        Logger.Debug("Practice menu hooks installed.");
     }
 
     /// <summary>Lets the menu draw its rows again while it is open. Without it, they change the next time it opens.</summary>
@@ -415,12 +412,10 @@ internal sealed unsafe class PracticeMenuHooks
         _idle = state;
     }
 
-    /// <summary>
-    /// Finds the menu, its functions and every read of its arrays outside the builder, and checks that each is the expected instruction with
-    /// the expected address. Changes nothing. Returns what is wrong, or null.
-    /// </summary>
-    /// <remarks>Left alone: two reads that only test whether the first row is the end row (+5F723DE and +5F9857F), which is the
-    /// same in both arrays; and +5F84AD6 and +5F8C6E0, which have the address of the item lists as the end of the table
+    /// <summary>Finds the menu, its functions and every read of its arrays outside the builder, and checks each instruction.
+    /// Changes nothing. Returns what is wrong, or null.</summary>
+    /// <remarks>Left alone: two reads that only test whether the first row is the end row (+5F723DE and +5F9857F), which is
+    /// the same in both arrays; and +5F84AD6 and +5F8C6E0, which have the address of the item lists as the end of the table
     /// before them.</remarks>
     private string? FindSites(
         SigScanner scanner, out nint vtable, out nint buildItems, out nint showOptions, out nint wait, out Site[] sites)
@@ -594,12 +589,10 @@ internal sealed unsafe class PracticeMenuHooks
     private static bool WriteOperand(Site site, int value) =>
         GameFlowHooks.WriteCode(site.Operand, new ReadOnlySpan<byte>(&value, sizeof(int)));
 
-    /// <summary>
-    /// Writes the function that takes the dispatcher's place: <c>bool (menu, fiber, int row, int item, bool* rebuild,
-    /// bool* valuesChanged)</c>, true to close the menu. Returns its address, or 0 when it can't be used. The part for the game's
-    /// rows uses no stack and is gone from it when the original runs. The part for plugin rows waits in the fiber, so a C++
-    /// exception can pass through it, for which it has unwind data.
-    /// </summary>
+    /// <summary>Writes the function that takes the dispatcher's place: <c>bool (menu, fiber, int row, int item, bool* rebuild,
+    /// bool* valuesChanged)</c>, true to close the menu. Returns its address, or 0 when it can't be used. For the game's rows
+    /// it uses no stack. For plugin rows it waits in the fiber, so a C++ exception can pass through it, for which it has
+    /// unwind data.</summary>
     private static nint WriteDispatcher(nint address)
     {
         // Offsets are from the start of DispatchState.
@@ -719,10 +712,8 @@ internal sealed unsafe class PracticeMenuHooks
         return GameFlowHooks.RtlAddFunctionTable((nint)function, 1, (ulong)address) ? address + DispatchCode : 0;
     }
 
-    /// <summary>
-    /// Writes the function for <see cref="VtIdle"/>: <c>void (menu)</c>. It uses two things of its caller, the menu's loop: rbp, to
-    /// get at the number of rows, and r15, which has the number of items. Returns its address, or 0 when it can't be used.
-    /// </summary>
+    /// <summary>Writes the function for <see cref="VtIdle"/>: <c>void (menu)</c>. It uses its caller's rbp, to get at the
+    /// number of rows, and r15, which has the number of items. Returns its address, or 0 when it can't be used.</summary>
     private static nint WriteIdle(nint address)
     {
         // Offsets are from the start of IdleState.
@@ -907,7 +898,8 @@ internal sealed unsafe class PracticeMenuHooks
     }
 
     /// <summary>Lets <see cref="StartPage"/> work.</summary>
-    /// <param name="runPage">Native <c>void (fiber, uint page ID)</c>, which waits in the fiber until the page has closed.</param>
+    /// <param name="runPage">Native <c>void (fiber, uint page ID)</c>, which waits in the fiber until the page has
+    /// closed.</param>
     public void SetPageRunner(nint runPage)
     {
         if (IsInstalled)
@@ -916,7 +908,8 @@ internal sealed unsafe class PracticeMenuHooks
         }
     }
 
-    /// <summary>Whether <see cref="StartPage"/> can open a page now: handlers are running, and no page is open. Game thread.</summary>
+    /// <summary>Whether <see cref="StartPage"/> can open a page now: handlers are running, and no page is open. Game
+    /// thread.</summary>
     public bool CanStartPage =>
         IsInstalled && _dispatch->RunPage != 0 && _dispatch->PageId == 0 && _hold is { HasPage: false } hold && !IsGone(hold);
 
@@ -1093,11 +1086,8 @@ internal sealed unsafe class PracticeMenuHooks
         }
     }
 
-    /// <summary>Runs inside the menu's fiber, between two frames of its loop, when plugin entries have changed. Draws them again
-    /// and keeps the cursor on what it was on, or on what follows when that is gone.</summary>
-    /// <param name="menu">The menu.</param>
-    /// <param name="rowCount">The number of rows that the loop works with.</param>
-    /// <param name="itemCount">The number of items of the current row that the loop works with.</param>
+    /// <summary>Runs inside the menu's fiber, between two frames of its loop, when plugin entries have changed. Draws them
+    /// again and keeps the cursor on what it was on, or on what follows when that is gone. The counts are the loop's.</summary>
     /// <returns>The new number of items.</returns>
     private int OnRefresh(nint menu, int* rowCount, int itemCount)
     {
@@ -1252,7 +1242,8 @@ internal sealed unsafe class PracticeMenuHooks
         return count == 0 ? null : items;
     }
 
-    /// <summary>Runs inside the menu's fiber when the items of a row are about to be drawn. The game sets their labels.</summary>
+    /// <summary>Runs inside the menu's fiber when the items of a row are about to be drawn. The game sets their
+    /// labels.</summary>
     private void OnBuildItems(nint menu, int row)
     {
         _buildItems!.Original(menu, row);

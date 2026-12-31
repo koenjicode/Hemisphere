@@ -3,7 +3,8 @@ using Hemisphere.Host.Framework;
 
 namespace Hemisphere.Host.Hooking;
 
-/// <summary>A row of the Practice menu's left column, or an item of its second column: the game uses one layout for both.</summary>
+/// <summary>A row of the Practice menu's left column, or an item of its second column: the game uses one layout for
+/// both.</summary>
 [StructLayout(LayoutKind.Explicit, Size = 0x18)]
 internal struct PracticeMenuRow
 {
@@ -36,10 +37,8 @@ internal unsafe struct PracticeMenuSelectionRow
     [FieldOffset(0x0C)] public int Selected;
 }
 
-/// <summary>
-/// The plugin rows of the Practice menu with their items and options, as they were at one moment, in the game's layout. It never
-/// changes after <see cref="Create"/>, so nothing moves while the game reads it.
-/// </summary>
+/// <summary>The plugin rows of the Practice menu with their items and options, in the game's layout. It never changes after
+/// <see cref="Create"/>, so nothing moves while the game reads it.</summary>
 internal sealed unsafe class PracticeMenuLists
 {
     private readonly nint _memory;
@@ -68,7 +67,8 @@ internal sealed unsafe class PracticeMenuLists
     /// <summary>The next one of those waiting to be freed.</summary>
     public PracticeMenuLists? Next { get; set; }
 
-    /// <summary>The items of a row by its ID, or null when it has none or is not in here. Runs inside the menu's fiber.</summary>
+    /// <summary>The items of a row by its ID, or null when it has none or is not in here. Runs inside the menu's
+    /// fiber.</summary>
     public PracticeMenuRow* ItemsOf(int rowId)
     {
         for (var i = 0; i < Rows.Length; i++)
@@ -82,7 +82,8 @@ internal sealed unsafe class PracticeMenuLists
         return null;
     }
 
-    /// <summary>Whether both have the same entries in the same order, and the same ones greyed out. Runs inside the menu's fiber.</summary>
+    /// <summary>Whether both have the same entries in the same order, and the same ones greyed out. Runs inside the menu's
+    /// fiber.</summary>
     public static bool HasSameRows(PracticeMenuLists a, PracticeMenuLists b)
     {
         if (a.Rows.Length != b.Rows.Length)
@@ -101,8 +102,8 @@ internal sealed unsafe class PracticeMenuLists
         return true;
     }
 
-    /// <summary>Where the cursor goes after a change: to the row it was on, or else to the first one after it that is still there
-    /// and can be chosen, or else to the first that can be chosen. Runs inside the menu's fiber.</summary>
+    /// <summary>Where the cursor goes after a change: to the row it was on, or else to the first one after it that can be
+    /// chosen, or else to the first that can. Runs inside the menu's fiber.</summary>
     /// <param name="oldIds">The IDs from before the change; 0 ends them.</param>
     /// <param name="cursor">The cursor from before the change.</param>
     /// <param name="rows">The rows or items now.</param>

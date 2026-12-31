@@ -12,14 +12,10 @@ using Reloaded.Hooks.Definitions.X64;
 
 namespace Hemisphere.Host.Hooking;
 
-/// <summary>
-/// List rows (<see cref="OptionListOptions"/>): a <c>sub_window</c> row whose value is picked from the page widget's popup list,
-/// as Graphics Settings does for Resolution (3.03: open +5EC3780, while open +5EC64F0). Here the steps run from the tick
-/// through the page widget's Blueprint functions (<c>ClearSubWindowItem</c>, <c>AddSubWindowItem</c>, <c>OpenSubWindow</c>,
-/// <c>SelectSubWindowOption</c>, <c>DecideSubWindowOption</c>, <c>CloseSubWindow</c>, and <c>SubWindowOpened</c> /
-/// <c>SubWindowClosed</c> to wait for the animations), with the game's sounds, while the page's screen is held still.
-/// Mouse hovers and picks in the popup come through the page's two popup callbacks, which are hooked.
-/// </summary>
+/// <summary>List rows (<see cref="OptionListOptions"/>): a <c>sub_window</c> row whose value is picked from the page widget's
+/// popup list, as Graphics Settings does for Resolution (3.03: open +5EC3780, while open +5EC64F0). The steps run from the
+/// tick through the page widget's Blueprint functions, while the page's screen is held still. Mouse hovers and picks come
+/// through the page's two popup callbacks, which are hooked.</summary>
 internal sealed unsafe partial class OptionsMenuHooks
 {
     private const int ListAnimationTicks = 120; // longest wait for the popup's open or close animation
@@ -66,7 +62,8 @@ internal sealed unsafe partial class OptionsMenuHooks
     }
 
     /// <summary>Calls the list row's <see cref="OptionListOptions.GetValues"/> and keeps its entries; the value becomes the
-    /// given <see cref="OptionListValues.Selected"/>, else stays (within the entries). False when the plugin gave nothing.</summary>
+    /// given <see cref="OptionListValues.Selected"/>, else stays (within the entries). False when the plugin gave
+    /// nothing.</summary>
     private static bool ReadListValues(Row row, IPluginLog log)
     {
         if (row.Options is not OptionListOptions list)

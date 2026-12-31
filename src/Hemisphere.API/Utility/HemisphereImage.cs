@@ -1,8 +1,6 @@
 namespace Hemisphere.Utility;
 
-/// <summary>A picture to show in a widget with <see cref="UI.IWidget.SetImage"/>: a file of the plugin, or a texture
-/// of the game.</summary>
-/// <remarks>This only says which picture. It is loaded each time a widget is given it.</remarks>
+/// <summary>A picture for <see cref="UI.IWidget.SetImage"/>: a file of the plugin, or a texture of the game.</summary>
 /// <example><code>
 /// screen.Widget.FindPart("Img_Trophy")?.SetImage(HemisphereImage.File("images/trophy.png"));
 /// </code></example>
@@ -14,17 +12,17 @@ public sealed class HemisphereImage
         IsGame = isGame;
     }
 
-    /// <summary>Where the picture is: a file's path as it was given to <see cref="File"/>, or a texture's in the game.</summary>
+    /// <summary>Where the picture is: a file's path as it was given to <see cref="File"/>, or a texture's in the
+    /// game.</summary>
     public string Path { get; }
 
     /// <summary>Whether <see cref="Path"/> is a texture in the game, not a file.</summary>
     public bool IsGame { get; }
 
     /// <summary>A PNG on disk.</summary>
-    /// <param name="path">Its path in the plugin's folder, such as <c>images/trophy.png</c>, or a full path. The plugin SDK copies
-    /// the <c>images</c> folder of a project there on each build.</param>
-    /// <remarks>The game makes no smaller versions of it, so save it close to the size it is shown at: a large picture shown
-    /// small looks rough.</remarks>
+    /// <param name="path">Its path in the plugin's folder, such as <c>images/trophy.png</c>, or a full path. The plugin SDK
+    /// copies the <c>images</c> folder of a project there on each build.</param>
+    /// <remarks>Save it close to the size it is shown at: a large picture shown small looks rough.</remarks>
     public static HemisphereImage File(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);

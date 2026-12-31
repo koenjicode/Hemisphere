@@ -6,11 +6,8 @@ using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>
-/// Host-wide reader behind <see cref="IPadState"/>. Once per engine tick it reads the game's pad manager slot that
-/// menus use and raises <see cref="ButtonsPressed"/>, which every plugin's <see cref="PadState"/> forwards.
-/// Layouts are from static analysis of the game build with PE timestamp 1794591136.
-/// </summary>
+/// <summary>The host side of <see cref="IPadState"/>: reads the pad manager slot that menus use once per engine tick. Layouts
+/// are from the game build with PE timestamp 1794591136.</summary>
 internal sealed unsafe class PadReader
 {
     // Pad manager: per slot, 0xC4 bytes from +0x3B0: held bits, then pressed at +8 and repeat at +0xC.
@@ -27,7 +24,6 @@ internal sealed unsafe class PadReader
 
     private nint _padManager; // address of the game's pad manager pointer
     private delegate* unmanaged<uint*, byte> _isDecide;
-    private uint _loggedBits;
 
     public bool IsInstalled { get; private set; }
 
@@ -94,8 +90,8 @@ internal sealed unsafe class PadReader
         }
     }
 
-    /// <summary>The menu pad as the game has it right now, also in the middle of a tick (where <see cref="Current"/> is still the
-    /// value from the start of the tick). Game thread.</summary>
+    /// <summary>The menu pad as the game has it right now, also in the middle of a tick (where <see cref="Current"/> is still
+    /// the value from the start of the tick). Game thread.</summary>
     public PadInput ReadNow()
     {
         var pads = _padManager == 0 ? 0 : *(nint*)_padManager;
@@ -116,20 +112,10 @@ internal sealed unsafe class PadReader
     {
         var input = ReadNow();
         Current = input;
-        if (input.Pressed == 0)
+        if (input.Pressed != 0)
         {
-            return;
+            ButtonsPressed?.Invoke(input);
         }
-
-        // Each button once, to confirm the unconfirmed bits in game.
-        var pressed = (uint)input.Pressed;
-        if ((pressed & ~_loggedBits) != 0)
-        {
-            _loggedBits |= pressed;
-            Logger.Info($"Menu pad buttons pressed: 0x{pressed:X8} ({input.Pressed}).");
-        }
-
-        ButtonsPressed?.Invoke(input);
     }
 
     // As the game does for menus: with up and down both held, down is dropped; with left and right, right.

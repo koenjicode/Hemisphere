@@ -9,22 +9,25 @@ using Hemisphere.UI;
 
 namespace Hemisphere.Host.Internal;
 
-/// <summary>
-/// Hemisphere's own entries at the top of the Options list: Hemisphere Settings and, below it, Hemisphere Plugins, which opens
-/// <see cref="PluginInstallerScreen"/>. The page of the first holds Developer Settings, a sub page with Hot Reloading (applies at once) and Log Console (the <c>Console</c> key of
-/// <c>Hemisphere.ini</c>, read by the native loader at startup). Leaving Developer Settings with a setting that only applies at
-/// startup changed offers to quit the game.
-/// </summary>
+/// <summary>Hemisphere's own entries at the top of the Options list: Hemisphere Settings and Hemisphere Plugins, which opens
+/// <see cref="PluginInstallerScreen"/>. Developer Settings has Hot Reloading, which applies at once, and Log Console, which
+/// the native loader reads from <c>Hemisphere.ini</c> at startup, so changing it offers to quit the game.</summary>
 internal static class HemisphereSettings
 {
     private const string Section = "Hemisphere";
     private const string ConsoleKey = "Console";
     private const string HotReloadKey = "HotReload";
+    private const string DebugLogKey = "DebugLog";
 
     /// <summary>The <c>HotReload</c> key of <c>Hemisphere.ini</c>: 1 reloads plugins when their DLLs change. On when the
     /// key is missing.</summary>
     public static bool IsHotReloadEnabled(string hemisphereDirectory) =>
         GetPrivateProfileIntW(Section, HotReloadKey, 1, Path.Combine(hemisphereDirectory, "Hemisphere.ini")) != 0;
+
+    /// <summary>The <c>DebugLog</c> key of <c>Hemisphere.ini</c>: 1 logs what Hemisphere itself does. Off when the key is
+    /// missing.</summary>
+    public static bool IsDebugLogEnabled(string hemisphereDirectory) =>
+        GetPrivateProfileIntW(Section, DebugLogKey, 0, Path.Combine(hemisphereDirectory, "Hemisphere.ini")) != 0;
 
     private const string PluginsTitle = "Hemisphere Plugins";
     private const string PluginsDescription = "Enable, disable and configure your plugins.";

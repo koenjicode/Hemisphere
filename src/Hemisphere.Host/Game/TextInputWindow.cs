@@ -11,10 +11,9 @@ namespace Hemisphere.Host.Framework;
 /// <summary>
 /// One text entry modal: the game's "Session Name" dialog (<see cref="TextInputDialog"/>) with the plugin's title and limits.
 /// <list type="bullet">
-/// <item>Its texts are looked up by ID, so they are replaced in <see cref="MainMenuHooks"/>' text lookup hook while it is
-/// open.</item>
-/// <item>Its limits are fixed numbers in the script of its input box, which every such dialog shares. They are changed as soon
-/// as the widget is there, and put back when it closes, so the game's own dialogs keep theirs.</item>
+/// <item>Its texts are replaced in <see cref="MainMenuHooks"/>' text lookup hook while it is open.</item>
+/// <item>Its limits are numbers in the script of its input box, which every such dialog shares. They are changed once the
+/// widget is there, and put back when it closes.</item>
 /// </list>
 /// Game thread only, and not inside a screen's fiber.
 /// </summary>
@@ -40,8 +39,8 @@ internal sealed unsafe class TextInputWindow
     /// <param name="Call">The library function.</param>
     /// <param name="GameValue">The number the game has there.</param>
     /// <param name="Limit">Which of the plugin's limits goes there.</param>
-    /// <param name="IsRequired">Whether the modal can't work without it. The box also cuts off the text while the player types,
-    /// but how often differs between versions of the widget, and the check on confirming covers it.</param>
+    /// <param name="IsRequired">Whether the modal can't work without it. How often the box cuts off the text while the player
+    /// types differs between versions of the widget, and the check on confirming covers it.</param>
     private readonly record struct ScriptLimit(string Function, string Call, int GameValue, Limit Limit, bool IsRequired);
 
     private static readonly ScriptLimit[] ScriptLimits =
@@ -75,7 +74,6 @@ internal sealed unsafe class TextInputWindow
     private bool _isReady;
     private int _loadTicks;
 
-    /// <summary>Opens the dialog.</summary>
     public TextInputWindow(TextInputOptions options, MainMenuHooks text)
     {
         _options = options;
@@ -156,7 +154,6 @@ internal sealed unsafe class TextInputWindow
         }
     }
 
-    /// <summary>Gives the dialog's texts back to the game.</summary>
     public void RestoreTexts()
     {
         _text.ReplaceText(TitleTextId, null);
@@ -184,7 +181,8 @@ internal sealed unsafe class TextInputWindow
         }
     }
 
-    /// <summary>Puts the plugin's limit in the counter. Only this dialog's own label changes, so there is nothing to put back.</summary>
+    /// <summary>Puts the plugin's limit in the counter. Only this dialog's own label changes, so there is nothing to put
+    /// back.</summary>
     private void ShowMaxLength(UObject* inputBox)
     {
         var label = FindPart(inputBox, MaxLengthLabel);
@@ -299,7 +297,7 @@ internal sealed unsafe class TextInputWindow
             }
         }
 
-        Logger.Info($"Text entry: changing {changes.Count} limits, at {string.Join(", ", changes.Select(static c => c.Offset))}.");
+        Logger.Debug($"Text entry: changing {changes.Count} limits, at {string.Join(", ", changes.Select(static c => c.Offset))}.");
         foreach (var change in changes)
         {
             WriteNumber((byte*)change.Script, change.Offset, change.Value);

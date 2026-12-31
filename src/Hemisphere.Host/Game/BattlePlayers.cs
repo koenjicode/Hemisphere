@@ -9,7 +9,8 @@ using PolarisStructs.Tekken.Match;
 namespace Hemisphere.Host.Framework;
 
 /// <summary>The fighters behind <see cref="IBattle.Players"/> and <see cref="IBattle.LocalPlayer"/>. Host-wide, so
-/// every plugin and event has the same objects. Nothing is cached: each read looks the fighter up in the game again. Game thread only.</summary>
+/// every plugin and event has the same objects. Nothing is cached: each read looks the fighter up in the game again. Game
+/// thread only.</summary>
 internal sealed unsafe class BattlePlayers : IReadOnlyList<BattlePlayer?>
 {
     private readonly BattleState _state;
@@ -46,7 +47,6 @@ internal sealed unsafe class BattlePlayers : IReadOnlyList<BattlePlayer?>
     /// indexer it does not look whether a battle is running.</summary>
     public BattlePlayer? Get(int index) => (uint)index < (uint)_entries.Length ? _entries[index] : null;
 
-    /// <summary>The stage behind <see cref="IBattle.Stage"/>.</summary>
     public Stage? Stage
     {
         get
@@ -59,7 +59,6 @@ internal sealed unsafe class BattlePlayers : IReadOnlyList<BattlePlayer?>
     /// <summary>Drops the moves that did not run, so that they don't run in the next battle.</summary>
     public void ForgetMoves() => Array.Clear(_moves);
 
-    /// <summary>The fighter the local player controls, or null.</summary>
     public BattlePlayer? Local
     {
         get
@@ -90,7 +89,6 @@ internal sealed unsafe class BattlePlayers : IReadOnlyList<BattlePlayer?>
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    /// <summary>The settings of the running match, or null outside battle.</summary>
     private MatchSettings* FindSettings() =>
         _state.IsBattleScreen && BattleModule.Instance() != null ? MatchSettings.Instance() : null;
 

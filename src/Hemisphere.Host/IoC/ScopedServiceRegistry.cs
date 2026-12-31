@@ -4,12 +4,9 @@ using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.IoC;
 
-/// <summary>
-/// Builds each plugin's <see cref="PluginServiceScope"/> from the host classes marked <see cref="ScopedServiceAttribute"/>.
-/// At start-up it finds them, reads the dependencies from their <see cref="ServiceConstructorAttribute"/> constructors and
-/// works out an order in which every dependency is created before it is needed. Missing dependencies and cycles are
-/// reported then, not when the first plugin loads.
-/// </summary>
+/// <summary>Builds each plugin's <see cref="PluginServiceScope"/> from the host classes marked
+/// <see cref="ScopedServiceAttribute"/>. It works out the order to create them in at start-up, so missing dependencies and
+/// cycles are reported then, not when the first plugin loads.</summary>
 internal sealed class ScopedServiceRegistry
 {
     private readonly Dictionary<Type, object> _globals = [];
@@ -17,9 +14,8 @@ internal sealed class ScopedServiceRegistry
 
     private sealed record Registration(Type ServiceType, Type Implementation, ConstructorInfo Constructor);
 
-    /// <param name="globals">Host-wide objects scoped services may depend on (the engine framework, the scanner,
-    /// the game data). Each is available by its own type and by every interface it implements; the ones that
-    /// are Hemisphere services are also given to every plugin as shared services.</param>
+    /// <param name="globals">Host-wide objects scoped services may depend on, each by its own type and every interface it
+    /// implements. The ones that are Hemisphere services are also given to every plugin.</param>
     public ScopedServiceRegistry(params object[] globals)
     {
         foreach (var global in globals)
@@ -34,7 +30,6 @@ internal sealed class ScopedServiceRegistry
         _order = Sort(Discover());
     }
 
-    /// <summary>The scoped service types, in creation order.</summary>
     public IEnumerable<Type> ServiceTypes => _order.Select(static r => r.ServiceType);
 
     /// <summary>Creates one plugin's scope: its own instance of every scoped service, plus the shared ones.</summary>

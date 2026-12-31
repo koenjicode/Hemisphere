@@ -5,20 +5,17 @@ using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Plugin;
 
-/// <summary>
-/// The class to start a plugin from. Every service is ready on it (type <c>MainMenu.</c> or <c>Battle.</c> to see what it can
-/// do), and it has methods to override for the moments a plugin reacts to, such as <see cref="OnLoad"/> and
-/// <see cref="OnUpdate"/>.
-/// </summary>
+/// <summary>The class to start a plugin from. It has every common service (type <c>MainMenu.</c> or <c>Battle.</c> to see what
+/// they can do), and methods to override, such as <see cref="OnLoad"/> and <see cref="OnUpdate"/>.</summary>
 /// <remarks>
-/// <para>Hemisphere creates one of each public class made from this one. All the methods here run on the game thread, and only
-/// the ones a plugin overrides are connected, so the others cost nothing. An exception in one is written to the log and does
-/// not stop the game or other plugins; in <see cref="OnLoad"/> it also turns the plugin off.</para>
-/// <para>What a plugin adds through its services (menu entries, event handlers, option rows, widget changes, hooks) is removed
-/// automatically when it unloads.</para>
-/// <para>The plugin's name comes from <c>Name</c> in its project file. Hooks and memory (<see cref="IGameMemory"/>) are not
-/// on this class: ask for them with a <see cref="PluginServiceAttribute"/> property. To start later, once the game is further
-/// along, add <see cref="LoadWhenAttribute"/> to the class.</para>
+/// <para>Hemisphere creates one of each public class made from this one. All the methods here run on the game thread. An
+/// exception in one is logged and does not stop the game or other plugins; in <see cref="OnLoad"/> it also turns the plugin
+/// off.</para>
+/// <para>What a plugin adds through its services (menu entries, event handlers, widget changes, hooks) is removed when it
+/// unloads.</para>
+/// <para>The plugin's name comes from <c>Name</c> in its project file. For hooks and memory (<see cref="IGameMemory"/>), add a
+/// <see cref="PluginServiceAttribute"/> property. To start later, once the game is further along, add
+/// <see cref="LoadWhenAttribute"/> to the class.</para>
 /// </remarks>
 /// <example><code>public sealed class MyPlugin : HemispherePlugin
 /// {
@@ -87,7 +84,7 @@ public abstract class HemispherePlugin : IHemispherePlugin
     }
 
     /// <summary>Runs once, when the plugin is turned off, reloaded or removed. Stop what the plugin started on its own here,
-    /// such as threads, timers and connections to other programs. What it added through its services is removed for it.</summary>
+    /// such as threads, timers and connections to other programs.</summary>
     /// <remarks>Also runs when <see cref="OnLoad"/> failed part way, so check for null what OnLoad sets up. Does not run when
     /// OnLoad never did. The services still work here.</remarks>
     protected virtual void OnUnload()
@@ -95,16 +92,16 @@ public abstract class HemispherePlugin : IHemispherePlugin
     }
 
     /// <summary>Runs every frame, also in menus and loading screens (<see cref="IFramework.Update"/>).</summary>
-    /// <remarks>Keep it short, as the game waits for it. Looking for widgets here is slow: do that in
-    /// <see cref="OnScreenOpened"/>.</remarks>
+    /// <remarks>The game waits for it, so keep it short. Look for widgets in <see cref="OnScreenOpened"/> instead: that is
+    /// slow.</remarks>
     /// <param name="update">The frame's number, and the time since the last one.</param>
     protected virtual void OnUpdate(FrameworkUpdate update)
     {
     }
 
-    /// <summary>Runs after each frame of a battle, when its results can be read (<see cref="IBattle.PostBattleFrame"/>).</summary>
-    /// <remarks>In online matches the game can go back and run a frame again, so the same frame can come more than
-    /// once.</remarks>
+    /// <summary>Runs after each frame of a battle, when its results can be read
+    /// (<see cref="IBattle.PostBattleFrame"/>).</summary>
+    /// <remarks>In online matches the same frame can come more than once, because of rollback.</remarks>
     protected virtual void OnBattleFrame(BattleFrameUpdate frame)
     {
     }
@@ -142,8 +139,8 @@ public abstract class HemispherePlugin : IHemispherePlugin
     {
     }
 
-    // The members of IHemispherePlugin, for Hemisphere to call. They are public so that a plugin that writes its own by habit gets
-    // a compiler warning (it hides an inherited member) instead of a method that never runs.
+    // The members of IHemispherePlugin, for Hemisphere to call. They are public so that a plugin that writes its own by habit
+    // gets a compiler warning (it hides an inherited member) instead of a method that never runs.
 
     /// <summary>The plugin's name, from its project file.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]

@@ -14,7 +14,6 @@ internal static unsafe class GameLanguageSwitch
     private static delegate* unmanaged<SaveData*, void> _apply;
     private static nint* _textManager;
 
-    /// <summary>True when the language can be switched on this game version.</summary>
     internal static bool IsInstalled => _apply != null && _textManager != null;
 
     internal static void Install(GameAddresses addresses)
@@ -31,8 +30,8 @@ internal static unsafe class GameLanguageSwitch
     }
 
     /// <summary>The game has loaded its texts and set its own language (from Steam), so a switch now sticks.</summary>
-    /// <remarks>The boot sequence (+5D20360) sets the language from Steam and applies it first, then loads the texts; the
-    /// text manager sets its loaded flag (+0) last. Its language (+4) matching the save data is a second check.</remarks>
+    /// <remarks>The boot sequence (+5D20360) sets the language, then loads the texts; the text manager sets its loaded flag
+    /// (+0) last. Its language (+4) matching the save data is a second check.</remarks>
     internal static bool IsReady =>
         IsInstalled
         && *_textManager != 0
@@ -53,7 +52,7 @@ internal static unsafe class GameLanguageSwitch
         var from = Game.CurrentLanguage;
         save->TextLanguage = value;
         _apply(save);
-        Logger.Info($"Game language switched from {from} to {language}.");
+        Logger.Debug($"Game language switched from {from} to {language}.");
     }
 
     private static TextLanguage ToGame(GameLanguage language) => language switch

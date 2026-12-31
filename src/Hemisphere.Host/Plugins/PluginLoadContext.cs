@@ -4,23 +4,15 @@ using Hemisphere.Plugin;
 
 namespace Hemisphere.Host.Plugins;
 
-/// <summary>
-/// One collectible load context per plugin folder, so each plugin can ship its own versions of its dependencies and
-/// can be unloaded and reloaded while the game runs.
-/// Hemisphere.API and PolarisStructs always come from the host, so plugin and host agree on the interface types
-/// and every plugin sees the signatures the host resolved at start-up.
-/// </summary>
-/// <remarks>
-/// Managed assemblies are read into memory (as Dalamud does), so the plugin folder is never locked and a plugin can
-/// be rebuilt while it is loaded. Native libraries can't be loaded from memory, so they are copied to
-/// <paramref name="shadowDirectory"/> first and loaded from there.
-/// </remarks>
+/// <summary>One collectible load context per plugin folder, so each plugin can ship its own versions of its dependencies and
+/// can be reloaded while the game runs. Hemisphere.API and PolarisStructs always come from the host.</summary>
+/// <remarks>Managed assemblies are read into memory (as Dalamud does), so a plugin can be rebuilt while it is loaded. Native
+/// libraries can't be, so they are copied to <paramref name="shadowDirectory"/> and loaded from there.</remarks>
 internal sealed class PluginLoadContext(string pluginPath, string shadowDirectory)
     : AssemblyLoadContext(Path.GetFileNameWithoutExtension(pluginPath), isCollectible: true)
 {
-    // hostfxr loads Hemisphere.Host into its own isolated context, not the default one, so falling back to the
-    // default context would not find the API. Hand out the host's loaded assemblies directly instead.
-    // A plugin's own copy of PolarisStructs would have unresolved (null) addresses, so it must get the host's.
+    // hostfxr loads Hemisphere.Host into its own isolated context, so falling back to the default context would not find the
+    // API. A plugin's own copy of PolarisStructs would have unresolved (null) addresses.
     private static readonly Dictionary<string, Assembly> SharedAssemblies =
         new[]
         {
@@ -31,7 +23,6 @@ internal sealed class PluginLoadContext(string pluginPath, string shadowDirector
 
     private readonly AssemblyDependencyResolver _resolver = new(pluginPath);
 
-    /// <summary>Loads the plugin's own assembly from memory.</summary>
     public Assembly LoadMain() => LoadFromBytes(pluginPath);
 
     protected override Assembly? Load(AssemblyName assemblyName)

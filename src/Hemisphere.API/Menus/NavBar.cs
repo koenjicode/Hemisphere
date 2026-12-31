@@ -12,9 +12,8 @@ public sealed class NavBarEntryOptions
     /// <summary>Text shown next to the icon.</summary>
     public required HemisphereText Text { get; init; }
 
-    /// <summary>Called on the game thread each time the game redraws the bar; the entry shows only when it returns
-    /// true. When null the entry shows on every screen that has the bar.</summary>
-    /// <remarks>An exception thrown by the check is logged and hides the entry for that redraw.</remarks>
+    /// <summary>Called on the game thread each time the game redraws the bar; the entry only shows when it returns true. Null
+    /// shows it on every screen that has the bar.</summary>
     public Func<NavBarContext, bool>? ShowWhen { get; init; }
 }
 
@@ -76,7 +75,8 @@ public sealed class NavBarContext(
 /// <summary>Screens Hemisphere recognizes on the navigation bar.</summary>
 public enum NavBarScreen
 {
-    /// <summary>Not recognized; use <see cref="NavBarContext.PresetName"/> or <see cref="NavBarContext.GameEntries"/>.</summary>
+    /// <summary>Not recognized; use <see cref="NavBarContext.PresetName"/> or
+    /// <see cref="NavBarContext.GameEntries"/>.</summary>
     Unknown,
 
     /// <summary>The main menu (tabs, menus and its bottom bar).</summary>

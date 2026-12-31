@@ -2,8 +2,8 @@ using Hemisphere.Hooking;
 
 namespace Hemisphere.Plugin.Services;
 
-/// <summary>Direct access to the game's code, for what the other services and PolarisStructs don't cover: hooks, addresses
-/// Hemisphere knows by name, and pattern scanning. For experienced creators, because a mistake here can crash the game.</summary>
+/// <summary>Direct access to the game's code: hooks, addresses Hemisphere knows by name, and pattern scanning. For experienced
+/// creators, because a mistake here can crash the game.</summary>
 /// <remarks>Patterns are hex bytes separated by spaces, with <c>??</c> (or <c>?</c>) as a wildcard, for example
 /// <c>"48 8D 0D ?? ?? ?? ?? E8"</c>.</remarks>
 public interface IGameMemory : IHemisphereService
@@ -17,8 +17,8 @@ public interface IGameMemory : IHemisphereService
     IHook<TDelegate> Hook<TDelegate>(string addressName, TDelegate detour) where TDelegate : Delegate;
 
     /// <summary>The names in <see cref="GameAddress"/> that resolved on this game version.</summary>
-    /// <remarks>Hemisphere finds these addresses at start-up from signatures. When a game patch moves code, a Hemisphere update
-    /// fixes the signature and every plugin using the name keeps working.</remarks>
+    /// <remarks>When a game patch moves code, a Hemisphere update fixes the address for every plugin that uses the
+    /// name.</remarks>
     IReadOnlyCollection<string> AddressNames { get; }
 
     /// <summary>The address with this name, such as <see cref="GameAddress.EngineLoopTick"/>.</summary>

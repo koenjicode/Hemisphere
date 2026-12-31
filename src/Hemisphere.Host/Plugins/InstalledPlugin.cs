@@ -38,7 +38,6 @@ internal sealed record PluginProblem(string Summary, string Reason)
     };
 }
 
-/// <summary>What the player sees of a plugin's state.</summary>
 internal enum PluginStatus
 {
     Enabled,

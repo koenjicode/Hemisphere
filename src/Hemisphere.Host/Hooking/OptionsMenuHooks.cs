@@ -17,28 +17,24 @@ using Reloaded.Hooks.Definitions.X64;
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
-/// Host-wide side of <see cref="IOptionsMenu"/>: plugin rows on the game's Options pages.
+/// The host side of <see cref="IOptionsMenu"/>: plugin rows on the game's Options pages.
 /// <list type="bullet">
 /// <item>Every settings page is a native page window (one class) drawing into one widget class,
-/// <c>UPolarisUMGOptionSettings</c>. <c>OptionsPage_Build</c> copies the page's rows from table 0x42 into the window's
-/// row list (+0x158, 0x68 bytes a row) and adds each one to the widget with <c>AddOptionItem</c>, in the same order.</item>
-/// <item>The screen behind a page (one native class per page) knows its rows by position: it keeps its own cursor, moves
-/// it with the pad over a fixed number of rows, and sets values and greys rows out by position. So plugin rows exist only
-/// in the widget. The window and the screen keep counting game rows, and every call that crosses between window and
-/// widget is translated: game position to widget position on the way in (<c>Select</c>, <c>SetValue</c>,
-/// <c>SetInvalidFlag</c>), widget position to game position on the way out (the decide, cursor and value change
-/// callbacks, which the widget calls for mouse input).</item>
-/// <item>Hidden game rows are not added to the widget. When the screen's cursor lands on one, the next menu pad read gets
-/// the same direction again, so the cursor goes on to the next row.</item>
-/// <item>Pad input on plugin rows: the screen never moves its cursor there, so Hemisphere does. Menu pad reads go through
-/// <see cref="ModalHooks.MenuPadFilter"/>: when the screen's cursor is next to plugin rows and the player moves towards
-/// them, or while the cursor is on one, the directions and decide are taken out of what the screen reads and Hemisphere
-/// moves the widget's cursor itself. Leaving the plugin rows calls the screen's own cursor handler with the game row (as a
-/// mouse hover does), so the screen's cursor follows.</item>
-/// <item>Hooks only record what happened; widget calls and plugin handlers run on the next engine tick, outside the
-/// game's fibers.</item>
+/// <c>UPolarisUMGOptionSettings</c>. <c>OptionsPage_Build</c> copies the page's rows from table 0x42 into the window's row
+/// list (+0x158, 0x68 bytes a row) and adds each one to the widget with <c>AddOptionItem</c>.</item>
+/// <item>The screen behind a page (one native class per page) knows its rows by position, so plugin rows exist only in the
+/// widget. Every call between window and widget is translated: game position to widget position on the way in (<c>Select</c>,
+/// <c>SetValue</c>, <c>SetInvalidFlag</c>), and back on the way out (the decide, cursor and value change callbacks for mouse
+/// input).</item>
+/// <item>Hidden game rows are not added to the widget. When the screen's cursor lands on one, the next menu pad read gets the
+/// same direction again.</item>
+/// <item>The screen never moves its cursor onto plugin rows, so Hemisphere does. When the cursor is on one or moves towards
+/// one, <see cref="ModalHooks.MenuPadFilter"/> takes the directions and decide out of what the screen reads. Leaving the
+/// plugin rows calls the screen's own cursor handler with the game row, as a mouse hover does.</item>
+/// <item>Hooks only record what happened; widget calls and plugin handlers run on the next engine tick, outside the game's
+/// fibers.</item>
 /// </list>
-/// Layouts are from static analysis of the 3.03 build, checked against the build with PE timestamp 1794591136.
+/// Layouts are from the 3.03 build, checked against the build with PE timestamp 1794591136.
 /// </summary>
 internal sealed unsafe partial class OptionsMenuHooks
 {
@@ -347,7 +343,8 @@ internal sealed unsafe partial class OptionsMenuHooks
     }
 
     /// <summary>Raised on the game thread when a plugin unloads (hot reload) while an open page has its rows: the plugin
-    /// folder and the page screen's fiber. Those rows stay on screen, greyed out and skipped, until the page is reopened.</summary>
+    /// folder and the page screen's fiber. Those rows stay on screen, greyed out and skipped, until the page is
+    /// reopened.</summary>
     public event Action<string, nint>? PluginRowsDisabled;
 
     /// <summary>Called when <paramref name="owner"/>'s Options service is disposed (the plugin unloads), after its rows are
@@ -390,7 +387,7 @@ internal sealed unsafe partial class OptionsMenuHooks
 
             if (found)
             {
-                Logger.Info($"Options page {session.TitleKey}: rows of plugins/{owner} disabled until the page is reopened.");
+                Logger.Debug($"Options page {session.TitleKey}: rows of plugins/{owner} disabled until the page is reopened.");
                 PluginRowsDisabled?.Invoke(owner, session.Fiber);
             }
         }
@@ -568,7 +565,7 @@ internal sealed unsafe partial class OptionsMenuHooks
 
         if (session.HasPluginRows || session.Hides.Count != 0)
         {
-            Logger.Info($"Options page {session.TitleKey}: {session.GameToWidget.Count} game rows, "
+            Logger.Debug($"Options page {session.TitleKey}: {session.GameToWidget.Count} game rows, "
                 + $"{session.Placed.Count} plugin rows, {session.GameToWidget.Count(i => i < 0)} hidden.");
         }
     }
@@ -683,8 +680,8 @@ internal sealed unsafe partial class OptionsMenuHooks
     }
 
     /// <summary>For a <see cref="OptionSelectionOptions.Wrap"/> row: the row widget (WBP_UI_OP_Setting_Button) hides an arrow
-    /// when its value reaches <c>ItemLowerLimit</c> or <c>ItemHigherLimit</c>, which <c>SetType</c> sets from the value count.
-    /// Widening both limits keeps the arrows, and the widget's own <c>UpdateAllowVisibility</c> shows them again.</summary>
+    /// when its value reaches <c>ItemLowerLimit</c> or <c>ItemHigherLimit</c>, set by <c>SetType</c>. Widening both keeps the
+    /// arrows, and <c>UpdateAllowVisibility</c> shows them again.</summary>
     private void KeepArrows(Session session, int widgetIndex)
     {
         var row = RowWidget(session, widgetIndex);
@@ -701,7 +698,8 @@ internal sealed unsafe partial class OptionsMenuHooks
         }
     }
 
-    /// <summary>The row widget (WBP_UI_OP_Setting_Button) at a widget index: the page's ScrollBox_List_1 holds them in order.</summary>
+    /// <summary>The row widget (WBP_UI_OP_Setting_Button) at a widget index: the page's ScrollBox_List_1 holds them in
+    /// order.</summary>
     private UObject* RowWidget(Session session, int widgetIndex)
     {
         if (!IsOpen(session) || _widgets is null)
@@ -895,7 +893,7 @@ internal sealed unsafe partial class OptionsMenuHooks
             session.Fiber = fiber;
             if (session.HasPluginRows || session.Hides.Count != 0)
             {
-                Logger.Info($"Options page {session.TitleKey}: the screen runs in fiber 0x{fiber:X}.");
+                Logger.Debug($"Options page {session.TitleKey}: the screen runs in fiber 0x{fiber:X}.");
             }
         }
 
@@ -927,7 +925,8 @@ internal sealed unsafe partial class OptionsMenuHooks
         _select!.Original(widget, target);
     }
 
-    /// <summary>The topmost row, when the screen's first cursor lands on its first row and only plugin rows are above it.</summary>
+    /// <summary>The topmost row, when the screen's first cursor lands on its first row and only plugin rows are above
+    /// it.</summary>
     private static Row? StartsOnPluginRow(Session session, int target)
     {
         if (target <= 0 || target >= session.Slots.Count)
@@ -1035,7 +1034,7 @@ internal sealed unsafe partial class OptionsMenuHooks
             if (!_loggedStep)
             {
                 _loggedStep = true;
-                Logger.Info($"Options value change from the widget: row {*index}, step {*step}.");
+                Logger.Debug($"Options value change from the widget: row {*index}, step {*step}.");
             }
 
             var widgetIndex = *index;
@@ -1096,9 +1095,8 @@ internal sealed unsafe partial class OptionsMenuHooks
         }
     }
 
-    /// <summary>The Sound Settings screens' input step, which reads the menu slot's pressed bits from the pad manager directly:
-    /// they get the same treatment as a menu pad read (<see cref="FilterMenuPad"/>), and nothing while a modal holds the page.
-    /// The bits are put back right after.</summary>
+    /// <summary>The Sound Settings screens' input step reads the menu slot's pressed bits from the pad manager directly, so
+    /// they are filtered here as in <see cref="FilterMenuPad"/>, and put back right after.</summary>
     private void OnSoundScreenUpdate(nint screen, nint context, nint moved, nint changed, nint decided, nint closed)
     {
         var manager = _padManager == 0 ? 0 : *(nint*)_padManager;
@@ -1254,8 +1252,6 @@ internal sealed unsafe partial class OptionsMenuHooks
         return from;
     }
 
-    /// <summary>For a modal with <see cref="ModalBackdrop.HideMenu"/>: plays the slide-out of the Options page on screen (as the
-    /// game does before it opens another page) and holds its pad; the returned action plays the slide-in and lets go.</summary>
     /// <summary>The widget of the Options page on top, or 0 when none is open. Game thread.</summary>
     public nint TopPageWidget => Top is { } session && IsOpen(session) ? session.Widget : 0;
 
@@ -1545,9 +1541,9 @@ internal sealed unsafe partial class OptionsMenuHooks
         }
     }
 
-    // direction: for a change by the player, which way it went. The row widget plays the arrow animation of the side the value
-    // moved to (right when OldValue < value), so when a wrapping row goes round, OldValue is first set just past the new value
-    // on the side the player pressed.
+    // direction: which way the player changed it. The row widget plays the arrow animation of the side the value moved to
+    // (right when OldValue
+    // < value), so when a wrapping row goes round, OldValue is first set just past the new value on that side.
     private void ShowValue(Session session, Row row, int widgetIndex, int direction = 0)
     {
         if (!IsOpen(session) || !row.HasValue)

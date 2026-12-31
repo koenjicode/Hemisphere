@@ -3,8 +3,8 @@ using Hemisphere.Utility;
 
 namespace Hemisphere.UI;
 
-/// <summary>What a text entry modal shows, and what happens with the text. Its handlers run on the game thread once the modal is
-/// gone, so they can show another one. Their errors are logged.</summary>
+/// <summary>What a text entry modal shows, and what happens with the text. Its handlers run on the game thread once the modal
+/// is gone, so they can show another one. Their errors are logged.</summary>
 public sealed class TextInputOptions
 {
     /// <summary>The text above the box. The game adds a line of its own below it that says to use the keyboard.</summary>
@@ -19,7 +19,7 @@ public sealed class TextInputOptions
     /// <summary>The most characters the box takes. 15 by default, as in the game.</summary>
     public int MaxLength { get; init; } = 15;
 
-    /// <summary>Runs with the text when the player confirms it. For a handler that awaits something, use
+    /// <summary>Runs with the text when the player confirms it. To await something, use
     /// <see cref="OnCommittedAsync"/>.</summary>
     /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
     public Action<string>? OnCommitted
@@ -32,8 +32,7 @@ public sealed class TextInputOptions
     /// <see cref="OnCommitted"/> runs first.</summary>
     public Func<string, Task>? OnCommittedAsync { get; init; }
 
-    /// <summary>Runs when the modal closes without a text. For a handler that awaits something, use
-    /// <see cref="OnCancelledAsync"/>.</summary>
+    /// <summary>Runs when the modal closes without a text. To await something, use <see cref="OnCancelledAsync"/>.</summary>
     /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
     public Action? OnCancelled
     {
@@ -93,9 +92,8 @@ public sealed class HelpModalPage
         init => field = value ?? throw new ArgumentNullException(nameof(value));
     }
 
-    /// <summary>A picture shown above the text: the path of a texture in the game's files, such as
+    /// <summary>A picture shown above the text: the path of a texture in the game or in a loaded pak, such as
     /// <c>/Game/UI/Rep_Texture/BP_BG/T_UI_BP_BG_0000</c>. The object name after a dot may be left out.</summary>
-    /// <remarks>Only textures already in the game (or in a loaded pak) can be shown for now.</remarks>
     public string? Image { get; init; }
 }
 
@@ -114,8 +112,8 @@ public sealed class ModalChoiceOptions
     /// <summary>Whether the cancel button closes the modal (the result is then <c>-1</c>). True by default.</summary>
     public bool CanCancel { get; init; } = true;
 
-    /// <summary>What happens to the screen behind the modal. Where the game shows the modal with its own dialog launcher (the main
-    /// menu), the launcher's look is kept and this has no effect.</summary>
+    /// <summary>What happens to the screen behind the modal. Where the game shows the modal with its own dialog launcher (the
+    /// main menu), the launcher's look is kept and this has no effect.</summary>
     public ModalBackdrop Backdrop { get; init; } = ModalBackdrop.Default;
 }
 

@@ -18,18 +18,21 @@ public sealed class MainMenuTabOptions
 /// <summary>A main menu tab added with <see cref="IMainMenu.AddTab(MainMenuTabOptions)"/>. Dispose it to remove it.</summary>
 public interface IMainMenuTab : IDisposable
 {
-    /// <summary>Menu id Hemisphere gave the tab; usable with <see cref="IMainMenu.AddEntry(int, MainMenuEntryOptions)"/>.</summary>
+    /// <summary>Menu id Hemisphere gave the tab; usable with
+    /// <see cref="IMainMenu.AddEntry(int, MainMenuEntryOptions)"/>.</summary>
     int MenuId { get; }
 
     /// <summary>Text shown on the tab. Takes effect the next time the game draws it.</summary>
     HemisphereText Title { get; set; }
 
-    /// <summary>See <see cref="MainMenuTabOptions.RequiresInternetAccess"/>. Takes effect the next time the main menu opens.</summary>
+    /// <summary>See <see cref="MainMenuTabOptions.RequiresInternetAccess"/>. Takes effect the next time the main menu
+    /// opens.</summary>
     bool RequiresInternetAccess { get; set; }
 }
 
 /// <summary>The game's ids of the main menu tabs, for <see cref="IMainMenu.AddEntry(int, MainMenuEntryOptions)"/>.</summary>
-/// <remarks>Ids 4, 5 and 8 are sub menus opened from items of other tabs; the log lists them with their items.</remarks>
+/// <remarks>Ids 4, 5 and 8 are sub menus opened from items of other tabs; see the note on ids at
+/// <see cref="IMainMenu"/>.</remarks>
 public static class MainMenuTabId
 {
     public const int Favorites = 1;
@@ -40,7 +43,8 @@ public static class MainMenuTabId
     public const int Replay = 9;
 
     /// <summary>Not a game menu id: stands for the bar along the bottom of the main menu.
-    /// <see cref="IMainMenu.AddEntry(int, MainMenuEntryOptions)"/> with it is the same as <see cref="IMainMenu.AddShortcut"/>.</summary>
+    /// <see cref="IMainMenu.AddEntry(int, MainMenuEntryOptions)"/> with it is the same as
+    /// <see cref="IMainMenu.AddShortcut"/>.</summary>
     public const int Shortcuts = -1;
 }
 
@@ -76,14 +80,12 @@ public abstract class MainMenuItemOptions
     /// raising <see cref="IMainMenuItem.Triggered"/> or opening its sub menu.</summary>
     public bool Enabled { get; init; } = true;
 
-    /// <summary>When true, the entry is only available while the game is connected to its online service. Without a
-    /// connection it is greyed out, and choosing it does what the game's own online entries do: it shows the "Online Mode"
-    /// message and offers to log in, instead of raising <see cref="IMainMenuItem.Triggered"/> or opening its sub menu. Its
-    /// sub entries require a connection too.</summary>
-    /// <remarks>Logging in goes through the title screen and back to the main menu, where the entry is then available; the
-    /// player has to choose it again. If the connection is lost while the main menu is open, the entry may not turn grey
-    /// until the menu opens again, but choosing it still shows the message. <see cref="Enabled"/> wins over this: an entry
-    /// that is not enabled shows the "not available" message.</remarks>
+    /// <summary>When true, the entry and its sub entries are only available while the game is connected to its online service.
+    /// Without a connection it is greyed out, and choosing it shows the game's "Online Mode" message, which offers to log
+    /// in.</summary>
+    /// <remarks>After logging in the player is back on the main menu and has to choose the entry again. When the connection is
+    /// lost with the menu open, the entry may only turn grey the next time it opens. <see cref="Enabled"/> wins over
+    /// this.</remarks>
     public bool RequiresInternetAccess { get; init; }
 
     /// <summary>When false, the entry is left out of the menu, along with its sub entries.</summary>
@@ -96,17 +98,13 @@ public abstract class MainMenuItemOptions
     /// the item is not in the menu.</summary>
     public int? AfterItemId { get; init; }
 
-    /// <summary>
-    /// What the main menu does when the entry is chosen: <see cref="MenuTransition.Wipe"/> plays the game's full-screen
-    /// wipe, and the wipe back once the entry is done (its handlers have run and any modal or plugin screen they opened has
-    /// closed); <see cref="MenuTransition.None"/> leaves the menu on screen. Null (the default) does what the game does:
-    /// entries in a tab or sub menu wipe, bottom bar buttons don't.
-    /// </summary>
-    /// <remarks>A plugin screen opened from a wiped entry waits for that wipe instead of playing its own.</remarks>
+    /// <summary>What the main menu does when the entry is chosen. <see cref="MenuTransition.Wipe"/> plays the game's
+    /// full-screen wipe, and the wipe back once the entry's handlers, modals and screens are done.
+    /// <see cref="MenuTransition.None"/> leaves the menu on screen. Null does what the game does: entries in a tab or sub menu
+    /// wipe, bottom bar buttons don't.</summary>
     public MenuTransition? Transition { get; init; }
 
-    /// <summary>Runs when the player chooses the entry: a handler added to <see cref="IMainMenuItem.Triggered"/> when the entry is
-    /// created. For a handler that awaits something, use <see cref="OnTriggeredAsync"/>.</summary>
+    /// <summary>Runs when the player chooses the entry. To await something, use <see cref="OnTriggeredAsync"/>.</summary>
     /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
     public Action? OnTriggered
     {
@@ -129,19 +127,16 @@ public abstract class MainMenuItemOptions
 /// <summary>What a new main menu entry looks like.</summary>
 public sealed class MainMenuEntryOptions : MainMenuItemOptions
 {
-    /// <summary>Entries of the sub menu that choosing this entry opens, in order. Not available on bottom bar buttons,
-    /// or on entries added to a sub menu: the game has no sub menus inside sub menus.
-    /// <see cref="IMainMenuEntry.SubEntries"/> changes them later.</summary>
+    /// <summary>Entries of the sub menu that choosing this entry opens. Not available on bottom bar buttons or inside sub
+    /// menus. <see cref="IMainMenuEntry.SubEntries"/> changes them later.</summary>
     public IReadOnlyList<MainMenuSubEntryOptions> SubEntries { get; init; } = [];
 
-    /// <summary>Shows the game's event icon, a clock, on the entry. With <see cref="MainMenuItemOptions.ShowNewIcon"/> on
-    /// too, the game fades between both icons.</summary>
-    /// <remarks>Only entries in a tab have it: the game has no event icon in sub menus or on the bottom bar.</remarks>
+    /// <summary>Shows the game's event icon, a clock, on the entry. With <see cref="MainMenuItemOptions.ShowNewIcon"/> on too,
+    /// the game fades between both icons. Only for entries in a tab.</summary>
     public bool ShowEventIcon { get; init; }
 
-    /// <summary>Text of the game's event banner after the entry's label, such as "EVENT". The banner is as wide as the text.
-    /// Null shows no banner.</summary>
-    /// <remarks>Only entries in a tab have it: the game has no banner in sub menus or on the bottom bar.</remarks>
+    /// <summary>Text of the game's event banner after the entry's label, such as "EVENT". Null shows no banner. Only for
+    /// entries in a tab.</summary>
     public HemisphereText? BannerText { get; init; }
 }
 
@@ -170,7 +165,8 @@ public interface IMainMenuItem : IDisposable
     /// <summary>See <see cref="MainMenuItemOptions.Enabled"/>. Takes effect the next time the main menu opens.</summary>
     bool Enabled { get; set; }
 
-    /// <summary>See <see cref="MainMenuItemOptions.RequiresInternetAccess"/>. Takes effect the next time the main menu opens.</summary>
+    /// <summary>See <see cref="MainMenuItemOptions.RequiresInternetAccess"/>. Takes effect the next time the main menu
+    /// opens.</summary>
     bool RequiresInternetAccess { get; set; }
 
     /// <summary>See <see cref="MainMenuItemOptions.Visible"/>. Takes effect the next time the main menu opens.</summary>
@@ -182,22 +178,17 @@ public interface IMainMenuItem : IDisposable
     /// <summary>See <see cref="MainMenuItemOptions.Transition"/>. Takes effect the next time the entry is chosen.</summary>
     MenuTransition? Transition { get; set; }
 
-    /// <summary>Raised on the game thread when the player chooses the entry. The menu stays open.</summary>
-    /// <remarks>Not raised while the entry has visible sub entries: choosing it opens them instead. An exception thrown by a
-    /// handler is logged and does not reach the game.</remarks>
+    /// <summary>Raised on the game thread when the player chooses the entry. Not raised while it has visible sub entries:
+    /// choosing it opens them instead.</summary>
     event Action? Triggered;
 
-    /// <summary>As <see cref="Triggered"/>, for handlers that await something; awaits continue on the game thread. Raised after
-    /// it.</summary>
-    /// <remarks>The menu does not wait for them, but it takes no input while a modal or plugin screen they opened is
-    /// showing.</remarks>
+    /// <summary>As <see cref="Triggered"/>, for handlers that await something; awaits continue on the game thread.</summary>
+    /// <remarks>The menu only waits for them while a modal or plugin screen they opened is showing.</remarks>
     event Func<Task>? TriggeredAsync;
 
-    /// <summary>Raised on the game thread when the cursor moves onto the entry.</summary>
-    /// <remarks>Raised once each time the cursor arrives, by pad, keyboard or mouse, not while it stays there. Opening
-    /// the menu, a tab or a sub menu with the cursor already on the entry counts as arriving, and so does coming back
-    /// from its sub menu. Unlike <see cref="Triggered"/> it is also raised when the entry is disabled or has sub
-    /// entries. An exception thrown by a handler is logged and does not reach the game.</remarks>
+    /// <summary>Raised on the game thread each time the cursor moves onto the entry, also when the entry is disabled.</summary>
+    /// <remarks>Opening the menu, a tab or a sub menu with the cursor already on the entry counts, and so does coming back
+    /// from its sub menu.</remarks>
     event Action? Hovered;
 }
 
@@ -210,18 +201,15 @@ public interface IMainMenuEntry : IMainMenuItem
     /// <summary>See <see cref="MainMenuEntryOptions.BannerText"/>. Takes effect the next time the main menu opens.</summary>
     HemisphereText? BannerText { get; set; }
 
-    /// <summary>The entries of this entry's sub menu: those declared in <see cref="MainMenuEntryOptions.SubEntries"/>,
-    /// then those added since.</summary>
-    /// <remarks>While at least one is visible, choosing this entry opens a sub menu, titled with the entry's label,
-    /// that lists them (the game does the same for its own entries with sub menus, and cancel goes back). Disposing
-    /// this entry also disposes its sub entries.</remarks>
+    /// <summary>The entries of this entry's sub menu. While at least one is visible, choosing this entry opens the sub menu,
+    /// titled with the entry's label.</summary>
+    /// <remarks>Disposing this entry also disposes its sub entries.</remarks>
     IMainMenuSubEntries SubEntries { get; }
 }
 
-/// <summary>The sub entries of an <see cref="IMainMenuEntry"/>, in the order they were added. Changes take effect the
-/// next time the main menu opens.</summary>
-/// <remarks>To take one out, dispose it, or set its <see cref="IMainMenuItem.Visible"/> to false to hide it.
-/// Enumerating goes over the entries as they were when it started.</remarks>
+/// <summary>The sub entries of an <see cref="IMainMenuEntry"/>, in the order they were added. Changes take effect the next time
+/// the main menu opens.</summary>
+/// <remarks>Dispose a sub entry to remove it, or hide it with <see cref="IMainMenuItem.Visible"/>.</remarks>
 public interface IMainMenuSubEntries : IReadOnlyList<IMainMenuItem>
 {
     /// <summary>Adds a sub entry. Not available on bottom bar buttons, or on entries added to a sub menu.</summary>

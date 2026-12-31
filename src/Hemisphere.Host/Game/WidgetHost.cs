@@ -5,11 +5,8 @@ using PolarisStructs.Unreal.CoreUObject;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>
-/// Loads widget classes and puts widgets on the screen and takes them away, the way the game's own screens do it (+5F0B360),
-/// through the engine's Blueprint libraries. For plugin screens.
-/// Game thread only, and not inside a screen's fiber: loading needs the main stack.
-/// </summary>
+/// <summary>Loads widget classes and puts widgets on the screen the way the game's own screens do (+5F0B360), through the
+/// engine's Blueprint libraries. Game thread only, and not inside a screen's fiber: loading needs the main stack.</summary>
 internal static unsafe class WidgetHost
 {
     private static UObject* s_systemLibrary;     // class default objects: they stay for as long as the game runs
@@ -96,8 +93,8 @@ internal static unsafe class WidgetHost
     }
 
     /// <summary>Makes a texture of a picture file on disk, such as a PNG.</summary>
-    /// <returns>The texture, or 0 when the file is no picture the game can read. The game deletes it unless something uses it by
-    /// the end of the frame.</returns>
+    /// <returns>The texture, or 0 when the file is no picture the game can read. The game deletes it unless something uses it
+    /// by the end of the frame.</returns>
     public static nint LoadImage(string path)
     {
         s_renderingLibrary = s_renderingLibrary != null ? s_renderingLibrary : FindObject("Default__KismetRenderingLibrary");
@@ -135,7 +132,8 @@ internal static unsafe class WidgetHost
         }
     }
 
-    /// <summary>The widget's animation with this name in its Blueprint, or 0. Every animation has a variable of its name.</summary>
+    /// <summary>The widget's animation with this name in its Blueprint, or 0. Every animation has a variable of its
+    /// name.</summary>
     public static nint FindAnimation(UObject* widget, string name)
     {
         var animation = UnrealReflection.FindObjectVariable(widget, name);

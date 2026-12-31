@@ -28,12 +28,12 @@ internal sealed class CustomGameModes : IDisposable
 
     public bool IsRunning => _hooks.IsSessionRunning;
 
-    /// <summary>Runs the match's handler and the post menu it set, if any. What comes next is in
-    /// <see cref="DecidedMatch.Ending"/> then. Never fails. Game thread only.</summary>
+    /// <summary>Runs the match's handler and the post menu it set, if any, and leaves what comes next in
+    /// <see cref="DecidedMatch.Ending"/>. Never fails. Game thread only.</summary>
     /// <param name="setup">The setup with the handler.</param>
     /// <param name="match">The match.</param>
-    /// <param name="showMenu">Shows the options, with the cursor on the given one. Returns the picked one, or -1 when the
-    /// menu cannot be shown.</param>
+    /// <param name="showMenu">Shows the options, with the cursor on the given one. Returns the picked one, or -1 when the menu
+    /// cannot be shown.</param>
     public async Task FinishMatch(BattleSetup setup, DecidedMatch match,
         Func<IReadOnlyList<SelectableOption>, int, Task<int>> showMenu)
     {
@@ -257,11 +257,6 @@ internal sealed class DecidedMatch : FinishedMatch
     // A MatchEnding, or -1. The plugin may set it from any thread.
     private int _ending = -1;
 
-    /// <param name="winnerIndex">See <see cref="WinnerIndex"/>.</param>
-    /// <param name="playerWon">See <see cref="PlayerWon"/>.</param>
-    /// <param name="player1Health">See <see cref="Player1Health"/>.</param>
-    /// <param name="player2Health">See <see cref="Player2Health"/>.</param>
-    /// <param name="endMenu">The menu the game would show.</param>
     public DecidedMatch(int? winnerIndex, bool playerWon, float player1Health, float player2Health, EndMenu endMenu)
     {
         _winnerIndex = winnerIndex;

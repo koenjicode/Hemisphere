@@ -7,9 +7,9 @@ namespace Hemisphere.Data;
 // centimetres, with Z up.
 
 /// <summary>Arguments of <see cref="IBattle.BattleEnded"/>.</summary>
-/// <param name="Winner">The fighter who won the match. Null when it was a draw or was left before the end.</param>
-/// <param name="IsFinished">The match was fought to the end. False when it was left before that: through the pause menu, by a
-/// lost connection, or by leaving Practice, which has no end.</param>
+/// <param name="Winner">The fighter who won the match. Null for a draw or an unfinished match.</param>
+/// <param name="IsFinished">False when the match was left before its end, such as from the pause menu or by a lost
+/// connection. Practice always ends this way.</param>
 public readonly record struct BattleEndedEvent(BattlePlayer? Winner, bool IsFinished);
 
 /// <summary>Arguments of <see cref="IBattle.HitLanded"/>.</summary>

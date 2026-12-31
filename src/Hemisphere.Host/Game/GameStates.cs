@@ -6,12 +6,8 @@ using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>
-/// Host-wide tracking of the <see cref="GameState"/>s plugins wait for, and of the online login. Checked once a frame on
-/// the game thread, so one check serves every plugin; <see cref="Changed"/>, <see cref="LoggedIn"/> and
-/// <see cref="Disconnected"/> are raised from there.
-/// </summary>
-/// <remarks>Not a Hemisphere service itself: plugins reach it through their <see cref="IGame"/>.</remarks>
+/// <summary>Tracks the <see cref="GameState"/>s plugins wait for and the online login, once a frame for every plugin. Plugins
+/// reach it through <see cref="IGame"/>.</summary>
 internal sealed class GameStates
 {
     private readonly Framework _framework;
@@ -38,10 +34,8 @@ internal sealed class GameStates
     /// <summary>Raised on the game thread after a frame in which any state changed.</summary>
     public event Action? Changed;
 
-    /// <summary>Raised on the game thread when the game logs in.</summary>
     public event Action? LoggedIn;
 
-    /// <summary>Raised on the game thread when the game loses its login.</summary>
     public event Action? Disconnected;
 
     public bool IsLoggedIn => _mainMenu.IsOnline();
@@ -101,7 +95,7 @@ internal sealed class GameStates
         {
             _textReady = true;
             changed = true;
-            Logger.Info("Game state: text ready.");
+            Logger.Debug("Game state: text ready.");
         }
 
         var screen = _flow.CurrentScreen;
@@ -109,14 +103,14 @@ internal sealed class GameStates
         {
             _titleReached = true;
             changed = true;
-            Logger.Info("Game state: title reached.");
+            Logger.Debug("Game state: title reached.");
         }
 
         if (!_mainMenuReached && screen == GameScreen.MainMenu)
         {
             _mainMenuReached = true;
             changed = true;
-            Logger.Info("Game state: main menu reached.");
+            Logger.Debug("Game state: main menu reached.");
         }
 
         var loggedIn = IsLoggedIn;
@@ -124,7 +118,7 @@ internal sealed class GameStates
         {
             _loggedIn = loggedIn;
             changed = true;
-            Logger.Info(loggedIn ? "Game state: logged in." : "Game state: login lost.");
+            Logger.Debug(loggedIn ? "Game state: logged in." : "Game state: login lost.");
             Raise(loggedIn ? LoggedIn : Disconnected, loggedIn ? nameof(LoggedIn) : nameof(Disconnected));
         }
 

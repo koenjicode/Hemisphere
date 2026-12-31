@@ -2,11 +2,9 @@ using PolarisStructs.Tekken.Battle;
 
 namespace ApiTest;
 
-/// <summary>A small custom game mode: one-round matches against Kazuya, each on another stage, with a post menu that has an
-/// option for each way to end a match, and for a few versions of the game's own end menu. The pause menu has an option for each
-/// thing a bind can do with the match. Every second match has Arcade's menus, with the pause menu edited instead of
-/// replaced. Both menus can change how the next match handles pausing, the win streak and skipping intros. The first time, a video
-/// plays before all that.</summary>
+/// <summary>A custom game mode: one-round matches against Kazuya, each on another stage. The post menu has an option for each
+/// way to end a match, the pause menu one for each thing a bind can do. Every second match has Arcade's menus. The first time,
+/// a video plays before all that.</summary>
 public sealed class ApiTestMode(IGameData gameData, IModalGui modal, IBattle battle, IAudio audio, IPluginLog log,
     IHemispherePluginInterface plugin)
     : CustomGameMode
@@ -36,8 +34,8 @@ public sealed class ApiTestMode(IGameData gameData, IModalGui modal, IBattle bat
         }
     }
 
-    // Check: intro.usm in the plugin's folder, if there is one, plays with its own sound and without music. Then the opening movie
-    // plays with its BGM, which pauses and starts over with it.
+    // Check: intro.usm in the plugin's folder, if there is one, plays with its own sound and without music. Then the opening
+    // movie plays with its BGM, which pauses and starts over with it.
     private async Task PlayIntro(ModeContext ctx)
     {
         if (plugin.HasKey(SeenIntroKey))
@@ -165,9 +163,9 @@ public sealed class ApiTestMode(IGameData gameData, IModalGui modal, IBattle bat
         return pauseMenu;
     }
 
-    // Each option queues one extra property on the fighter you control (or its opponent) and resumes; it runs on the first battle
-    // frame after the unpause. Check by eye: the health bars, grey health, the weakened effect and HUD icon, and
-    // Heihachi's Warrior Instinct and stocks (Eddy, Lidia, Heihachi, Clive). The log has the values before and after.
+    // Each option queues one extra property and resumes; it runs on the first battle frame after the unpause. Check by eye: the
+    // health bars, grey health, the weakened effect and HUD icon, Heihachi's Warrior Instinct, and stocks. The log has the
+    // values before and after.
     private void AddExtraPropertyTests(ModeContext ctx, PauseMenu menu)
     {
         Add("Props: heal 30", self: true, ExtraPropertyId.Heal, 30);

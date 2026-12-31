@@ -8,14 +8,11 @@ using Hemisphere.Plugin.Services;
 namespace Hemisphere.Host.Framework;
 
 /// <summary>
-/// Owns the game-thread side of Hemisphere: the work queue and the list of frame handlers of every plugin.
-/// The engine hooks call <see cref="OnEngineTick"/> and the battle methods; plugins see it through
+/// The work queue and frame handlers of every plugin, run by the engine hooks. Plugins see it through
 /// <see cref="PluginFramework"/>.
-/// <para>
-/// The game also runs code on fibers of its own, on the game thread but on other stacks. .NET doesn't know those stacks, so
-/// anything that checks how much stack is left (records, Regex, JSON and more) throws there. Work only runs straight away
-/// on the game thread's own stack (<see cref="IsOnGameStack"/>); inside a fiber it waits for the next frame.
-/// </para>
+/// <para>The game also runs code on fibers: the game thread, but other stacks. .NET doesn't know those stacks, so anything that
+/// checks how much stack is left (records, Regex, JSON and more) throws there. Work only runs straight away on the game
+/// thread's own stack (<see cref="IsOnGameStack"/>); inside a fiber it waits for the next frame.</para>
 /// </summary>
 internal sealed unsafe partial class Framework
 {
@@ -192,7 +189,7 @@ internal sealed unsafe partial class Framework
             _stackLow = low;
             _stackHigh = high;
             _gameThreadId = Environment.CurrentManagedThreadId;
-            Logger.Info($"First engine tick; game thread is managed thread {_gameThreadId}.");
+            Logger.Debug($"First engine tick; game thread is managed thread {_gameThreadId}.");
         }
 
         var now = _clock.Elapsed;

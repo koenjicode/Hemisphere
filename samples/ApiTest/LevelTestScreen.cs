@@ -1,10 +1,8 @@
 namespace ApiTest;
 
-/// <summary>
-/// Going back on Hemisphere's own widget, <c>WBP_UI_TextTest</c>, whose one text shows where the player is. The top face button
-/// opens a level, up to three; select opens a modal, and the left face button shows a second screen of the same kind. Back
-/// closes one level at a time. At the root it asks before it leaves, on the first screen only.
-/// </summary>
+/// <summary>Going back on Hemisphere's own widget, <c>WBP_UI_TextTest</c>. The top face button opens a level, up to three;
+/// select opens a modal, and the left face button a second screen of the same kind. Back closes one level at a time, and asks
+/// before it leaves the first screen.</summary>
 internal sealed class LevelTestScreen(IPluginLog log, IModalGui modals, IWidgets widgets, Action<string, bool> check, int number = 1)
     : PluginScreen<int>
 {

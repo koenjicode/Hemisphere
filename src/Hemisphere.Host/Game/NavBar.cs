@@ -98,7 +98,6 @@ internal sealed class NavBarEntry(NavBar owner, int id, NavBarEntryOptions optio
 
     public int Id { get; } = id;
 
-    /// <summary>The owning plugin's log.</summary>
     public IPluginLog Log { get; } = log;
 
     public NavBarIcon Icon { get; set; } = options.Icon;

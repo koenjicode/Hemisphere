@@ -8,11 +8,9 @@ using PolarisStructs.Tekken.Match;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>
-/// Host-wide side of <see cref="IModalGui.ShowCharacterList"/> and <see cref="IModalGui.ShowStageList"/>: the character and stage lists of the game's Quick Select panel. They are the
-/// game's own objects, which load, move, play sounds and close by themselves on its task system. This creates them, waits on the
-/// engine tick until the player is done, and deletes them. Game thread only.
-/// </summary>
+/// <summary>The host side of <see cref="IModalGui.ShowCharacterList"/> and <see cref="IModalGui.ShowStageList"/>. The lists
+/// are the game's own Quick Select objects, which run by themselves. This creates them, waits on the engine tick until the
+/// player is done, and deletes them. Game thread only.</summary>
 internal sealed class QuickSelectLists(GameOverlay overlay, GameData gameData, NavBarHooks navBar)
 {
     private const uint CharacterNavBarPreset = 0x778171CF; // the panel's own while one of its lists is open

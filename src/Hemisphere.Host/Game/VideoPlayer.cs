@@ -14,12 +14,11 @@ internal enum VideoStatus
 }
 
 /// <summary>
-/// One video on the game's movie player (<c>PolarisMoviePlayer</c>), full screen in the widget story mode uses.
-/// <para>
-/// The game plays a movie texture whose source is one of its own movie assets. This makes both itself: a <c>FileManaMovie</c>
-/// takes any file on the disk. The other way is the game's own for videos in memory (<see cref="PlayFromMemory"/>).
-/// The player decodes to three textures, which a material of the player turns into the picture.
-/// </para>
+/// One video on the game's movie player (<c>PolarisMoviePlayer</c>), full screen in the widget story mode uses. The player
+/// decodes to three textures, which a material turns into the picture.
+/// <para>The game plays a movie texture whose source is one of its own movie assets. This makes both itself: a
+/// <c>FileManaMovie</c> takes any file on the disk. <see cref="PlayFromMemory"/> is the game's own way for videos in
+/// memory.</para>
 /// Engine tick only, not inside a screen's fiber.
 /// </summary>
 internal sealed unsafe class VideoPlayer : IDisposable

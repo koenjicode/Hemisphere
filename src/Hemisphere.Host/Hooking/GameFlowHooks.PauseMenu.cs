@@ -14,17 +14,12 @@ namespace Hemisphere.Host.Hooking;
 
 /// <summary>
 /// The game's own pause menu, with the options of <see cref="BattleSetup.PauseMenu"/>.
-/// <para>
-/// Each battle has one menu object, with its own copy of the lists of entries for each menu type. While the menu is closed,
-/// the plugin's options are written over the list of the type in use. The game reads it when the player pauses, and the copy
-/// goes away with the battle, so nothing has to be put back. A menu type of our own would not do: Controller Setup behaves
-/// differently for the types of Versus.
-/// </para>
-/// <para>
-/// An entry is an ID in a global table, which has its text ID and its action. Options with a bind get an item of their own in
-/// there. Their action is a native function (<see cref="BuildPauseMenu"/>), because it has to wait inside the menu's fiber until
-/// the scene update has run the bind (<see cref="UpdatePauseBind"/>).
-/// </para>
+/// <para>Each battle has one menu object with its own copy of the entry lists. While the menu is closed, the plugin's options
+/// are written over the list in use, and the copy goes away with the battle. A menu type of our own would not do: Controller
+/// Setup behaves differently for the types of Versus.</para>
+/// <para>An entry is an ID in a global table with its text ID and action. Options with a bind get an item of their own there,
+/// whose action is a native function (<see cref="BuildPauseMenu"/>) that waits in the menu's fiber until the scene update has
+/// run the bind (<see cref="UpdatePauseBind"/>).</para>
 /// </summary>
 internal sealed unsafe partial class GameFlowHooks
 {
@@ -114,7 +109,6 @@ internal sealed unsafe partial class GameFlowHooks
         /// <summary>What the plugin's list had; null for the game's own menu, after the plugin emptied its list.</summary>
         public PauseMenuOption[]? Source { get; } = source;
 
-        /// <summary>What the menu shows.</summary>
         public PauseMenuOption[] Options { get; } = options;
 
         /// <summary>The item of each of the <see cref="Options"/>.</summary>
@@ -134,8 +128,8 @@ internal sealed unsafe partial class GameFlowHooks
     private int _nextPauseTextId;
     private volatile OptionTexts? _pauseTexts;
 
-    // Set when the game gives the menu its type, which it does each frame of a fight while the menu is closed. Taken by the next
-    // scene update, so that a menu object is never used after its battle.
+    // Set when the game gives the menu its type, which it does each frame of a fight while the menu is closed. Taken by the
+    // next scene update, so that a menu object is never used after its battle.
     private PauseMenuObject* _livePauseMenu;
 
     /// <summary>Each scene update: keeps the plugin's options in the pause menu of the running match, and runs the bind of a
@@ -213,7 +207,7 @@ internal sealed unsafe partial class GameFlowHooks
         var ids = AddPauseItems(options);
         WritePauseList(list, ids);
         _shownPauseMenu = new ShownPauseMenu(step, source, options, ids);
-        Logger.Info($"Custom mode '{session.Id}': the pause menu has {string.Join(", ", options.Select(static o => $"'{o}'"))}.");
+        Logger.Debug($"Custom mode '{session.Id}': the pause menu has {string.Join(", ", options.Select(static o => $"'{o}'"))}.");
     }
 
     /// <summary>Whether the menu already has what the plugin wants. A rematch may bring a new menu object, so the list itself
@@ -422,7 +416,7 @@ internal sealed unsafe partial class GameFlowHooks
         if (shown.Bind is null)
         {
             var option = shown.Options[picked - 1];
-            Logger.Info($"Custom mode '{session.Id}': '{option}' was picked on the pause menu.");
+            Logger.Debug($"Custom mode '{session.Id}': '{option}' was picked on the pause menu.");
             shown.Match = new PausedBattle();
             shown.Bind = session.Owner.RunPauseMenuBind(option, shown.Match);
         }

@@ -129,8 +129,8 @@ internal sealed class PracticeMenu : IPracticeMenu, IDisposable, IOwnedReport
     }
 }
 
-/// <summary>What entries and sub entries of <see cref="PracticeMenu"/> have in common. <see cref="PracticeMenuHooks"/> reads their
-/// state and raises their events.</summary>
+/// <summary>What entries and sub entries of <see cref="PracticeMenu"/> have in common. <see cref="PracticeMenuHooks"/> reads
+/// their state and raises their events.</summary>
 internal abstract class PracticeMenuItem(
     PracticeMenu owner, HemisphereText label, HemisphereText? description, bool enabled, bool visible, Action? hovered, IPluginLog log) : IDisposable
 {
@@ -216,7 +216,6 @@ internal abstract class PracticeMenuItem(
         Raise(handlers, static h => h(), nameof(Hovered));
     }
 
-    /// <summary>Runs every handler; each one's exception is logged against the plugin.</summary>
     protected void Raise<T>(T? handlers, Action<T> run, string eventName)
         where T : Delegate
     {
@@ -282,7 +281,6 @@ internal abstract class PracticeMenuItem(
     }
 }
 
-/// <summary>An entry added through <see cref="PracticeMenu"/>.</summary>
 internal sealed class PracticeMenuEntry : PracticeMenuItem, IPracticeMenuEntry
 {
     private readonly List<PracticeMenuSubEntry> _subEntries = [];
@@ -427,7 +425,6 @@ internal sealed class PracticeMenuEntry : PracticeMenuItem, IPracticeMenuEntry
     }
 }
 
-/// <summary>A sub entry of a <see cref="PracticeMenuEntry"/>.</summary>
 internal abstract class PracticeMenuSubEntry(
     PracticeMenu owner, PracticeMenuEntry parent, PracticeMenuSubEntryOptions options, IPluginLog log)
     : PracticeMenuItem(owner, options.Label, options.Description, options.Enabled, options.Visible, options.OnHovered, log),

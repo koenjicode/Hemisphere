@@ -17,23 +17,21 @@ namespace Hemisphere.Host.Hooking;
 /// <summary>
 /// Plugin pages opened from entries of the top Options list (<see cref="IOptionsMenu.AddPage"/>).
 /// <list type="bullet">
-/// <item>The list copies table 0x42's top rows into a vector of its own when it is built. While the builder runs, the table's
-/// top rows point at a Hemisphere copy that also holds the plugin entries, so they scroll, highlight and describe themselves
-/// like the game's. The table itself is never changed.</item>
+/// <item>The list copies table 0x42's top rows when it is built. While the builder runs, those rows point at a Hemisphere copy
+/// that also holds the plugin entries. The table itself is never changed.</item>
 /// <item>The Options scene sends an entry it does not know to Game Option Settings. That branch is patched to jump to a native
-/// stub: for an entry of Hemisphere's (ids <see cref="FirstPageId"/> and up) it remembers the entry for the cursor, runs the
-/// plugin page in the scene's fiber, and leaves the scene's result at 0, so the scene shows the list again, as the game does
-/// after Exit Game's "No".</item>
-/// <item>The page is the game's own page window (create, set page, frame in; frame out with the title wipe), built from a page record
-/// Hemisphere serves for the length of the build. Every row is a plugin row, so Hemisphere moves the cursor and handles the
-/// pad itself, from the engine tick. Cancel tells the stub to close the page.</item>
-/// <item>An entry can open a screen of Hemisphere's in place of a page (<see cref="PluginPage.OpenScreen"/>): the stub then only
-/// waits, with the list gone, until the screen has closed.</item>
-/// <item>From such a screen, a plugin's settings page can open (<see cref="ShowSettingsPage"/>): the stub runs the page in place
-/// of its wait, and then goes back to waiting for the screen, which was only hidden. When the screen was opened from the
-/// Practice menu, that menu's fiber runs the stub's page function, as the game does for Sound Options there.</item>
+/// stub: for an entry of Hemisphere's (ids <see cref="FirstPageId"/> and up) it runs the plugin page in the scene's fiber and
+/// leaves the scene's result at 0, so the scene shows the list again.</item>
+/// <item>The page is the game's own page window, built from a page record Hemisphere serves for the length of the build. Every
+/// row is a plugin row, so Hemisphere moves the cursor and handles the pad itself, from the engine tick. Cancel tells the stub
+/// to close the page.</item>
+/// <item>An entry can open a screen of Hemisphere's in place of a page (<see cref="PluginPage.OpenScreen"/>): the stub then
+/// only waits until the screen has closed.</item>
+/// <item>From such a screen a plugin's settings page can open (<see cref="ShowSettingsPage"/>): the stub runs the page while
+/// the screen is hidden, and then waits for the screen again. From the Practice menu, that menu's fiber runs the stub's page
+/// function.</item>
 /// </list>
-/// Layouts from static analysis of the 3.03 build; the signatures match 3.03 and 3.03.05.
+/// Layouts are from the 3.03 build; the signatures match 3.03 and 3.03.05.
 /// </summary>
 internal sealed unsafe partial class OptionsMenuHooks
 {
@@ -102,7 +100,8 @@ internal sealed unsafe partial class OptionsMenuHooks
         [FieldOffset(0x40)] public fixed uint FunctionTable[3];
         [FieldOffset(PageStubUnwindInfo)] public fixed byte UnwindInfo[0xC];
 
-        /// <summary>The layer page windows open on: 0 in the Options scene, <see cref="PracticePageLayer"/> in a battle.</summary>
+        /// <summary>The layer page windows open on: 0 in the Options scene, <see cref="PracticePageLayer"/> in a
+        /// battle.</summary>
         [FieldOffset(0x58)] public int Layer;
     }
 
@@ -445,7 +444,8 @@ internal sealed unsafe partial class OptionsMenuHooks
         return manager == null ? null : (OptionsTable*)manager->GetTable(OptionsTableId);
     }
 
-    /// <summary>Remakes the copy of the top rows when the plugin entries changed. Game thread, outside the scene's fiber.</summary>
+    /// <summary>Remakes the copy of the top rows when the plugin entries changed. Game thread, outside the scene's
+    /// fiber.</summary>
     private void UpdateTopRows()
     {
         if (!_topRowsDirty || !ArePagesInstalled)
@@ -537,7 +537,7 @@ internal sealed unsafe partial class OptionsMenuHooks
 
         _topRows = (nint)rows;
         _topRowCount = order.Count;
-        Logger.Info($"Options list: {pages.Count} plugin entries, {order.Count} rows in all.");
+        Logger.Debug($"Options list: {pages.Count} plugin entries, {order.Count} rows in all.");
     }
 
     private static uint FirstFilter(Span<OptionsTopRow> game)
@@ -570,7 +570,8 @@ internal sealed unsafe partial class OptionsMenuHooks
 
     // ---- The page ----
 
-    /// <summary>Makes the page record served while a plugin page builds, once per page. On the tick, with the entries.</summary>
+    /// <summary>Makes the page record served while a plugin page builds, once per page. On the tick, with the
+    /// entries.</summary>
     private static void MakePageRecord(PluginPage page, OptionsTable* table)
     {
         if (page.Record == 0)
@@ -710,7 +711,7 @@ internal sealed unsafe partial class OptionsMenuHooks
             }
 
             _visit?.Opened();
-            Logger.Info($"Options: opened the plugin page '{page.Options.Title.Resolve()}' ({session.Slots.Count} rows).");
+            Logger.Debug($"Options: opened the plugin page '{page.Options.Title.Resolve()}' ({session.Slots.Count} rows).");
             PageOpened?.Invoke(page.Key);
             return;
         }
@@ -799,7 +800,7 @@ internal sealed unsafe partial class OptionsMenuHooks
             return;
         }
 
-        Logger.Info($"Options: opening the screen of '{page.Options.Title.Resolve()}'.");
+        Logger.Debug($"Options: opening the screen of '{page.Options.Title.Resolve()}'.");
         Task task;
         _modal!.CallingScreenFiber = _pageStub->Fiber; // the screen holds the Options scene still
         try
@@ -955,7 +956,8 @@ internal sealed unsafe partial class OptionsMenuHooks
     }
 
     /// <summary>Closes the page on screen, going back to the list, or to the screen a settings page was opened from.</summary>
-    /// <remarks>From the Practice menu there is no page or entry next: the stub's page function returns to the menu's.</remarks>
+    /// <remarks>From the Practice menu there is no page or entry next: the stub's page function returns to the
+    /// menu's.</remarks>
     private void LeavePage()
     {
         if (_visit is { IsReturning: false } visit)

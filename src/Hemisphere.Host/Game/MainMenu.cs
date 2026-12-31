@@ -71,7 +71,6 @@ internal sealed class MainMenu : IMainMenu, IDisposable, IOwnedReport
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            log.Info($"Adding menu entry '{options.Label}' to menu '{menuId}'.");
             var entry = new MainMenuEntry(this, parent, hooks.AllocateItemId(), menuId, options, log);
             _entries.Add(entry);
             hooks.Add(entry);
@@ -210,8 +209,8 @@ internal sealed class MainMenuTab(MainMenu owner, int menuId, MainMenuTabOptions
     }
 }
 
-/// <summary>An entry added through <see cref="MainMenu"/>, or a sub entry of one. <see cref="MainMenuHooks"/> reads its state when the
-/// menu is built and drawn, and raises <see cref="Triggered"/> and <see cref="Hovered"/>.</summary>
+/// <summary>An entry added through <see cref="MainMenu"/>, or a sub entry of one. <see cref="MainMenuHooks"/> reads its state
+/// when the menu is built and drawn, and raises <see cref="Triggered"/> and <see cref="Hovered"/>.</summary>
 internal sealed class MainMenuEntry : IMainMenuEntry
 {
     private readonly MainMenu owner;
@@ -282,7 +281,6 @@ internal sealed class MainMenuEntry : IMainMenuEntry
         throw new ObjectDisposedException(nameof(MainMenuEntry));
     }
 
-    /// <summary>The owning plugin's log.</summary>
     public IPluginLog Log { get; }
 
     public HemisphereText Label
@@ -366,7 +364,6 @@ internal sealed class MainMenuEntry : IMainMenuEntry
         }
     }
 
-    /// <summary>Called on the game thread when the player chooses the entry.</summary>
     public void RaiseTriggered()
     {
         Action? handlers;
@@ -396,7 +393,6 @@ internal sealed class MainMenuEntry : IMainMenuEntry
         }
     }
 
-    /// <summary>Called on the game thread when the cursor moves onto the entry.</summary>
     public void RaiseHovered()
     {
         Action? handlers;
@@ -408,7 +404,6 @@ internal sealed class MainMenuEntry : IMainMenuEntry
         Raise(handlers, nameof(Hovered));
     }
 
-    /// <summary>Runs every handler; each one's exception is logged against the plugin.</summary>
     private void Raise(Action? handlers, string eventName)
     {
         if (handlers is null)

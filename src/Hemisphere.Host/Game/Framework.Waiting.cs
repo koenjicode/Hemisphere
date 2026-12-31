@@ -29,6 +29,6 @@ internal sealed partial class Framework
             }
         }
 
-        Logger.Info($"Stopped waiting for {what} after {maxFrames} frames.");
+        Logger.Debug($"Stopped waiting for {what} after {maxFrames} frames.");
     }
 }

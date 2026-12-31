@@ -7,15 +7,9 @@ using PolarisStructs.Unreal.CoreUObject;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>
-/// Host-wide side of <see cref="Plugin.Services.IAudio"/>, on the game's sound manager.
-/// <list type="bullet">
-/// <item>The song that plays is read from the manager once per engine tick. The game changes music from inside its screens'
-/// fibers, where plugin code must not run.</item>
-/// <item>One Wwise event plays all of the music, and the game picks the song with a state. Pausing pauses that event, so the game
-/// can go on changing the song meanwhile.</item>
-/// </list>
-/// </summary>
+/// <summary>The host side of <see cref="Plugin.Services.IAudio"/>, on the game's sound manager. The song is read once per
+/// engine tick, because the game changes it inside its screens' fibers, where plugin code must not run. One Wwise event plays
+/// all of the music and a state picks the song, so the game can go on changing the song while that event is paused.</summary>
 internal sealed unsafe class MusicPlayer(Framework framework)
 {
     private const int NoSong = SoundManager.NoBgmId;
@@ -42,7 +36,6 @@ internal sealed unsafe class MusicPlayer(Framework framework)
 
     public GameDataList<BGM> BGMs { get; } = new("BGM");
 
-    /// <summary>The song as of this tick.</summary>
     public BGM? Current => BGMs.TryGetById(_currentId, out var bgm) ? bgm : null;
 
     /// <summary>Raised on the engine tick after a song started.</summary>
@@ -65,7 +58,6 @@ internal sealed unsafe class MusicPlayer(Framework framework)
     /// <summary>Plays a song, as the game does. Game thread only.</summary>
     public static void Play(BGM bgm) => RequireManager()->PlayBgm(bgm.Id);
 
-    /// <summary>Stops the music, as the game does. Game thread only.</summary>
     public static void Stop() => RequireManager()->StopBgm();
 
     /// <summary>Pauses the music until everyone who paused it has resumed it. Game thread only.</summary>
@@ -82,7 +74,8 @@ internal sealed unsafe class MusicPlayer(Framework framework)
         return true;
     }
 
-    /// <summary>Lets the music go on. Does nothing when <paramref name="pauser"/> has not paused it. Game thread only.</summary>
+    /// <summary>Lets the music go on. Does nothing when <paramref name="pauser"/> has not paused it. Game thread
+    /// only.</summary>
     public void Resume(object pauser)
     {
         if (_pausers.Remove(pauser) && _pausers.Count == 0 && !RunMusicAction(ActionResume))
@@ -125,7 +118,7 @@ internal sealed unsafe class MusicPlayer(Framework framework)
             var id = ((delegate* unmanaged<nint, uint>)getId)(name);
             var result = ((delegate* unmanaged<uint, int, ulong, int, int, uint, int>)run)(
                 id, action, ulong.MaxValue, ActionFadeMs, CurveLinear, 0); // on all game objects, all of its sounds
-            Logger.Info($"Music: {(action == ActionPause ? "paused" : "resumed")} ({eventName}, result {result}).");
+            Logger.Debug($"Music: {(action == ActionPause ? "paused" : "resumed")} ({eventName}, result {result}).");
             return result == ResultSuccess;
         }
         finally
@@ -134,7 +127,6 @@ internal sealed unsafe class MusicPlayer(Framework framework)
         }
     }
 
-    /// <summary>Plays one of the game's menu sounds. Game thread only.</summary>
     public static void PlaySoundEffect(int id)
     {
         var manager = Manager;
@@ -144,7 +136,6 @@ internal sealed unsafe class MusicPlayer(Framework framework)
         }
     }
 
-    /// <summary>Whether <see cref="Play"/> and <see cref="Stop"/> work now.</summary>
     public static bool IsAvailable => SoundManager.Addresses.PlayBgm.Value != 0 && Manager != null;
 
     private static SoundManager* RequireManager()
@@ -180,12 +171,12 @@ internal sealed unsafe class MusicPlayer(Framework framework)
         _currentId = id;
         if (Current is { } bgm)
         {
-            Logger.Info($"Music: {bgm.Code} (ID {id}).");
+            Logger.Debug($"Music: {bgm.Code} (ID {id}).");
             BGMStarted?.Invoke(bgm);
         }
         else if (id != NoSong)
         {
-            Logger.Info($"Music: unknown ID {id}.");
+            Logger.Debug($"Music: unknown ID {id}.");
         }
     }
 
@@ -241,7 +232,7 @@ internal sealed unsafe class MusicPlayer(Framework framework)
             {
                 if (songSeries is not null)
                 {
-                    Logger.Info($"Music: left out ID {id} of the Jukebox, which has no music.");
+                    Logger.Debug($"Music: left out ID {id} of the Jukebox, which has no music.");
                 }
 
                 return;
@@ -274,7 +265,7 @@ internal sealed unsafe class MusicPlayer(Framework framework)
         }
 
         BGMs.Load(songs);
-        Logger.Info($"Music: {jukeboxCount} Jukebox songs, {songs.Count - jukeboxCount} others: "
+        Logger.Debug($"Music: {jukeboxCount} Jukebox songs, {songs.Count - jukeboxCount} others: "
             + $"{string.Join(", ", songs.Skip(jukeboxCount).Select(static s => $"{s.Id} {s.Code}"))}.");
     }
 

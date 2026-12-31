@@ -5,15 +5,12 @@ using PolarisStructs.Unreal.CoreUObject;
 namespace Hemisphere.Host.Framework;
 
 /// <summary>
-/// The event banners of main menu entries (<see cref="Menus.IMainMenuEntry.BannerText"/>). The game doesn't send its
-/// own banner flag when it creates the rows, only when it updates one, so this calls the row's <c>Set Event Ribbon</c> itself
-/// once the rows are there. That makes a <c>WBP_UI_LobbyEL_Icon_Event</c> after the label, whose text is always the Tekken
-/// Fight Lounge's: its <c>TB_Event</c> then gets a text id of Hemisphere's.
-/// <para>
-/// The rows of every tab are made when the menu opens and stay until it closes; showing a tab only changes their visibility.
-/// </para>
-/// Everything but <see cref="Expect"/> and <see cref="OnMenuDrawn"/> runs on the engine tick: making the widget loads it,
-/// which needs the main stack.
+/// The event banners of main menu entries (<see cref="Menus.IMainMenuEntry.BannerText"/>). The game only sends its banner flag
+/// when it updates a row, not when it creates one, so this calls the row's <c>Set Event Ribbon</c> itself. That makes a
+/// <c>WBP_UI_LobbyEL_Icon_Event</c> with the Tekken Fight Lounge's text, so its <c>TB_Event</c> gets a text id of Hemisphere's.
+/// <para>The rows of every tab are made when the menu opens and stay until it closes.</para>
+/// Everything but <see cref="Expect"/> and <see cref="OnMenuDrawn"/> runs on the engine tick: loading the widget needs the main
+/// stack.
 /// </summary>
 internal sealed class MainMenuBanners
 {
@@ -34,10 +31,6 @@ internal sealed class MainMenuBanners
     private int _triesLeft;
     private int _wait;
 
-    /// <param name="framework">Its tick runs the changes.</param>
-    /// <param name="widgets">Finds the rows.</param>
-    /// <param name="hooks">Has the entries, and looks up the banners' texts.</param>
-    /// <param name="controller">The main menu controller while the main menu is open; 0 otherwise.</param>
     public MainMenuBanners(Framework framework, WidgetStore widgets, MainMenuHooks hooks, Func<nint> controller)
     {
         _widgets = widgets;

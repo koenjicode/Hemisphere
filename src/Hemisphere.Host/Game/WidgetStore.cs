@@ -8,13 +8,9 @@ using PolarisStructs.Unreal.CoreUObject;
 namespace Hemisphere.Host.Framework;
 
 /// <summary>
-/// Finds the game's widgets and changes them, for <see cref="Widgets"/> and Hemisphere's own screens, and remembers how the game
-/// had each changed one.
-/// <para>
-/// Tekken 8 has fields of its own in Unreal's widget classes, so no widget field is read at a fixed place: everything goes through
-/// the game's functions by name. The one value without a function to read it, the position, is looked for in memory, see
-/// <see cref="FindTranslation"/>.
-/// </para>
+/// Finds and changes the game's widgets, and remembers how the game had each changed one.
+/// <para>Tekken 8 has fields of its own in Unreal's widget classes, so everything goes through the game's functions by name.
+/// The position has no function to read it and is looked for in memory: see <see cref="FindTranslation"/>.</para>
 /// Game thread only.
 /// </summary>
 internal sealed unsafe class WidgetStore(Framework framework)
@@ -82,7 +78,6 @@ internal sealed unsafe class WidgetStore(Framework framework)
         return null;
     }
 
-    /// <summary>The widgets with this name, the ones on screen first.</summary>
     public List<Ref> Find(string name)
     {
         var objectName = new NameMatch(name);
@@ -221,7 +216,6 @@ internal sealed unsafe class WidgetStore(Framework framework)
         ApplyTranslation(widget.Object, new Translation(position.X + offset.X, position.Y + offset.Y));
     }
 
-    /// <summary>Puts a widget back to how the game had it.</summary>
     public void Reset(Ref widget)
     {
         if (!_changes.Remove(widget.Address, out var change) || change.Widget != widget || !IsAlive(widget))
@@ -240,8 +234,7 @@ internal sealed unsafe class WidgetStore(Framework framework)
         }
     }
 
-    /// <summary>Resets every widget that <paramref name="owner"/> was the last to change.</summary>
-    /// <summary>How many widgets <paramref name="owner"/> has changed and not reset.</summary>
+    /// <summary>How many widgets <paramref name="owner"/> was the last to change.</summary>
     public int CountOwnedBy(object owner) => _changes.Values.Count(c => c.Owner == owner);
 
     public void ResetAll(object owner)
@@ -306,15 +299,15 @@ internal sealed unsafe class WidgetStore(Framework framework)
             }
             else
             {
-                Logger.Info($"Widgets: the position is at +0x{_translationOffset:X}.");
+                Logger.Debug($"Widgets: the position is at +0x{_translationOffset:X}.");
             }
         }
 
         return _translationOffset == NotFound ? default : *(Translation*)(widget.Address + _translationOffset);
     }
 
-    /// <summary>Finds where a widget keeps its position: sets one that nothing else has through the game's function, sees where it
-    /// ended up, and puts the old one back. Nothing is drawn in between.</summary>
+    /// <summary>Finds where a widget keeps its position: sets one that nothing else has through the game's function, sees
+    /// where it ended up, and puts the old one back. Nothing is drawn in between.</summary>
     private int FindTranslation(UObject* widget)
     {
         var before = new Span<byte>(widget, SearchedWidgetBytes).ToArray();

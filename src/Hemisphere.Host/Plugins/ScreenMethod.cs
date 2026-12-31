@@ -59,7 +59,6 @@ internal sealed class ScreenMethod
         return found;
     }
 
-    /// <summary>Calls the method; an exception is logged against the plugin.</summary>
     public void Invoke(object instance, GameScreen screen, IPluginLog log)
     {
         try

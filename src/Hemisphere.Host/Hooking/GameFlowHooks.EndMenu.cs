@@ -10,17 +10,12 @@ namespace Hemisphere.Host.Hooking;
 
 /// <summary>
 /// The game's own menu at the end of a match, with the options a plugin left in it (<see cref="FinishedMatch.EndMenu"/>).
-/// <para>
-/// The game still opens, draws and runs the menu: the match end function calls Versus's menu function (+5C68FC0). The menu
-/// object (singleton at +9BE3150) asks a list provider for its option IDs, turns each into a text ID, and after a decide press
-/// handles the ID in its own fiber (+5FA5980). Those three calls go to small native functions (<see cref="BuildEndMenu"/>)
-/// that act like the game's while no edited menu is up.
-/// </para>
-/// <para>
-/// An option the plugin handles is held at the third call: the function waits in the fiber, with the menu on screen, until the
-/// scene update has run the bind (<see cref="UpdateEndMenu"/>). Then the menu either takes input again, as the game does when
-/// the player backs out of Quick Select, or it closes with an ID that Versus's menu function knows.
-/// </para>
+/// <para>The match end function calls Versus's menu function (+5C68FC0). The menu object (singleton at +9BE3150) asks a list
+/// provider for its option IDs, turns each into a text ID, and handles a picked ID in its own fiber (+5FA5980). Those three
+/// calls go to native functions (<see cref="BuildEndMenu"/>) that act like the game's while no edited menu is up.</para>
+/// <para>For an option with a bind, the third function waits in the fiber, with the menu on screen, until the scene update has
+/// run the bind (<see cref="UpdateEndMenu"/>). Then the menu takes input again, or closes with an ID that Versus's menu
+/// function knows.</para>
 /// </summary>
 internal sealed unsafe partial class GameFlowHooks
 {
@@ -111,7 +106,6 @@ internal sealed unsafe partial class GameFlowHooks
 
         public EndMenuOption[] Options { get; } = options;
 
-        /// <summary>The running bind; its result is false when it failed.</summary>
         public Task<bool>? Bind { get; set; }
 
         public int ReopenDelay { get; set; }
@@ -278,7 +272,7 @@ internal sealed unsafe partial class GameFlowHooks
         if (menu.Bind is null)
         {
             var option = menu.Options[picked - 1];
-            Logger.Info($"Custom mode '{session.Id}': '{option}' was picked on the end menu.");
+            Logger.Debug($"Custom mode '{session.Id}': '{option}' was picked on the end menu.");
             if (option.OnTriggered is null)
             {
                 menu.Match.End();

@@ -19,8 +19,9 @@ public sealed class OptionPageOptions
     /// <summary>Text shown at the bottom while the cursor is on the entry. Empty when not set.</summary>
     public HemisphereText? Description { get; init; }
 
-    /// <summary>The entry of the list this one goes just before, by its text key (<see cref="OptionTopKey"/>). When that entry is
-    /// not in the list, the entry goes at the end. Entries that go before the same one keep the order they were added in.</summary>
+    /// <summary>The entry of the list this one goes just before, by its text key (<see cref="OptionTopKey"/>). When that entry
+    /// is not in the list, the entry goes at the end. Entries that go before the same one keep the order they were added
+    /// in.</summary>
     public string InsertBefore { get; init; } = OptionTopKey.EndUserLicense;
 }
 
@@ -46,13 +47,11 @@ public interface IOptionPage
 /// <summary>A plugin's row on an Options page.</summary>
 public interface IOptionRow : IDisposable
 {
-    /// <summary>The value shown: the index in <see cref="OptionSelectionOptions.Values"/> or in the list's latest
-    /// <see cref="OptionListValues.Values"/>, or the gauge level (0 to 10, or 1 to 10 for a gauge of 10 steps). Setting it shows
-    /// at once and does not raise the row's handler. Always 0 for a button.</summary>
+    /// <summary>The index of the value shown, or the gauge level (0 to 10, or 1 to 10 for a gauge of 10 steps). Setting it
+    /// shows at once and does not raise the row's handler. Always 0 for a button.</summary>
     int Value { get; set; }
 
-    /// <summary>Whether the row can be used. A disabled row is greyed out, as the game greys out its own rows: the cursor still
-    /// reaches it and shows its description, but its value cannot be changed and a button cannot be chosen. Shows at once
+    /// <summary>Whether the row can be used. The cursor still reaches a disabled row and shows its description. Shows at once
     /// when its page is open. True unless set.</summary>
     bool Enabled { get; set; }
 }
@@ -91,8 +90,8 @@ public sealed class OptionSelectionOptions : OptionRowOptions
     /// last value and hides the arrow on that side, as the game's rows do. On, both arrows always show.</summary>
     public bool Wrap { get; init; }
 
-    /// <summary>Called on the game thread with the new index when the player changes the value. For a handler that awaits
-    /// something, use <see cref="OnChangedAsync"/>.</summary>
+    /// <summary>Called on the game thread with the new index when the player changes the value. To await something, use
+    /// <see cref="OnChangedAsync"/>.</summary>
     /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
     public Action<int>? OnChanged
     {
@@ -100,8 +99,8 @@ public sealed class OptionSelectionOptions : OptionRowOptions
         init => field = Handlers.CheckNotAsync(value, nameof(OnChangedAsync));
     }
 
-    /// <summary>As <see cref="OnChanged"/>, for a handler that awaits something. The page does not wait for it, so it can be called
-    /// again before it is done.</summary>
+    /// <summary>As <see cref="OnChanged"/>, for a handler that awaits something. The page does not wait for it, so it can be
+    /// called again before it is done.</summary>
     public Func<int, Task>? OnChangedAsync { get; init; }
 }
 
@@ -117,8 +116,8 @@ public sealed class OptionGaugeOptions : OptionRowOptions
     /// <summary>Level Restore Default Settings goes back to.</summary>
     public int DefaultValue { get; init; }
 
-    /// <summary>Called on the game thread with the new level when the player changes it. For a handler that awaits
-    /// something, use <see cref="OnChangedAsync"/>.</summary>
+    /// <summary>Called on the game thread with the new level when the player changes it. To await something, use
+    /// <see cref="OnChangedAsync"/>.</summary>
     /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
     public Action<int>? OnChanged
     {
@@ -126,8 +125,8 @@ public sealed class OptionGaugeOptions : OptionRowOptions
         init => field = Handlers.CheckNotAsync(value, nameof(OnChangedAsync));
     }
 
-    /// <summary>As <see cref="OnChanged"/>, for a handler that awaits something. The page does not wait for it, so it can be called
-    /// again before it is done.</summary>
+    /// <summary>As <see cref="OnChanged"/>, for a handler that awaits something. The page does not wait for it, so it can be
+    /// called again before it is done.</summary>
     public Func<int, Task>? OnChangedAsync { get; init; }
 }
 
@@ -139,14 +138,15 @@ public sealed class OptionListOptions : OptionRowOptions
     /// so the entries can change between openings; also once when the row is added.</summary>
     public required Func<OptionListValues> GetValues { get; init; }
 
-    /// <summary>Index of the entry shown first, when <see cref="GetValues"/> gives no <see cref="OptionListValues.Selected"/>.</summary>
+    /// <summary>Index of the entry shown first, when <see cref="GetValues"/> gives no
+    /// <see cref="OptionListValues.Selected"/>.</summary>
     public int Value { get; init; }
 
     /// <summary>Index of the entry Restore Default Settings goes back to.</summary>
     public int DefaultValue { get; init; }
 
-    /// <summary>Called on the game thread with the picked index when the player picks another entry. For a handler that awaits
-    /// something, use <see cref="OnChangedAsync"/>.</summary>
+    /// <summary>Called on the game thread with the picked index when the player picks another entry. To await something, use
+    /// <see cref="OnChangedAsync"/>.</summary>
     /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
     public Action<int>? OnChanged
     {
@@ -154,8 +154,8 @@ public sealed class OptionListOptions : OptionRowOptions
         init => field = Handlers.CheckNotAsync(value, nameof(OnChangedAsync));
     }
 
-    /// <summary>As <see cref="OnChanged"/>, for a handler that awaits something. The page does not wait for it, so it can be called
-    /// again before it is done.</summary>
+    /// <summary>As <see cref="OnChanged"/>, for a handler that awaits something. The page does not wait for it, so it can be
+    /// called again before it is done.</summary>
     public Func<int, Task>? OnChangedAsync { get; init; }
 }
 
@@ -173,7 +173,7 @@ public sealed class OptionListValues
 /// <summary>A row with no value that runs an action when chosen, like "Battle HUD Position Settings".</summary>
 public sealed class OptionButtonOptions : OptionRowOptions
 {
-    /// <summary>Called on the game thread when the player chooses the row. For a handler that awaits something, use
+    /// <summary>Called on the game thread when the player chooses the row. To await something, use
     /// <see cref="OnTriggeredAsync"/>.</summary>
     /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
     public Action? OnTriggered

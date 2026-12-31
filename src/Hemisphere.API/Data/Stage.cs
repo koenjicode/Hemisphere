@@ -11,10 +11,9 @@ public sealed class Stage : GameDataEntry
         _isUnlocked = isUnlocked;
     }
 
-    /// <summary>Whether stage select lets the player pick it. False for DLC they don't own, and on game versions Hemisphere
-    /// can't check it on.</summary>
-    /// <remarks>Asks the game each time. Early in startup it can be false for DLC the player owns, because the game has not
-    /// finished checking yet.</remarks>
+    /// <summary>Whether the player can pick it on stage select. False for DLC they don't own, and on game versions where
+    /// Hemisphere can't check.</summary>
+    /// <remarks>Early in startup it can be false for DLC the player owns.</remarks>
     /// <exception cref="InvalidOperationException">Not used on the game thread.</exception>
     public bool IsUnlocked => _isUnlocked();
 }

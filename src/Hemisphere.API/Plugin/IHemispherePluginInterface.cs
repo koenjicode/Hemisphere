@@ -3,13 +3,9 @@ using Hemisphere.IoC;
 
 namespace Hemisphere.Plugin;
 
-/// <summary>
-/// The plugin's own side of Hemisphere: who it is, where it lives and the keys it saves. Game services (log, framework, hooks,
-/// scanner, addresses) are not here: they are on <see cref="HemispherePlugin"/>, or requested with
-/// <see cref="PluginServiceAttribute"/> properties.
-/// </summary>
-/// <remarks>Each plugin gets its own instance: <see cref="HemispherePlugin.Plugin"/>. It is also passed to
-/// <see cref="IHemispherePlugin.Initialize"/> and can be requested like any other service.</remarks>
+/// <summary>The plugin itself: its name, its folder and the keys it saves.</summary>
+/// <remarks>Each plugin gets its own, as <see cref="HemispherePlugin.Plugin"/>, as the argument of
+/// <see cref="IHemispherePlugin.Initialize"/>, or requested like any other service.</remarks>
 public interface IHemispherePluginInterface : IServiceProvider
 {
     /// <summary>The plugin's name for players: <c>Name</c> in its project file, or <see cref="InternalName"/> without
@@ -22,23 +18,20 @@ public interface IHemispherePluginInterface : IServiceProvider
     /// <summary>Folder the plugin was loaded from (for config and data files).</summary>
     string Directory { get; }
 
-    /// <summary>
-    /// Opens the plugin's settings, when the player chooses Plugin Settings on the Hemisphere Plugins page. Set it in
-    /// <see cref="HemispherePlugin.OnLoad"/>; without it the plugin has no such option. It is usually a screen of the
-    /// plugin's own, which takes the page's place until it closes:
-    /// <code>Plugin.OpenSettings = () => Widgets.Show(new MySettingsScreen());</code>
-    /// </summary>
+    /// <summary>Opens the plugin's settings when the player chooses Plugin Settings on the Hemisphere Plugins page. Set it in
+    /// <see cref="HemispherePlugin.OnLoad"/>; without it the plugin has no such option. It usually shows a screen of the
+    /// plugin:
+    /// <code>Plugin.OpenSettings = () => Widgets.Show(new MySettingsScreen());</code></summary>
     /// <remarks>Called on the game thread. The page takes no buttons until the task completes. For rows like the game's own
-    /// options, add a page with <see cref="Services.IOptionsMenu.AddSettingsPage"/> instead; it is used before this one wherever it can open.</remarks>
+    /// options, use <see cref="Services.IOptionsMenu.AddSettingsPage"/>, which goes before this one wherever it can
+    /// open.</remarks>
     Func<Task>? OpenSettings { get; set; }
 
-    /// <summary>
-    /// Saves a value under a key, replacing the one it had. Keys belong to this plugin, so other plugins can use the same
-    /// names, and they are kept between game starts, in <c>keys.json</c> in the plugin's folder.
-    /// </summary>
+    /// <summary>Saves a value under a key, replacing the one it had. Keys belong to this plugin and are kept between game
+    /// starts, in <c>keys.json</c> in its folder.</summary>
     /// <param name="key">The key's name. Upper and lower case are different keys.</param>
-    /// <param name="value">Anything that can be written as JSON: numbers, text, bools, enums, lists, or a class or record
-    /// of your own. It is copied, so set the key again after changing an object.</param>
+    /// <param name="value">Anything that can be written as JSON: numbers, text, bools, enums, lists, or a class or record of
+    /// your own. It is copied, so set the key again after changing an object.</param>
     /// <remarks>Every change is written to disk right away, so don't call this each frame with a changing value.</remarks>
     void SetKey<T>(string key, T value) where T : notnull;
 

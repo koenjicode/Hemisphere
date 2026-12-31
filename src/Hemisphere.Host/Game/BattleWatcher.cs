@@ -3,10 +3,8 @@ using PolarisStructs.Tekken.Battle;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>
-/// Turns the state of the battle after each simulated frame into <see cref="Battle"/>'s start, end, intro, round and K.O. events. Each
-/// is raised once, also when rollback goes back a few frames and simulates them again. Game thread only.
-/// </summary>
+/// <summary>Turns the state after each simulated frame into <see cref="Battle"/>'s start, end, intro, round and K.O. events,
+/// each raised once despite rollback. Game thread only.</summary>
 internal static unsafe class BattleWatcher
 {
     // Rollback goes back fewer frames than this; a new intro or round starts at frame 1.
@@ -31,7 +29,6 @@ internal static unsafe class BattleWatcher
     /// <summary>Health of a player when it was last fighting, in percent of its max.</summary>
     public static float GetHealth(int player) => Healths[player];
 
-    /// <summary>Called after each simulated battle frame.</summary>
     public static void Update()
     {
         var battle = BattleModule.Instance();

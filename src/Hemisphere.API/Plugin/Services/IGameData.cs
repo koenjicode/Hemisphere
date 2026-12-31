@@ -2,8 +2,7 @@ using Hemisphere.Data;
 
 namespace Hemisphere.Plugin.Services;
 
-/// <summary>The game's fighters and stages, read from its own data while it runs. What a game update adds is in the lists
-/// without an update of Hemisphere.</summary>
+/// <summary>The game's fighters and stages, read from its own data, so new ones from a game update are included.</summary>
 /// <example><code>
 /// var jin = GameData.Fighters["ANT"];
 /// var arena = GameData.Stages["Arena"];

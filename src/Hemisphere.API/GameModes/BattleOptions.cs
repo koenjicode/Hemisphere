@@ -16,19 +16,16 @@ public sealed record BattleFighter
     /// <summary>The saved customize slot to load, or -1 (the default) for none.</summary>
     public int CustomizeSlot { get; init; } = -1;
 
-    /// <summary>The CPU difficulty, 0 (lowest) to 4 (highest), in the order character select lists them. Null (the
-    /// default) keeps the level of the last match, or 2 when there is none. Ignored when the CPU doesn't play this
-    /// fighter.</summary>
+    /// <summary>The CPU difficulty, 0 (lowest) to 4 (highest), as character select lists them. Null keeps the level of the last
+    /// match, or 2 when there is none. Ignored when a player controls this fighter.</summary>
     public int? CpuLevel { get; init; }
 
     /// <summary>The fighter's max health, from 1 to 1000; other values are clamped. Null (the default) is the game's
     /// normal 190. The game still adds the bonus some fighters have.</summary>
     public int? MaxHealth { get; init; }
 
-    /// <summary>The health the fighter starts with, in percent of the max, from 1 to 100; other values are clamped. Null
-    /// (the default) is full health.</summary>
-    /// <remarks>The game applies it at the start of every round, not only the first. Starting low enough also starts the
-    /// fighter in Rage, as the game turns that on by health.</remarks>
+    /// <summary>The health the fighter starts every round with, in percent, clamped to 1 to 100. Null is full health.</summary>
+    /// <remarks>Starting low enough also starts the fighter in Rage.</remarks>
     public float? StartHealth { get; init; }
 }
 
@@ -39,10 +36,9 @@ public sealed class BattleOptions
     /// <see cref="GameMode.Versus"/> from the main menu.</summary>
     public GameMode? Mode { get; init; }
 
-    /// <summary>Who plays each side; together with <see cref="Mode"/> it picks the game mode, which sets up who
-    /// controls the players. Null (the default) keeps the running type when the mode stays the same, and is
-    /// <see cref="VersusType.PlayerVsCpu"/> otherwise. Tekken Ball has no <see cref="VersusType.CpuVsCpu"/>; Practice
-    /// ignores this.</summary>
+    /// <summary>Who plays each side. Null keeps the running type when the mode stays the same, and is
+    /// <see cref="VersusType.PlayerVsCpu"/> otherwise. Tekken Ball has no <see cref="VersusType.CpuVsCpu"/>; Practice ignores
+    /// this.</summary>
     public VersusType? Type { get; init; }
 
     /// <summary>1P's fighter (the local user, the player character select's cursor belongs to).</summary>

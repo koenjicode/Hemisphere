@@ -6,7 +6,6 @@ namespace Hemisphere.Host.Framework;
 /// not when the plugin hands it over, so the text follows the game's language.</summary>
 internal static class HemisphereTextExtensions
 {
-    /// <summary>The text in the game's current language; null when <paramref name="text"/> is null.</summary>
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(text))]
     public static string? Resolve(this HemisphereText? text) =>
         text?.Resolve(Game.CurrentLanguage, GameText.Find);

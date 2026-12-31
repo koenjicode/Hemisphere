@@ -1,11 +1,7 @@
 namespace ApiTest;
 
-/// <summary>
-/// A plugin screen on a widget that is not the game's: <c>WBP_UI_TextTest</c>, from <c>HemispherePakContent</c> in the game's
-/// <c>Paks/Mods</c> folder. It has one text, and its <c>RandomText</c> function puts a random line from a list in it: the top
-/// face button (Triangle, Y) calls it. The same line can come up twice in a row. Its entrance animation is its own, from its
-/// <c>Event Construct</c>; its closing one is its <c>PlayAnimOut</c> function.
-/// </summary>
+/// <summary>A plugin screen on <c>WBP_UI_TextTest</c>, from <c>HemispherePakContent</c> in the game's <c>Paks/Mods</c> folder.
+/// The top face button calls its <c>RandomText</c> function, which can pick the same line twice in a row.</summary>
 internal sealed class TextTestScreen(IPluginLog log) : PluginScreen<int>
 {
     private int _calls;

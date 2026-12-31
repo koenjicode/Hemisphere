@@ -11,31 +11,22 @@ using Reloaded.Hooks.Definitions.X64;
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
-/// Host-wide hooks behind <see cref="IMainMenu"/>.
+/// The host side of <see cref="IMainMenu"/>.
 /// <list type="bullet">
-/// <item>After the game builds the main menu tree (every time the main menu opens), every registered entry is added
-/// as a real item: a node in the controller's item map plus its id in the target menu's item list. The game then
-/// draws it, moves the cursor over it and decides it like any of its own items.</item>
-/// <item>When an item is decided, the game runs its action, a <c>std::function</c>. Hemisphere's items have one of its
-/// own: it raises the entry's <see cref="IMainMenuItem.Triggered"/> and reports success without a mode change, so the
-/// menu stays put. When the entry needs a connection that is not there, it goes on to the action of the game's own
-/// online items instead, which shows the "Online Mode" message and offers to log in.</item>
-/// <item>After every cursor move the game updates the description line. That call tells which item the cursor is on;
-/// when it arrives on one of Hemisphere's, the next engine tick raises <see cref="IMainMenuItem.Hovered"/>.</item>
-/// <item>Plugin tabs (<see cref="IMainMenu.AddTab(Hemisphere.Utility.HemisphereText)"/>) are added the same way, as a menu node plus their id at the
-/// end of the controller's tab list, in creation order and only while an entry is in them: the game expects every
-/// tab to have items.</item>
-/// <item>Bottom bar buttons (<see cref="IMainMenu.AddShortcut"/>, the game's "shortcuts") are items too: their id goes
-/// into the controller's shortcut list instead of a menu's item list, before Quit unless placed after another
-/// button. The game sends unknown shortcut ids to the widget with the News icon.</item>
-/// <item>After the menu is built, and again once the game has connected, the game sets which items are available with
-/// and without a connection. In the Online tab it does that for every item in the list, so each time it has, the
-/// entries get their own state back.</item>
+/// <item>After the game builds the main menu tree (every time the menu opens), each entry is added as a real item: a node in
+/// the controller's item map plus its id in the target menu's item list. Tabs and bottom bar buttons (the game's "shortcuts")
+/// work the same way, with their id in the tab or shortcut list.</item>
+/// <item>Choosing an item runs its action, a <c>std::function</c>. Hemisphere's raises the entry's event and reports success
+/// without a mode change, so the menu stays. An entry that needs a missing connection goes on to the action of the game's own
+/// online items.</item>
+/// <item>The game updates the description line after every cursor move. That call tells which item the cursor is on, for
+/// <see cref="IMainMenuItem.Hovered"/> on the next engine tick.</item>
+/// <item>After the menu is built, and again once the game has connected, the game sets which items are available. In the
+/// Online tab it does that for every item, so the entries get their own state back each time.</item>
 /// <item>Items and tabs only carry text ids (<c>HEMI_MENU_&lt;id&gt;</c>, <c>HEMI_MENU_&lt;id&gt;_DESC</c>,
-/// <c>HEMI_TAB_&lt;id&gt;</c>); when the game looks one up, the result is replaced with the entry's label or
-/// description, or the tab's title.</item>
+/// <c>HEMI_TAB_&lt;id&gt;</c>), which the text lookup hook resolves.</item>
 /// </list>
-/// Layouts below are from static analysis of the game build with PE timestamp 1794591136.
+/// Layouts are from the game build with PE timestamp 1794591136.
 /// </summary>
 internal sealed unsafe class MainMenuHooks
 {
@@ -51,8 +42,8 @@ internal sealed unsafe class MainMenuHooks
     private const string DescriptionSuffix = "_DESC";
 
     // Main menu controller.
-    private const int FocusOffset = 0x8C;    // int: what the cursor is in (0 = menu, 1 = bottom bar, 2 and 3 = panels)
-    private const int MenuStackOffset = 0xB0; // std::vector<MenuDef*>*: the open tab and its sub menus, last is current
+    internal const int FocusOffset = 0x8C;    // int: what the cursor is in (0 = menu, 1 = bottom bar, 2 and 3 = panels)
+    internal const int MenuStackOffset = 0xB0; // std::vector<MenuDef*>*: the open tab and its sub menus, last is current
     private const int ShortcutCursorOffset = 0x13C; // int: cursor index in the bottom bar
     private const int TabIdsOffset = 0xD0;   // std::vector<int>: menu ids of the tabs, in order
     private const int ShortcutIdsOffset = 0x148; // std::vector<int>: item ids of the bottom bar, in order
@@ -62,10 +53,9 @@ internal sealed unsafe class MainMenuHooks
     private const int MenuMapOffset = 0x128; // std::map<int, MenuDef>
     private const int ItemMapOffset = 0x188; // std::map<int, ItemDef>
 
-    // Main menu controller: what was picked. When an item with a next mode is chosen, the controller copies the
-    // item's mode, parameter and two flags here and sets Decided; its loop then plays the exit (the Assist Setting
-    // prompt the flag asks for, closing the menu), sets Finished, and the main menu scene turns mode + parameter into the next
-    // game mode (Versus 6 with 1 / 2 / 3 = the three versus modes).
+    // Main menu controller: what was picked. Choosing an item with a next mode copies its mode, parameter and two flags here
+    // and sets Decided. The controller's loop then plays the exit and sets Finished, and the main menu scene turns mode +
+    // parameter into the next game mode (Versus 6 with 1 / 2 / 3 = the three versus modes).
     private const int ControllerNextMode = 0x30;   // int
     private const int ControllerNextParam = 0x34;  // int
     private const int ControllerFinished = 0x38;   // bool: the menu loop has ended
@@ -100,9 +90,8 @@ internal sealed unsafe class MainMenuHooks
     // Status bits the game requires before it treats the player as online.
     private const uint OnlineStatusBits = 0x154F;
 
-    // What an item gets before the game's online action runs for it without a connection. The action picks the place to go
-    // to after logging in by these; this pair's is the main menu. When the player agrees to log in, the action changes
-    // the parameter to the one for the title sequence, which logs in; otherwise it refuses and the menu stays.
+    // The online action picks where to go after logging in by an item's mode and parameter; this pair is the main menu. When
+    // the player agrees to log in, the action changes the parameter to the title sequence's, which logs in.
     private const int LogInMode = 4;
     private const int LogInParam = 0xB;
 
@@ -298,7 +287,7 @@ internal sealed unsafe class MainMenuHooks
             Logger.Warning("No main menu online lock hook: the game decides which entries in the Online tab are enabled.");
         }
 
-        Logger.Info("Main menu hooks installed.");
+        Logger.Debug("Main menu hooks installed.");
     }
 
     /// <summary>Lets another host service resolve its own text ids, <paramref name="prefix"/> followed by an int id,
@@ -476,11 +465,9 @@ internal sealed unsafe class MainMenuHooks
         }
     }
 
-    /// <summary>
-    /// The game is about to put the player back where the last menu closed, by index: the tab, then the cursors. A plugin that was
-    /// turned off or on meanwhile can have changed what is there. This finds the same tab and item again; when the tab is gone
-    /// the last one is opened, and when the item is gone the cursor stays within the list.
-    /// </summary>
+    /// <summary>The game is about to put the player back where the last menu closed, by index. A plugin that was turned off or
+    /// on meanwhile can have changed what is there, so this finds the same tab and item again. When the tab is gone the last
+    /// one opens, and when the item is gone the cursor stays within the list.</summary>
     private void CorrectSavedPosition(nint controller)
     {
         var (oldTabs, oldShortcuts) = (_shownTabs, _shownShortcuts);
@@ -519,7 +506,7 @@ internal sealed unsafe class MainMenuHooks
         if (index != saved)
         {
             *(int*)(_savedPosition + SavedTab) = index;
-            Logger.Info($"Main menu: tab {saved} {(isGone ? "is gone" : "has moved")}, opening tab {index}.");
+            Logger.Debug($"Main menu: tab {saved} {(isGone ? "is gone" : "has moved")}, opening tab {index}.");
         }
 
         // The cursors: one, or two in a sub menu. There are none before the first menu has closed.
@@ -631,12 +618,10 @@ internal sealed unsafe class MainMenuHooks
         }
     }
 
-    /// <summary>
-    /// The menu widget hears what was chosen, and the stage starts its wipe (every tab item but music, and only Tekken Shop
-    /// on the bottom bar). For a plugin entry, this is where its <see cref="MainMenuEntry.Transition"/> changes that: the
-    /// wipe is stopped before it shows, or started for a bottom bar button. Runs inside the menu's fiber, where managed code
-    /// must not throw.
-    /// </summary>
+    /// <summary>The menu widget hears what was chosen, and the stage starts its wipe (every tab item but music, and only
+    /// Tekken Shop on the bottom bar). For a plugin entry, its <see cref="MainMenuEntry.Transition"/> stops that wipe before
+    /// it shows, or starts it for a bottom bar button. Runs inside the menu's fiber, where managed code must not
+    /// throw.</summary>
     private void OnNotifyDecide(nint controller)
     {
         _notifyDecide!.Original(controller);
@@ -807,13 +792,10 @@ internal sealed unsafe class MainMenuHooks
     public static bool IsLeaving(nint controller) =>
         controller == 0 || *(byte*)(controller + ControllerFinished) != 0 || *(byte*)(controller + ControllerDecided) != 0;
 
-    /// <summary>
-    /// Makes the main menu leave with this next mode and parameter, the same writes the controller makes after the
-    /// player chooses an item: its loop then plays the exit (with the Assist Setting prompt when
-    /// <paramref name="assistSetting"/> is true, the game's own item value when null) and closes the menu, and the main
-    /// menu scene turns mode + parameter into the next game mode. Call on the game thread, and only while the main
-    /// menu scene runs (the controller is only alive then). False when the menu has already made its choice.
-    /// </summary>
+    /// <summary>Makes the main menu leave with this next mode and parameter, with the writes the controller makes after the
+    /// player chooses an item. <paramref name="assistSetting"/> null uses the game's own item value. Call on the game thread,
+    /// and only while the main menu scene runs, as the controller is only alive then. False when the menu has already made its
+    /// choice.</summary>
     public bool TryDecide(int mode, int param, bool? assistSetting)
     {
         var controller = Volatile.Read(ref _controller);
@@ -846,11 +828,9 @@ internal sealed unsafe class MainMenuHooks
         return true;
     }
 
-    /// <summary>
-    /// Creates <see cref="_itemAction"/>: a <c>std::function</c> implementation whose call operator runs
-    /// <see cref="OnItemAction"/> and, when that returns 0, jumps to the game's online action. The prompts wait inside the
-    /// menu's fiber, so no managed code may be on the stack by then.
-    /// </summary>
+    /// <summary>Creates <see cref="_itemAction"/>: a <c>std::function</c> implementation that runs <see cref="OnItemAction"/>
+    /// and, when that returns 0, jumps to the game's online action. That waits inside the menu's fiber, so no managed code may
+    /// be on the stack by then.</summary>
     private bool CreateItemAction(nint near, nint runOnlineAction)
     {
         const int size = 0xA8;
@@ -949,20 +929,7 @@ internal sealed unsafe class MainMenuHooks
                 // This runs in the menu's fiber, where plugin code isn't safe: the handlers run on the next frame. Modals they
                 // ask for (also after an await) still hold this menu's fiber, as from a menu action.
                 var menuFiber = Modals?.CurrentFiber ?? 0;
-                _framework!.RunOnGameThread(() =>
-                {
-                    try
-                    {
-                        RaiseTriggered(entry, menuFiber);
-                    }
-                    finally
-                    {
-                        if (wiped is not null && Overlay is { } overlay)
-                        {
-                            Wipe?.UncoverAfter(wiped, overlay, () => IsLeaving(Controller));
-                        }
-                    }
-                });
+                _framework!.RunOnGameThread(() => RunTriggered(entry, menuFiber, wiped));
                 return 1;
             }
 
@@ -990,6 +957,22 @@ internal sealed unsafe class MainMenuHooks
         }
     }
 
+    /// <summary>Runs the handlers. <paramref name="wiped"/> is the entry when its wipe covers the scene, which is then uncovered.</summary>
+    private void RunTriggered(MainMenuEntry entry, nint menuFiber, MainMenuEntry? wiped)
+    {
+        try
+        {
+            RaiseTriggered(entry, menuFiber);
+        }
+        finally
+        {
+            if (wiped is not null && Overlay is { } overlay)
+            {
+                Wipe?.UncoverAfter(wiped, overlay, () => IsLeaving(Controller));
+            }
+        }
+    }
+
     private byte OnTextLookup(nint manager, ulong hash, nint textId, nint text)
     {
         // The game frees the id string, so read it before calling the original.
@@ -1011,7 +994,7 @@ internal sealed unsafe class MainMenuHooks
         var result = _textLookup!.Original(manager, hash, textId, text);
         if (titledTab != 0)
         {
-            Logger.Info($"Main menu tab {titledTab} is titled '{ReadText(text)}'.");
+            Logger.Debug($"Main menu tab {titledTab} is titled '{ReadText(text)}'.");
         }
 
         if (!ours && replaced is null)
@@ -1195,9 +1178,12 @@ internal sealed unsafe class MainMenuHooks
         var items = controller + ItemMapOffset;
         if (logMenus)
         {
-            LogMenus(menus, items);
-            ExpectTabTitles(controller + TabIdsOffset, menus);
-            LogShortcuts(controller + ShortcutIdsOffset, items);
+            if (Logger.IsDebugEnabled)
+            {
+                LogMenus(menus, items);
+                ExpectTabTitles(controller + TabIdsOffset, menus);
+                LogShortcuts(controller + ShortcutIdsOffset, items);
+            }
         }
 
         // Tabs in creation order (ascending id), each only if an entry is in it.
@@ -1430,7 +1416,7 @@ internal sealed unsafe class MainMenuHooks
     /// <summary>Logs every menu id with its title and items once, so plugin authors can pick a menu id.</summary>
     private static void LogMenus(nint menus, nint items)
     {
-        Logger.Info("Main menus (menu id: title text id: item id = label text id):");
+        Logger.Debug("Main menus (menu id: title text id: item id = label text id):");
         Walk(*(nint*)(*(nint*)menus + NodeParent), node =>
         {
             var menu = node + NodeValue;
@@ -1445,7 +1431,7 @@ internal sealed unsafe class MainMenuHooks
                 list.Add($"{*p} = {label}");
             }
 
-            Logger.Info($"  {*(int*)(node + NodeKey)}: {title}: {string.Join(", ", list)}");
+            Logger.Debug($"  {*(int*)(node + NodeKey)}: {title}: {string.Join(", ", list)}");
         });
     }
 
@@ -1480,7 +1466,7 @@ internal sealed unsafe class MainMenuHooks
             list.Add($"{*p} = {label}");
         }
 
-        Logger.Info($"Main menu bottom bar (item id = label text id): {string.Join(", ", list)}");
+        Logger.Debug($"Main menu bottom bar (item id = label text id): {string.Join(", ", list)}");
     }
 
     /// <summary>In-order walk of an MSVC tree from <paramref name="node"/>.</summary>

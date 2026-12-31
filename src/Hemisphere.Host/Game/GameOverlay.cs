@@ -3,11 +3,9 @@ using Hemisphere.Host.Hooking;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>
-/// What the game's lists and plugin screens have in common when Hemisphere opens them on top of a screen (<see cref="QuickSelectLists"/>,
-/// <see cref="PluginScreens"/>): one at a time, the screen below takes no input, and the Practice menu hides. Their work runs on
-/// the engine tick, not in the fiber of the screen that asked. Game thread only.
-/// </summary>
+/// <summary>What <see cref="QuickSelectLists"/> and <see cref="PluginScreens"/> share: one at a time, the screen below takes no
+/// input, and the Practice menu hides. They run on the engine tick, not in the fiber of the screen that asked. Game thread
+/// only.</summary>
 internal sealed class GameOverlay(Framework framework, ModalHooks modals, Func<GameScreen> screen)
 {
     private const int UnblockDelayTicks = 2; // so the press that closed the list doesn't reach the screen
@@ -21,7 +19,8 @@ internal sealed class GameOverlay(Framework framework, ModalHooks modals, Func<G
     /// <summary>Raised once the list has closed.</summary>
     public event Action? Closed;
 
-    /// <summary>Runs a list. <paramref name="run"/> opens it, and has taken it off the screen when its task completes.</summary>
+    /// <summary>Runs a list. <paramref name="run"/> opens it, and has taken it off the screen when its task
+    /// completes.</summary>
     public Task<T> Show<T>(Func<Session, Task<T>> run, CancellationToken cancellation)
     {
         if (IsOpen)

@@ -2,9 +2,8 @@ using PolarisStructs.Tekken.Battle;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>Works out from the battle's frames when a round starts: on the first frame after the game has set it up, which puts the
-/// fighters back in their places and fills their health; and when they can move. Each happens once per round, also when rollback goes
-/// back over it.</summary>
+/// <summary>Works out from the battle's frames when a round starts, on the first frame after the game has put the fighters
+/// back in their places, and when they can move. Each happens once per round, despite rollback.</summary>
 internal sealed class RoundTracker
 {
     // Rollback goes back fewer frames than this; an intro and a round call start at frame 1.
@@ -41,7 +40,8 @@ internal sealed class RoundTracker
 
         var isStarted = mode switch
         {
-            // The same number again is a restart when that round has been fought. Rollback from "Fight" goes back to the call's end.
+            // The same number again is a restart when that round has been fought. Rollback from "Fight" goes back to the
+            // call's end.
             BattleModule.ModeRoundCall => round != Round || (_isFought && number < RollbackFrames),
 
             // Rounds without a call. A lower number is the round before, which rollback went back to.

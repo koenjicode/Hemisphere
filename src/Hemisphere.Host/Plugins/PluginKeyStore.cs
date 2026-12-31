@@ -5,10 +5,8 @@ using Hemisphere.Host.Logging;
 
 namespace Hemisphere.Host.Plugins;
 
-/// <summary>
-/// The saved keys of one plugin folder, shared by all plugin classes in it. Loaded on first use and written on every
-/// change. Thread-safe.
-/// </summary>
+/// <summary>The saved keys of one plugin folder, shared by all plugin classes in it. Loaded on first use and written on every
+/// change. Thread-safe.</summary>
 internal sealed class PluginKeyStore(string path)
 {
     // One set of options per store, not a static one: System.Text.Json caches metadata for every type it

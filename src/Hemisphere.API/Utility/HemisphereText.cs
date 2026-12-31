@@ -3,10 +3,9 @@ using Hemisphere.Data;
 
 namespace Hemisphere.Utility;
 
-/// <summary>Text in one or more languages. Hemisphere picks the game's language each time it shows the text, so the text
-/// follows the game when its language changes.</summary>
-/// <remarks>A string converts to this as English text. Changes to <see cref="Entries"/> show the next time the game draws
-/// the text.</remarks>
+/// <summary>Text in one or more languages. Hemisphere picks the game's language each time it shows the text.</summary>
+/// <remarks>A string converts to this as English text. Changes to <see cref="Entries"/> show the next time the game draws the
+/// text.</remarks>
 public sealed class HemisphereText
 {
     public Dictionary<GameLanguage, string> Entries { get; init; } = [];
@@ -24,7 +23,7 @@ public sealed class HemisphereText
     {
     }
 
-    /// <summary>The game's own text for <paramref name="key"/>, in the game's language at the time it shows.</summary>
+    /// <summary>The game's own text for <paramref name="key"/>, in the game's language.</summary>
     /// <param name="key">A game text key, such as <c>TEXT_000_UI_COMMON_008</c> ("OK").</param>
     /// <param name="fallback">Shown when the game has no text for the key; <c>HEMI_TEXT_ERROR</c> when null.</param>
     public static HemisphereText Game(string key, HemisphereText? fallback = null)
@@ -33,10 +32,9 @@ public sealed class HemisphereText
         return new HemisphereText { GameKey = key, _fallback = fallback };
     }
 
-    /// <summary>Text built from a format, such as <c>"{0} (Hard)"</c>, filled with other texts. Every part follows
-    /// the game's language when it shows.</summary>
-    /// <param name="format">A composite format string, as for <see cref="string.Format(string, object?[])"/>; it can
-    /// have its own translations.</param>
+    /// <summary>Text built from a format, such as <c>"{0} (Hard)"</c>, filled with other texts.</summary>
+    /// <param name="format">A composite format string, as for <see cref="string.Format(string, object?[])"/>; it can have its
+    /// own translations.</param>
     /// <param name="arguments">The texts for <c>{0}</c>, <c>{1}</c> and so on.</param>
     public static HemisphereText Format(HemisphereText format, params HemisphereText[] arguments)
     {
@@ -105,12 +103,10 @@ public sealed class HemisphereText
         return Entries.ContainsKey(GameLanguage.English);
     }
 
-    /// <summary>
-    /// Retrieves the stored text for a specified language if available.
-    /// </summary>
-    /// <param name="language"></param>
-    /// <returns></returns>
-    /// <exception cref="Exception"></exception>
+    /// <summary>The text for <paramref name="language"/>, or else the English one, in upper case for languages with another
+    /// script.</summary>
+    /// <returns><c>HEMI_TEXT_ERROR</c> when there is neither.</returns>
+    /// <exception cref="Exception">There are no entries.</exception>
     public string GetText(GameLanguage language)
     {
         if (Entries.Count <= 0)
@@ -118,10 +114,6 @@ public sealed class HemisphereText
             throw new Exception("No entries found.");
         }
 
-        // If the text is found for the supported language, return it.
-        // If the text is not found, check if there's english text present.
-        // If english text is present, check what language the game was trying to set, if it's a language that should represent english test in upper case, then upper case it.
-        // If english text is not found, return Error and log it.
 
         if (Entries.GetValueOrDefault(language) is { } languageText)
         {

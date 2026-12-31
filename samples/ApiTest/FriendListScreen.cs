@@ -1,13 +1,9 @@
 namespace ApiTest;
 
-/// <summary>
-/// A plugin screen on the game's Player Match friend list, <c>WBP_UI_PM_FriendList</c>. That widget is only a wrapper: its
-/// <c>Show</c> creates the Community friend list (<c>WBP_UI_Lobby_Friend_List</c>, kept in its <c>friendList</c> variable),
-/// adds it to the screen and runs it, and its <c>HasClosed</c> turns true once that list has gone. The list fills itself from
-/// the game's online lobby data, so offline it may be empty. Its parts are logged, to see what a plugin list could reuse.
-/// The list reads the buttons itself, also back: that closes its sub menu first, waits for its invite modal, and only then
-/// closes the list. So this screen leaves back to it and closes when the list has.
-/// </summary>
+/// <summary>A plugin screen on the game's Player Match friend list, <c>WBP_UI_PM_FriendList</c>. That widget is a wrapper: its
+/// <c>Show</c> creates the Community friend list and keeps it in <c>friendList</c>, and <c>HasClosed</c> turns true once that
+/// list has gone. The list reads the buttons itself, also back, so this screen closes when the list has. Offline it may be
+/// empty.</summary>
 internal sealed class FriendListScreen(IPluginLog log, IWidgets widgets) : PluginScreen<bool>
 {
     private IWidget? _list;

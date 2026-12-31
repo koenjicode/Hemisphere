@@ -13,15 +13,11 @@ using PauseMenuObject = PolarisStructs.Tekken.Flow.PauseMenu;
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
-/// Videos of a custom mode (<see cref="ModeContext.PlayVideo"/>). The game has no screen for them: story mode shows its videos
-/// on top of the battle scene. Here the sequence is held, as between two screens, while <see cref="RunVideo"/> plays the video
-/// on the engine tick.
-/// <para>
-/// The game's pause menu belongs to a battle, which there is none of here, so the video gets a menu object of its own, the way
-/// Arcade Quest makes one for its videos. The menu waits inside a fiber while it is open. A native function opens it in one of the
-/// game's tasks (<see cref="BuildVideoMenu"/>). Options run through the same native action as in a battle.
-/// Without that menu the options show in the game's list dialog.
-/// </para>
+/// Videos of a custom mode (<see cref="ModeContext.PlayVideo"/>). The game has no screen for them, so the sequence is held, as
+/// between two screens, while <see cref="RunVideo"/> plays the video on the engine tick.
+/// <para>The game's pause menu belongs to a battle, so the video gets a menu object of its own, as in Arcade Quest. It waits
+/// inside a fiber while it is open, so a native function opens it in one of the game's tasks (<see cref="BuildVideoMenu"/>).
+/// Without that menu the options show in the game's list dialog.</para>
 /// </summary>
 internal sealed partial class GameFlowHooks
 {
@@ -157,59 +153,61 @@ internal sealed partial class GameFlowHooks
                 FadeVideo(isShown: true);
             }
 
-            isRestart = false;
-            Logger.Info($"Custom mode '{session.Id}': playing the video '{step.Path}'.");
-            while (!isRestart)
+            Logger.Debug($"Custom mode '{session.Id}': playing the video '{step.Path}'.");
+            var action = await WatchVideo(session, step, video, menu, isMenuReady);
+            if (action != PauseAction.Restart)
             {
-                await _framework!.DelayTicks(1, CancellationToken.None);
-                if (!IsVideoWanted(session, step))
-                {
-                    return false;
-                }
+                return action == PauseAction.MainMenu;
+            }
 
-                if (video.Status is VideoStatus.Stopped or VideoStatus.Ended or VideoStatus.Failed || video.IsAtEnd)
-                {
-                    Logger.Info($"Custom mode '{session.Id}': the video is over ({video.Status}).");
-                    return false;
-                }
+            isRestart = true;
+            if (step.Setup.BGM is not null)
+            {
+                EndVideoMusic(step); // before the video loads again, so that the same song starts over
+            }
+        }
+    }
 
-                if (menu.Count == 0 || !_pad!.Current.IsPressed(PadButtons.SpecialRight))
-                {
-                    continue;
-                }
+    /// <summary>Waits until the video is over or the player leaves it from the pause menu.</summary>
+    /// <returns>What to do now: end the video, restart it, or leave for the main menu.</returns>
+    private async Task<PauseAction> WatchVideo(ModeSession session, ModeStep.Video step, VideoPlayer video, PauseMenu menu, bool isMenuReady)
+    {
+        while (true)
+        {
+            await _framework!.DelayTicks(1, CancellationToken.None);
+            if (!IsVideoWanted(session, step))
+            {
+                return PauseAction.End;
+            }
 
-                video.Pause(true);
-                _music!.Pause(step);
-                var action = await PauseVideo(session, step, menu, isMenuReady);
-                if (!IsVideoWanted(session, step))
-                {
-                    return false;
-                }
+            if (video.Status is VideoStatus.Stopped or VideoStatus.Ended or VideoStatus.Failed || video.IsAtEnd)
+            {
+                Logger.Debug($"Custom mode '{session.Id}': the video is over ({video.Status}).");
+                return PauseAction.End;
+            }
 
-                switch (action)
-                {
-                    case PauseAction.End:
-                        Logger.Info($"Custom mode '{session.Id}': the video was skipped.");
-                        return false;
-                    case PauseAction.MainMenu:
-                        return true;
-                    case PauseAction.Restart:
-                        isRestart = true;
-                        if (step.Setup.BGM is not null)
-                        {
-                            EndVideoMusic(step); // before the video loads again, so that the same song starts over
-                        }
+            if (menu.Count == 0 || !_pad!.Current.IsPressed(PadButtons.SpecialRight))
+            {
+                continue;
+            }
 
-                        break;
-                    default:
-                        video.Pause(false);
-                        if (step.Setup.BGM is not null)
-                        {
-                            _music.Resume(step);
-                        }
+            video.Pause(true);
+            _music!.Pause(step);
+            var action = await PauseVideo(session, step, menu, isMenuReady);
+            if (!IsVideoWanted(session, step))
+            {
+                return PauseAction.End;
+            }
 
-                        break;
-                }
+            if (action is PauseAction.End or PauseAction.MainMenu or PauseAction.Restart)
+            {
+                return action;
+            }
+
+            video.Pause(false);
+            if (step.Setup.BGM is not null)
+            {
+                _music.Resume(step);
             }
         }
     }
@@ -333,13 +331,14 @@ internal sealed partial class GameFlowHooks
             return PauseAction.Resume;
         }
 
-        Logger.Info($"Custom mode '{session.Id}': the video is paused, with {string.Join(", ", options.Select(static o => $"'{o}'"))}.");
+        Logger.Debug($"Custom mode '{session.Id}': the video is paused, with {string.Join(", ", options.Select(static o => $"'{o}'"))}.");
         return isMenuReady && OpenVideoMenu(ref options)
             ? await WaitForVideoMenu(session, step, options)
             : await ShowVideoDialog(session, step, options);
     }
 
-    /// <summary>The options as the menu gets them: each has a bind, because the game's own actions are made for a match.</summary>
+    /// <summary>The options as the menu gets them: each has a bind, because the game's own actions are made for a
+    /// match.</summary>
     private static PauseMenuOption[] GetVideoOptions(ModeSession session, PauseMenu menu)
     {
         var options = new List<PauseMenuOption>();
@@ -393,7 +392,7 @@ internal sealed partial class GameFlowHooks
 
     private static async Task<PauseAction?> RunVideoBind(ModeSession session, PauseMenuOption option)
     {
-        Logger.Info($"Custom mode '{session.Id}': '{option}' was picked on the pause menu of the video.");
+        Logger.Debug($"Custom mode '{session.Id}': '{option}' was picked on the pause menu of the video.");
         var paused = new PausedBattle();
         await session.Owner.RunPauseMenuBind(option, paused);
         return paused.Action;
@@ -442,7 +441,8 @@ internal sealed partial class GameFlowHooks
 
     private unsafe void ReleaseVideoOption(PauseCommand command) => ReleasePauseMenu(command);
 
-    /// <summary>Fades the picture in from black, or makes the screen black at once, for the next screen to fade in from.</summary>
+    /// <summary>Fades the picture in from black, or makes the screen black at once, for the next screen to fade in
+    /// from.</summary>
     private unsafe void FadeVideo(bool isShown)
     {
         var fade = _pauseMenuState == null ? 0 : *(nint*)_pauseMenuState->Fade;
@@ -462,8 +462,8 @@ internal sealed partial class GameFlowHooks
         }
     }
 
-    /// <summary>Makes the menu and starts the task that opens it, so that its widget is loaded when the player pauses. False when
-    /// the game can't show it now.</summary>
+    /// <summary>Makes the menu and starts the task that opens it, so that its widget is loaded when the player pauses. False
+    /// when the game can't show it now.</summary>
     private unsafe bool StartVideoMenu()
     {
         // The menu writes to these when an option is picked, without checking them.
@@ -471,7 +471,7 @@ internal sealed partial class GameFlowHooks
         var battles = context == null ? 0 : *(nint*)((byte*)context + 0x28);
         if (_videoMenu == null || battles == 0 || *(nint*)(battles + 0xE8) == 0 || BattleModule.Instance() == null)
         {
-            Logger.Info("Videos: the pause menu can't be used here, so the options show in a dialog.");
+            Logger.Debug("Videos: the pause menu can't be used here, so the options show in a dialog.");
             return false;
         }
 
@@ -592,7 +592,8 @@ internal sealed partial class GameFlowHooks
         SetPauseRows(PauseRows);
     }
 
-    /// <summary>Writes the native function that opens the menu when it is asked to. Needs <see cref="BuildPauseMenu"/>.</summary>
+    /// <summary>Writes the native function that opens the menu when it is asked to. Needs
+    /// <see cref="BuildPauseMenu"/>.</summary>
     private unsafe void BuildVideoMenu()
     {
         if (_pauseMenuState == null || PauseMenuObject.Addresses.Ctor.Value == 0 || GameTask.Addresses.Create.Value == 0)

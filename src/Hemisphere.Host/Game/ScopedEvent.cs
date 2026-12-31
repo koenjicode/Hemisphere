@@ -3,12 +3,8 @@ using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>
-/// One plugin's handlers for one of the host's events. The plugin-facing event's <c>add</c> / <c>remove</c>
-/// accessors go through this: each handler is wrapped so an exception is logged against the plugin instead of
-/// reaching the game, subscribed to the host event, and tracked so <see cref="Dispose"/> can remove every handler
-/// the plugin left behind.
-/// </summary>
+/// <summary>One plugin's handlers for one of the host's events. An exception in a handler is logged against the plugin instead
+/// of reaching the game, and <see cref="Dispose"/> removes every handler the plugin left behind.</summary>
 internal sealed class ScopedEvent<T>(
     Action<Action<T>> subscribe, Action<Action<T>> unsubscribe, string eventName, IPluginLog log) : IDisposable, IScopedEvent
 {
@@ -77,7 +73,6 @@ internal sealed class ScopedEvent<T>(
         }
     }
 
-    /// <summary>Removes every handler this plugin still has on the event.</summary>
     public void Dispose()
     {
         lock (_gate)

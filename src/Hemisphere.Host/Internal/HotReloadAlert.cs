@@ -4,18 +4,15 @@ using Hemisphere.UI;
 
 namespace Hemisphere.Host.Internal;
 
-/// <summary>
-/// Tells the player when a hot reload left something on screen that no longer works, such as a plugin's rows on an open
-/// Options page. Scenes call <see cref="Report"/> while a plugin unloads; once the change is done, one modal names the
-/// plugin and says what to do. Reports outside a hot reload change (shutdown) are ignored. Game thread only.
-/// </summary>
+/// <summary>Tells the player when a hot reload left something on screen that no longer works, such as a plugin's rows on an
+/// open Options page. Scenes call <see cref="Report"/> while a plugin unloads; one modal then says what to do. Reports outside
+/// a hot reload are ignored. Game thread only.</summary>
 internal sealed class HotReloadAlert(ModalHooks modal)
 {
     private readonly PluginLog _log = new("Hemisphere");
     private readonly List<(string Effect, nint ScreenFiber)> _reports = [];
     private string? _plugin;
 
-    /// <summary>Starts collecting reports for a hot reload change of <paramref name="plugin"/>.</summary>
     public void BeginChange(string plugin)
     {
         _plugin = plugin;

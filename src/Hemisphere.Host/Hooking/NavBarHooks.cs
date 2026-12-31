@@ -11,21 +11,18 @@ using Reloaded.Hooks.Definitions.X64;
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
-/// Host-wide hooks behind <see cref="INavBar"/>, on the game's button help manager (one native singleton shared by
-/// every screen).
+/// The host side of <see cref="INavBar"/>, on the game's button help manager (one native singleton).
 /// <list type="bullet">
-/// <item>Screens fill the manager with <c>{icon, text id}</c> entries; it sorts them and redraws its widget
-/// (<c>OnClearHelp</c>, then <c>OnAddHelp(icon tag, text id)</c> per entry). After every redraw, plugin entries whose
-/// check passes are sent to the widget the same way, so the game's own lists are never touched.</item>
-/// <item>The manager has no screen id, so the context for those checks is tracked from how the bar was filled: a
-/// preset by name or id, a list built by a known screen (only the main menu so far), or something else. Pushed and
-/// popped states carry their context with them.</item>
-/// <item>The entries drawn by the last redraw are kept for <see cref="IsShown"/>.</item>
-/// <item>Entry text uses text ids <c>HEMI_NAV_&lt;id&gt;</c>, resolved through <see cref="MainMenuHooks"/>' text
-/// lookup hook.</item>
+/// <item>Screens fill the manager with <c>{icon, text id}</c> entries, and it redraws its widget (<c>OnClearHelp</c>, then
+/// <c>OnAddHelp(icon tag, text id)</c> per entry). After every redraw, plugin entries go to the widget the same way, so the
+/// game's own lists are never touched.</item>
+/// <item>The manager has no screen id, so the context for <c>ShowWhen</c> is tracked from how the bar was filled: a preset by
+/// name or id, a list built by a known screen (only the main menu so far), or something else. Pushed and popped states carry
+/// their context with them.</item>
+/// <item>Entry text uses text ids <c>HEMI_NAV_&lt;id&gt;</c>, resolved through <see cref="MainMenuHooks"/>' text lookup
+/// hook.</item>
 /// </list>
-/// Everything here runs on the game thread. Layouts are from static analysis of the game build with PE timestamp
-/// 1794591136.
+/// Game thread only. Layouts are from the game build with PE timestamp 1794591136.
 /// </summary>
 internal sealed unsafe class NavBarHooks
 {
@@ -190,7 +187,7 @@ internal sealed unsafe class NavBarHooks
             _mainMenuUpdate = Enable(new Hook<ScreenFn>(mainMenuUpdate, OnMainMenuUpdate));
         }
 
-        Logger.Info("Navigation bar hooks installed.");
+        Logger.Debug("Navigation bar hooks installed.");
     }
 
     private static Hook<T> Enable<T>(Hook<T> hook) where T : Delegate
@@ -310,7 +307,8 @@ internal sealed unsafe class NavBarHooks
         return true;
     }
 
-    /// <summary>Goes back to what the bar showed before <see cref="PushPreset(string)"/> or <see cref="Push"/>. Game thread only.</summary>
+    /// <summary>Goes back to what the bar showed before <see cref="PushPreset(string)"/> or <see cref="Push"/>. Game thread
+    /// only.</summary>
     public void PopPreset()
     {
         var manager = *(nint*)_manager;
@@ -320,7 +318,8 @@ internal sealed unsafe class NavBarHooks
         }
     }
 
-    /// <summary>Changes the preset without remembering the one before, for the current <see cref="Push"/>. Game thread only.</summary>
+    /// <summary>Changes the preset without remembering the one before, for the current <see cref="Push"/>. Game thread
+    /// only.</summary>
     public void ShowPreset(string name)
     {
         var manager = _manager == 0 ? 0 : *(nint*)_manager;
@@ -340,8 +339,7 @@ internal sealed unsafe class NavBarHooks
         }
     }
 
-    /// <summary>Fades the bar in or out, as the game does around its own screens. The game only plays the animation when
-    /// this changes something. Game thread only.</summary>
+    /// <summary>Fades the bar in or out, as the game does around its own screens. Game thread only.</summary>
     /// <returns>True when the bar was on screen before the call.</returns>
     public bool SetVisible(bool isVisible)
     {

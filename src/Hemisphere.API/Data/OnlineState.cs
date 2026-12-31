@@ -32,8 +32,7 @@ public enum OnlineMatchType
     Other,
 }
 
-/// <summary>What <see cref="IGame.OnlineStateChanged"/> reports: the online match and whether the player is
-/// spectating.</summary>
+/// <summary>What <see cref="IGame.OnlineStateChanged"/> reports.</summary>
 /// <param name="Match">The online match the player is in.</param>
 /// <param name="IsSpectating">The player is watching someone else's match.</param>
 public readonly record struct OnlineState(OnlineMatchType Match, bool IsSpectating);

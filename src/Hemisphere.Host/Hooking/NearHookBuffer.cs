@@ -4,18 +4,12 @@ using Reloaded.Memory.Buffers;
 
 namespace Hemisphere.Host.Hooking;
 
-/// <summary>
-/// Reserves the memory Reloaded.Hooks copies each hooked function's first instructions into, close enough to the
-/// game that those instructions can still reach any address inside it.
-/// </summary>
-/// <remarks>
-/// Reloaded.Hooks only asks for a buffer within 2GB of the hooked function, and takes the first one it finds in
-/// that range. A buffer near the far edge of the range is too far from the game's globals: when the copied code
-/// reads one relative to its own address (as ShouldHideButtonHelp's <c>mov rcx, [rip+x]</c> does), the copy
-/// cannot be encoded and the hook throws "IP relative memory operand is too far away". Whether that happens
-/// depended on where the first buffer landed on each launch. Creating one large buffer that is within reach of
-/// the whole image before any hook exists makes every later hook find and use this one.
-/// </remarks>
+/// <summary>Reserves the memory Reloaded.Hooks copies each hooked function's first instructions into, close enough to the game
+/// that those instructions can still reach any address inside it.</summary>
+/// <remarks>Reloaded.Hooks takes the first buffer it finds within 2GB of the hooked function. Near the far edge of that range,
+/// copied code that reads a global relative to its own address (as ShouldHideButtonHelp's <c>mov rcx, [rip+x]</c> does) can't
+/// be encoded, and the hook throws "IP relative memory operand is too far away", on some launches only. One large buffer
+/// within reach of the whole image, made before any hook, is the one every later hook finds.</remarks>
 internal static class NearHookBuffer
 {
     /// <summary>Room for every hook's copied instructions; each takes well under 100 bytes.</summary>
@@ -35,7 +29,7 @@ internal static class NearHookBuffer
         {
             var helper = new MemoryBufferHelper(Process.GetCurrentProcess());
             var buffer = helper.CreateMemoryBuffer(Size, min, max);
-            Logger.Info($"Hook buffer reserved at 0x{(nuint)buffer.Properties.DataPointer:X} (game image 0x{moduleBase:X}).");
+            Logger.Debug($"Hook buffer reserved at 0x{(nuint)buffer.Properties.DataPointer:X} (game image 0x{moduleBase:X}).");
         }
         catch (Exception ex)
         {

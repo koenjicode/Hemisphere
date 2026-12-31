@@ -28,7 +28,7 @@ internal sealed class EngineHooks(Framework.Framework framework, GameAddresses a
         {
             _tick = new Hook<EngineLoopTick>(tick, OnTick);
             _tick.Enable();
-            Logger.Info("Engine tick hook installed.");
+            Logger.Debug("Engine tick hook installed.");
         }
         else
         {
@@ -39,7 +39,7 @@ internal sealed class EngineHooks(Framework.Framework framework, GameAddresses a
         {
             _battle = new Hook<BattleUpdateFrame>(battle, OnBattleFrame);
             _battle.Enable();
-            Logger.Info("Battle frame hook installed.");
+            Logger.Debug("Battle frame hook installed.");
         }
         else
         {

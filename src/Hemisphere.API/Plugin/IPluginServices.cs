@@ -4,11 +4,9 @@ using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Plugin;
 
-/// <summary>
-/// Everything Hemisphere gives one plugin, in one object: <see cref="HemispherePlugin.Services"/>. Pass it to your own classes,
-/// such as a game mode or a screen, and they can use every service the plugin can.
-/// </summary>
-/// <remarks>What a class registers through it belongs to the plugin, and is removed when the plugin unloads.</remarks>
+/// <summary>Every service of one plugin in one object: <see cref="HemispherePlugin.Services"/>. Pass it to your own classes,
+/// such as a game mode or a screen.</summary>
+/// <remarks>What a class registers through it is removed when the plugin unloads.</remarks>
 /// <example><code>public sealed class SurvivalMode(IPluginServices services) : CustomGameMode { ... }</code></example>
 public interface IPluginServices
 {
@@ -57,10 +55,8 @@ public interface IPluginServices
     /// <summary>The menu buttons being pressed.</summary>
     IPadState Pad { get; }
 
-    /// <summary>Gets a service by its type. For the ones without a property here, such as <see cref="IGameMemory"/>, and for
-    /// services a plugin can do without.</summary>
+    /// <summary>Gets a service by its type, for the ones without a property here, such as <see cref="IGameMemory"/>.</summary>
     /// <returns>False when this version of Hemisphere does not provide it.</returns>
-    /// <remarks>A plugin class can also ask for one with a <see cref="PluginServiceAttribute"/> property.</remarks>
     /// <example><code>if (Services.TryGetService&lt;IGameMemory&gt;(out var memory)) { ... }</code></example>
     bool TryGetService<T>([NotNullWhen(true)] out T? service) where T : class, IHemisphereService;
 }

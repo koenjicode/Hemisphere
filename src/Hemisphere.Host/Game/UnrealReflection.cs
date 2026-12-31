@@ -9,13 +9,12 @@ using PolarisStructs.Unreal.CoreUObject;
 namespace Hemisphere.Host.Framework;
 
 /// <summary>
-/// Calls Unreal functions and reads and writes variables by name, with the parameters laid out from the game's own reflection
-/// data, for <see cref="IWidget.Call"/>, <see cref="IWidget.Get{T}"/> and <see cref="IWidget.Set{T}"/>.
+/// Calls Unreal functions and reads and writes variables by name, with parameters laid out from the game's reflection data.
 /// <para>
 /// The layout (3.03, from <c>UObject::ProcessEvent</c> at +31A6970): a struct's properties start at +0x50, a property has its
 /// field class at +0x08, the next property at +0x20, its name at +0x28, its array size at +0x38, its size at +0x3C, its flags
-/// at +0x40 and its place at +0x4C; a function has the size of its parameters at +0xB6. The layout is checked once on
-/// <c>SetVisibility</c>, whose one parameter is known, before anything is called with it.
+/// at +0x40 and its place at +0x4C; a function has the size of its parameters at +0xB6. It is checked once on
+/// <c>SetVisibility</c>, whose one parameter is known, before it is used.
 /// </para>
 /// Game thread only.
 /// </summary>
@@ -91,7 +90,7 @@ internal static unsafe class UnrealReflection
                 && *(ushort*)((byte*)function + ParmsSizeOffset) == 1;
             if (_isLayoutRight == true)
             {
-                Logger.Info($"Widgets: the reflection layout is right (SetVisibility takes a {parameters[0].Kind}).");
+                Logger.Debug($"Widgets: the reflection layout is right (SetVisibility takes a {parameters[0].Kind}).");
             }
             else
             {
@@ -134,11 +133,8 @@ internal static unsafe class UnrealReflection
         return properties;
     }
 
-    /// <summary>Calls <paramref name="function"/> on <paramref name="target"/> with <paramref name="arguments"/>.</summary>
-    /// <param name="target">The object.</param>
-    /// <param name="function">The function's name.</param>
-    /// <param name="arguments">Its parameters in order.</param>
-    /// <param name="returnType">The type to give the return value as; null to give nothing.</param>
+    /// <summary>Calls <paramref name="function"/> on <paramref name="target"/>. With <paramref name="returnType"/> null it
+    /// gives nothing.</summary>
     public static object? Call(UObject* target, string function, object?[] arguments, Type? returnType)
     {
         CheckLayout(target);
@@ -204,7 +200,6 @@ internal static unsafe class UnrealReflection
         }
     }
 
-    /// <summary>Reads a variable of <paramref name="target"/>.</summary>
     public static object? Get(UObject* target, string name, Type type)
     {
         var property = FindVariable(target, name);
@@ -212,7 +207,6 @@ internal static unsafe class UnrealReflection
         return Read((byte*)target, property, type, isOwned: false);
     }
 
-    /// <summary>Changes a variable of <paramref name="target"/>.</summary>
     public static void Set(UObject* target, string name, object? value)
     {
         var property = FindVariable(target, name);
@@ -259,7 +253,8 @@ internal static unsafe class UnrealReflection
         return objects;
     }
 
-    /// <summary>Empties an array variable of objects. It keeps its memory for the next ones, which the game frees with it.</summary>
+    /// <summary>Empties an array variable of objects. It keeps its memory for the next ones, which the game frees with
+    /// it.</summary>
     public static void ClearObjects(UObject* target, string name) => FindObjectArray(target, name)->Num = 0;
 
     private static TArray<nint>* FindObjectArray(UObject* target, string name)

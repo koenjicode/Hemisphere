@@ -10,13 +10,10 @@ using Hemisphere.Utility;
 namespace Hemisphere.Host.Internal;
 
 /// <summary>
-/// The Hemisphere Plugins page, on Hemisphere's own widget <c>WBP_UI_PluginInstaller</c> from <c>HemispherePakContent</c>. The
-/// widget has an empty row, <c>Tabs</c>, which this fills with the game's friend list tabs, and a scroll box, <c>List</c>, which it
-/// fills with a <c>WBP_UI_PluginInstaller_Entry</c> for each plugin.
-/// <para>
-/// Installed Plugins lists the plugin folders. Up and down (or the mouse) select one, and select opens its options: enable or
-/// disable it, and its own settings. Downloadable Plugins has no content yet, so it is disabled.
-/// </para>
+/// The Hemisphere Plugins page, on Hemisphere's own widget <c>WBP_UI_PluginInstaller</c> from <c>HemispherePakContent</c>.
+/// This fills its <c>Tabs</c> row with the game's friend list tabs, and its <c>List</c> scroll box with a
+/// <c>WBP_UI_PluginInstaller_Entry</c> for each plugin.
+/// <para>Downloadable Plugins has no content yet, so that tab is disabled.</para>
 /// </summary>
 internal sealed class PluginInstallerScreen(
     IWidgets widgets, PluginManager plugins, ModalHooks modals, IPluginLog log, Func<bool> isOnline,

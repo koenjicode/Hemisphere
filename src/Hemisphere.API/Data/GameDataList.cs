@@ -4,8 +4,8 @@ using System.Diagnostics.CodeAnalysis;
 namespace Hemisphere.Data;
 
 /// <summary>A list read from the game's own data, in the game's order, looked up by <see cref="GameDataEntry.Code"/>.</summary>
-/// <remarks>Empty until the game has loaded its data, shortly after it starts; see <see cref="IsLoaded"/>. The list then
-/// fills in and doesn't change again. Can be used from any thread.</remarks>
+/// <remarks>Empty until the game has loaded its data, shortly after it starts (<see cref="IsLoaded"/>). It doesn't change
+/// after that, and can be used from any thread.</remarks>
 public sealed class GameDataList<T> : IReadOnlyCollection<T> where T : GameDataEntry
 {
     private readonly string _kind;

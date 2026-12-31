@@ -3,15 +3,9 @@ using Hemisphere.Menus;
 
 namespace Hemisphere.Plugin.Services;
 
-/// <summary>
-/// The controller buttons the game's menus read: one shared pad state used by every menu screen (main menu, pause,
-/// option screens and so on). Battle input is separate and not covered here.
-/// </summary>
-/// <remarks>
-/// <see cref="ButtonsPressed"/> is raised on the game thread. The screen that has focus sees the same presses, so
-/// a plugin acting on a button should pick one that screen doesn't already use; <see cref="INavBarEntry.IsShown"/>
-/// tells you when your own prompt is on the navigation bar.
-/// </remarks>
+/// <summary>The controller buttons of the game's menus. Battle input is separate and not covered here.</summary>
+/// <remarks>The screen that has focus sees the same presses, so pick a button it doesn't already use.
+/// <see cref="INavBarEntry.IsShown"/> tells you when your own prompt is on the navigation bar.</remarks>
 public interface IPadState : IHemisphereService
 {
     /// <summary>The buttons as of the latest frame. Empty before the first frame or on unknown game versions.</summary>

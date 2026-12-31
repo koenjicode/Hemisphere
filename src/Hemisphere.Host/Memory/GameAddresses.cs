@@ -2,10 +2,8 @@ using Hemisphere.Hooking;
 
 namespace Hemisphere.Host.Memory;
 
-/// <summary>
-/// The single source of game offsets. Every address Hemisphere or a plugin needs by name is defined here as a
-/// signature plus how to turn the match into the address. After a game patch, fix the signatures here.
-/// </summary>
+/// <summary>Every address Hemisphere or a plugin needs by name, as a signature plus how to turn the match into the address.
+/// After a game patch, fix the signatures here.</summary>
 internal sealed class GameAddresses
 {
     /// <summary>How to find one named address.</summary>
@@ -53,7 +51,8 @@ internal sealed class GameAddresses
             "48 89 5C 24 10 48 89 74 24 18 55 57 41 56 48 8D 6C 24 B9 48 81 EC A0 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 37 48 8B F9 33 DB 89 5D CF",
             static (_, match) => match),
 
-        // MainMenu_NotifyDecide at +5F110E0: controller vtable slot 0x14; switch on the focus (+0x8C) to the widget's decide events.
+        // MainMenu_NotifyDecide at +5F110E0: controller vtable slot 0x14; switch on the focus (+0x8C) to the widget's decide
+        // events.
         new(GameAddress.MainMenuNotifyDecide,
             "48 89 5C 24 10 56 48 83 EC 20 48 8B F1 48 81 C1 F8 01 00 00 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 8B 96 8C 00 00 00 85 D2 74 ?? 83 EA 01 74 ?? 83 EA 01 74 ?? 83 FA 01",
             static (_, match) => match),

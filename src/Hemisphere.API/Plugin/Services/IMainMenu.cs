@@ -6,14 +6,10 @@ namespace Hemisphere.Plugin.Services;
 
 /// <summary>Adds entries to the game's main menu.</summary>
 /// <remarks>
-/// The game rebuilds the main menu every time it opens, so an added entry appears the next time the main menu
-/// opens, and changes to an entry's <see cref="IMainMenuItem.Enabled"/>, <see cref="IMainMenuItem.Visible"/>,
-/// <see cref="IMainMenuItem.ShowNewIcon"/>, <see cref="IMainMenuEntry.ShowEventIcon"/>, <see cref="IMainMenuEntry.BannerText"/>,
-/// <see cref="IMainMenuItem.RequiresInternetAccess"/> or <see cref="IMainMenuEntry.SubEntries"/> show from then on too. Entries are removed when disposed or when the plugin unloads.
-/// <para>
-/// Menus are picked by the game's own menu id; <see cref="MainMenuTabId"/> names the tabs. Hemisphere also logs every
-/// menu id with its items the first time the main menu is built, and each tab's title when the game shows it.
-/// </para>
+/// The game builds the main menu each time it opens, so new entries and most changes to them show the next time. Entries are
+/// removed when disposed or when the plugin unloads. An exception in a handler is logged.
+/// <para>Menus are picked by the game's own menu id; <see cref="MainMenuTabId"/> names the tabs. With <c>DebugLog=1</c> in
+/// <c>Hemisphere.ini</c>, the log lists every menu id with its items.</para>
 /// </remarks>
 public interface IMainMenu : IHemisphereService
 {
@@ -47,10 +43,9 @@ public interface IMainMenu : IHemisphereService
     IMainMenuEntry AddEntry(IMainMenuTab tab, HemisphereText label, Func<Task> onTriggered) =>
         AddEntry(tab, new MainMenuEntryOptions { Label = label, OnTriggeredAsync = onTriggered });
 
-    /// <summary>Adds a tab of the plugin's own after the game's tabs.</summary>
-    /// <remarks>Plugin tabs appear in the order they were created, and only while at least one entry is in them,
-    /// because the game expects every tab to have items. Dispose the tab to remove it; it is also removed when the
-    /// plugin unloads.</remarks>
+    /// <summary>Adds a tab after the game's tabs.</summary>
+    /// <remarks>Plugin tabs appear in the order they were created, and only while they have an entry. Dispose the tab to remove
+    /// it; it is also removed when the plugin unloads.</remarks>
     /// <param name="title">Text shown on the tab.</param>
     IMainMenuTab AddTab(HemisphereText title);
 
@@ -59,12 +54,10 @@ public interface IMainMenu : IHemisphereService
     [OverloadResolutionPriority(1)] // so that AddTab(new() { ... }) compiles
     IMainMenuTab AddTab(MainMenuTabOptions options);
 
-    /// <summary>Adds a button to the bar along the bottom of the main menu (Option, Community, ... Quit), which the
-    /// game calls shortcuts.</summary>
-    /// <remarks>The button goes just before Quit, or after <see cref="MainMenuItemOptions.AfterItemId"/> when that is
-    /// one of the <see cref="MainMenuShortcutId"/> buttons in the bar. For now it shows the game's News icon.
-    /// The returned entry's <see cref="IMainMenuItem.MenuId"/> is <see cref="MainMenuTabId.Shortcuts"/>.</remarks>
-    /// <param name="options">Label and initial state of the button. <see cref="MainMenuItemOptions.ShowNewIcon"/>
-    /// has no effect on the bar.</param>
+    /// <summary>Adds a button to the bar along the bottom of the main menu (Option, Community, ... Quit).</summary>
+    /// <remarks>The button goes just before Quit, or after the <see cref="MainMenuShortcutId"/> button in
+    /// <see cref="MainMenuItemOptions.AfterItemId"/>. For now it shows the game's News icon.</remarks>
+    /// <param name="options">Label and initial state of the button. <see cref="MainMenuItemOptions.ShowNewIcon"/> has no
+    /// effect on the bar.</param>
     IMainMenuEntry AddShortcut(MainMenuEntryOptions options);
 }

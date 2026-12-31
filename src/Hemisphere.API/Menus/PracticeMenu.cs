@@ -18,8 +18,7 @@ public sealed class PracticeMenuEntryOptions
     /// <summary>When false, the entry is left out of the menu.</summary>
     public bool Visible { get; init; } = true;
 
-    /// <summary>Runs when the player chooses the entry: a handler added to <see cref="IPracticeMenuEntry.Triggered"/> when the
-    /// entry is created. For a handler that awaits something, use <see cref="OnTriggeredAsync"/>.</summary>
+    /// <summary>Runs when the player chooses the entry. To await something, use <see cref="OnTriggeredAsync"/>.</summary>
     /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
     public Action? OnTriggered
     {
@@ -43,7 +42,8 @@ public sealed class PracticeMenuEntryOptions
     public IReadOnlyList<PracticeMenuSubEntryOptions> SubEntries { get; init; } = [];
 }
 
-/// <summary>What <see cref="PracticeMenuSelectionOptions"/> and <see cref="PracticeMenuActionOptions"/> have in common.</summary>
+/// <summary>What <see cref="PracticeMenuSelectionOptions"/> and <see cref="PracticeMenuActionOptions"/> have in
+/// common.</summary>
 public abstract class PracticeMenuSubEntryOptions
 {
     private protected PracticeMenuSubEntryOptions()
@@ -83,8 +83,7 @@ public sealed class PracticeMenuSelectionOptions : PracticeMenuSubEntryOptions
     /// <summary>Index of the option that is selected at the start. The default option when not set.</summary>
     public int? SelectedOption { get; init; }
 
-    /// <summary>Runs with the option's index when the player picks another one: a handler added to
-    /// <see cref="IPracticeMenuSelection.Changed"/> when the sub entry is created. For a handler that awaits something, use
+    /// <summary>Runs with the option's index when the player picks another one. To await something, use
     /// <see cref="OnChangedAsync"/>.</summary>
     /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
     public Action<int>? OnChanged
@@ -101,8 +100,7 @@ public sealed class PracticeMenuSelectionOptions : PracticeMenuSubEntryOptions
 /// <summary>What a new sub entry without a value looks like. Choosing it runs <see cref="OnTriggered"/>.</summary>
 public sealed class PracticeMenuActionOptions : PracticeMenuSubEntryOptions
 {
-    /// <summary>Runs when the player chooses the sub entry: a handler added to <see cref="IPracticeMenuAction.Triggered"/> when it
-    /// is created. For a handler that awaits something, use <see cref="OnTriggeredAsync"/>.</summary>
+    /// <summary>Runs when the player chooses the sub entry. To await something, use <see cref="OnTriggeredAsync"/>.</summary>
     /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
     public Action? OnTriggered
     {
@@ -133,40 +131,36 @@ public interface IPracticeMenuEntry : IDisposable
     /// <summary>Text shown while the cursor is on the entry. Takes effect the next time the game draws it.</summary>
     HemisphereText? Description { get; set; }
 
-    /// <summary>See <see cref="PracticeMenuEntryOptions.Enabled"/>. Takes effect right away, also while the menu is open.</summary>
+    /// <summary>See <see cref="PracticeMenuEntryOptions.Enabled"/>. Takes effect right away, also while the menu is
+    /// open.</summary>
     bool Enabled { get; set; }
 
-    /// <summary>See <see cref="PracticeMenuEntryOptions.Visible"/>. Takes effect right away, also while the menu is open.</summary>
+    /// <summary>See <see cref="PracticeMenuEntryOptions.Visible"/>. Takes effect right away, also while the menu is
+    /// open.</summary>
     bool Visible { get; set; }
 
-    /// <summary>The entry's sub entries: those declared in <see cref="PracticeMenuEntryOptions.SubEntries"/>, then those added
-    /// since.</summary>
-    /// <remarks>While at least one is visible, choosing this entry moves the cursor to them, so <see cref="Triggered"/> is not
-    /// raised. While none of the visible ones can be chosen, this entry is greyed out. Disposing this entry also disposes its
+    /// <summary>The entry's sub entries. While at least one is visible, choosing this entry moves the cursor to them and does
+    /// not raise <see cref="Triggered"/>.</summary>
+    /// <remarks>While none of the visible ones can be chosen, this entry is greyed out. Disposing this entry also disposes its
     /// sub entries.</remarks>
     IPracticeMenuSubEntries SubEntries { get; }
 
     /// <summary>Raised on the game thread when the player chooses the entry. Not raised while it has visible
     /// <see cref="SubEntries"/>.</summary>
-    /// <remarks>An exception thrown by a handler is logged and does not reach the game.</remarks>
     event Action? Triggered;
 
-    /// <summary>As <see cref="Triggered"/>, for handlers that await something; awaits continue on the game thread. Raised after
-    /// it.</summary>
-    /// <remarks>The menu stays open and takes no input until every handler's task has completed, so a modal shown and awaited
-    /// by a handler has the controls to itself. The menu hides while a modal is open. It
-    /// takes input again earlier when the game goes to another screen. An exception thrown by a handler is logged and does not reach the game.</remarks>
+    /// <summary>As <see cref="Triggered"/>, for handlers that await something; awaits continue on the game thread.</summary>
+    /// <remarks>The menu stays open and takes no input until every handler's task has completed, or the game goes to another
+    /// screen. It hides while a modal is open.</remarks>
     event Func<Task>? TriggeredAsync;
 
-    /// <summary>Raised on the game thread when the cursor moves onto the entry.</summary>
-    /// <remarks>Raised once each time the cursor arrives, not while it stays there. Opening the menu with the cursor already
-    /// on the entry counts as arriving. An exception thrown by a handler is logged and does not reach the game.</remarks>
+    /// <summary>Raised on the game thread each time the cursor moves onto the entry. Opening the menu with the cursor already
+    /// on it counts.</summary>
     event Action? Hovered;
 }
 
 /// <summary>The sub entries of an <see cref="IPracticeMenuEntry"/>, in the order they were added.</summary>
-/// <remarks>To take one out, dispose it, or set its <see cref="IPracticeMenuSubEntry.Visible"/> to false to hide it. Enumerating
-/// goes over the sub entries as they were when it started.</remarks>
+/// <remarks>Dispose a sub entry to remove it, or hide it with <see cref="IPracticeMenuSubEntry.Visible"/>.</remarks>
 public interface IPracticeMenuSubEntries : IReadOnlyList<IPracticeMenuSubEntry>
 {
     /// <summary>Adds a sub entry with a value that the player picks from a list of options.</summary>
@@ -180,8 +174,8 @@ public interface IPracticeMenuSubEntries : IReadOnlyList<IPracticeMenuSubEntry>
 
 /// <summary>A sub entry of an <see cref="IPracticeMenuEntry"/>: an <see cref="IPracticeMenuSelection"/> or an
 /// <see cref="IPracticeMenuAction"/>. Dispose it to remove it.</summary>
-/// <remarks>Changes made by a handler of this menu show when the handler is done. Changes made at any other time show the next
-/// time the menu opens.</remarks>
+/// <remarks>Changes made by a handler of this menu show when the handler is done, other changes the next time the menu
+/// opens.</remarks>
 public interface IPracticeMenuSubEntry : IDisposable
 {
     /// <summary>Text shown on the sub entry.</summary>
@@ -196,9 +190,7 @@ public interface IPracticeMenuSubEntry : IDisposable
     /// <summary>See <see cref="PracticeMenuSubEntryOptions.Visible"/>.</summary>
     bool Visible { get; set; }
 
-    /// <summary>Raised on the game thread when the cursor moves onto the sub entry.</summary>
-    /// <remarks>Raised once each time the cursor arrives, not while it stays there. An exception thrown by a handler is logged
-    /// and does not reach the game.</remarks>
+    /// <summary>Raised on the game thread each time the cursor moves onto the sub entry.</summary>
     event Action? Hovered;
 }
 
@@ -208,9 +200,8 @@ public interface IPracticeMenuAction : IPracticeMenuSubEntry
     /// <summary>Raised on the game thread when the player chooses the sub entry.</summary>
     event Action? Triggered;
 
-    /// <summary>As <see cref="Triggered"/>, for handlers that await something; awaits continue on the game thread. Raised after
-    /// it.</summary>
-    /// <remarks>The menu waits for the handlers in the same way as for <see cref="IPracticeMenuEntry.TriggeredAsync"/>.</remarks>
+    /// <summary>As <see cref="Triggered"/>, for handlers that await something. The menu waits for them as for
+    /// <see cref="IPracticeMenuEntry.TriggeredAsync"/>.</summary>
     event Func<Task>? TriggeredAsync;
 }
 
@@ -224,23 +215,21 @@ public interface IPracticeMenuSelection : IPracticeMenuSubEntry
     int DefaultOption { get; }
 
     /// <summary>Index of the selected option. Setting it does not raise <see cref="Changed"/>.</summary>
-    /// <remarks>While the selected option is hidden this is the default option, or the first visible one when that is hidden
-    /// too. It is selected again when it is back. -1 while every option is hidden; the sub entry then shows no value and
-    /// can't be chosen.</remarks>
+    /// <remarks>While the selected option is hidden, this is the default option or else the first visible one. While every
+    /// option is hidden it is -1, and the sub entry can't be chosen.</remarks>
     int SelectedOption { get; set; }
 
     /// <summary>Raised on the game thread when the player picks another option, with its index.</summary>
     /// <remarks>The list then shows what the handlers changed in it.</remarks>
     event Action<int>? Changed;
 
-    /// <summary>As <see cref="Changed"/>, for handlers that await something; awaits continue on the game thread. Raised after
-    /// it.</summary>
-    /// <remarks>The menu waits for the handlers in the same way as for <see cref="IPracticeMenuEntry.TriggeredAsync"/>, and then
-    /// shows what they changed in the list.</remarks>
+    /// <summary>As <see cref="Changed"/>, for handlers that await something. The menu waits for them as for
+    /// <see cref="IPracticeMenuEntry.TriggeredAsync"/>, and then shows what they changed in the list.</summary>
     event Func<int, Task>? ChangedAsync;
 }
 
-/// <summary>An option of an <see cref="IPracticeMenuSelection"/>. Changes show at the same time as those to sub entries.</summary>
+/// <summary>An option of an <see cref="IPracticeMenuSelection"/>. Changes show at the same time as those to sub
+/// entries.</summary>
 public interface IPracticeMenuOption
 {
     /// <summary>Text shown on the option, and on the sub entry while the option is selected.</summary>

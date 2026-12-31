@@ -14,18 +14,12 @@ namespace Hemisphere.Host.Hooking;
 
 /// <summary>
 /// Custom game modes (<see cref="IGame.StartMode"/>), run on a Versus Player vs CPU sequence.
-/// <para>
-/// Each screen is one of the game's scenes. A scene reports its result in <see cref="SequenceControl.SceneResult"/>,
-/// and the sequence reads it right after <see cref="GameSequence.UpdateScene"/> to change scene. The hook on that
-/// function takes the result first, hands it to the mode and clears it, so Versus stays where it is. Until the mode asks
-/// for its next screen the scene update is skipped: a finished scene would otherwise start over on its next update.
-/// Nothing waits inside the game's fibers.
-/// </para>
-/// <para>
-/// Character select is created with Arcade's mode ID. The scene takes its setup only from that ID, and Arcade's has
-/// one cursor, on 1P's side, and is done after one pick, which it writes to 1P's slot. Versus's has 1P pick for the CPU
-/// too. Going back still follows Versus: 2P is the CPU, so it returns to side select.
-/// </para>
+/// <para>A scene reports its result in <see cref="SequenceControl.SceneResult"/>, and the sequence reads it right after
+/// <see cref="GameSequence.UpdateScene"/> to change scene. The hook on that function takes the result first and clears it, so
+/// Versus stays where it is. Until the mode asks for its next screen the scene update is skipped, because a finished scene
+/// would start over.</para>
+/// <para>Character select is created with Arcade's mode ID, which gives it one cursor, on 1P's side, and ends it after one
+/// pick, written to 1P's slot. Versus's has 1P pick for the CPU too. Going back still follows Versus: to side select.</para>
 /// </summary>
 internal sealed unsafe partial class GameFlowHooks
 {
@@ -70,7 +64,7 @@ internal sealed unsafe partial class GameFlowHooks
             return null;
         }
 
-        Logger.Info($"Custom mode '{id}' started.");
+        Logger.Debug($"Custom mode '{id}' started.");
         return _session = new ModeSession(id, owner, log);
     }
 
@@ -126,7 +120,7 @@ internal sealed unsafe partial class GameFlowHooks
         _session = null;
         ClosePostMenu();
         RestoreDifficulty(session);
-        Logger.Info($"Custom mode '{session.Id}' ended ({reason}).");
+        Logger.Debug($"Custom mode '{session.Id}' ended ({reason}).");
         session.End();
     }
 
@@ -197,7 +191,8 @@ internal sealed unsafe partial class GameFlowHooks
     }
 
     /// <summary>Replaces the Tournament Settings of the match, which Versus took from the player's when it started. Call it
-    /// before <see cref="PrepareLoading"/>, where the game reads "Fixed Rules". The game clears them when the mode ends.</summary>
+    /// before <see cref="PrepareLoading"/>, where the game reads "Fixed Rules". The game clears them when the mode
+    /// ends.</summary>
     private static void ApplyTournamentFlags(BattleSetup setup)
     {
         var pauseMenu = setup.PauseMenuType;
@@ -430,9 +425,9 @@ internal sealed unsafe partial class GameFlowHooks
         return (ModeDifficulty)session.Difficulty;
     }
 
-    /// <summary>Arcade reads its difficulty from the save data when it starts, so only that is put back. Also needed when
-    /// the mode ends: Arcade's lose menu can change it too. The game may already have saved the choice to disk; its next
-    /// save writes the old value again.</summary>
+    /// <summary>Puts back the difficulty in the save data, which Arcade reads when it starts. Also needed when the mode ends,
+    /// as Arcade's lose menu can change it too. The game may have saved it to disk already; its next save writes the old
+    /// value.</summary>
     private static void RestoreDifficulty(ModeSession session)
     {
         var save = SaveData.Instance();
@@ -462,9 +457,8 @@ internal sealed unsafe partial class GameFlowHooks
             user->Side == 1 ? PlayerSide.P2 : PlayerSide.P1);
     }
 
-    /// <summary>What the result of a finished battle scene stands for. A mode has no use for the character and stage select of
-    /// the original menus, so those go to the main menu too. Null for a retry: the same match goes on, and must not be replaced
-    /// while the game restarts it.</summary>
+    /// <summary>What the result of a finished battle scene stands for. Character and stage select of the original menus go to
+    /// the main menu. Null for a retry: the game restarts the same match, which must not be replaced meanwhile.</summary>
     private static MatchEnding? ToMatchEnding(ModeSession session, ModeStep.Battle step, int param) => param switch
     {
         _ when step.Ended is { } ended => ended,

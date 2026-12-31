@@ -2,11 +2,8 @@ using Hemisphere.Host.Plugins;
 
 namespace Hemisphere.Host.IoC;
 
-/// <summary>
-/// Marks a host class as a per-plugin service: <see cref="ScopedServiceRegistry"/> creates one instance for each
-/// plugin and registers it as <see cref="ServiceType"/>. If the class is <see cref="IDisposable"/>, it is disposed when
-/// that plugin unloads.
-/// </summary>
+/// <summary>Marks a host class as a per-plugin service: <see cref="ScopedServiceRegistry"/> creates one for each plugin, and
+/// disposes it when that plugin unloads.</summary>
 /// <param name="serviceType">The interface plugins ask for, such as <c>IPluginLog</c>.</param>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 internal sealed class ScopedServiceAttribute(Type serviceType) : Attribute
@@ -14,11 +11,9 @@ internal sealed class ScopedServiceAttribute(Type serviceType) : Attribute
     public Type ServiceType { get; } = serviceType;
 }
 
-/// <summary>
-/// The constructor <see cref="ScopedServiceRegistry"/> calls. Its parameters are the service's dependencies: other
-/// scoped services (created first), the plugin's <see cref="PluginIdentity"/> or <see cref="Plugins.PluginServiceScope"/>,
-/// or host-wide objects given to the registry.
-/// </summary>
+/// <summary>The constructor <see cref="ScopedServiceRegistry"/> calls. Its parameters can be other scoped services, the
+/// plugin's <see cref="PluginIdentity"/> or <see cref="Plugins.PluginServiceScope"/>, or host-wide objects given to the
+/// registry.</summary>
 [AttributeUsage(AttributeTargets.Constructor, Inherited = false)]
 internal sealed class ServiceConstructorAttribute : Attribute;
 

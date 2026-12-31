@@ -5,13 +5,11 @@ using PolarisStructs.Unreal.CoreUObject;
 namespace Hemisphere.Host.Framework;
 
 /// <summary>
-/// The main menu's full-screen wipe over its 3D scene; the menu's own widgets are <see cref="MainMenuFade"/>'s. The main menu
-/// stage's <c>BP_SequenceControl</c> actor listens to <c>PolarisMenuEventSubsystem</c> and fades its post process in
-/// (<c>MenuFade</c>, a timeline that raises <c>requestFadeBlendWeight</c>) when the menu widget broadcasts a chosen item (every
-/// item but music) or bottom bar button (Tekken Shop only), and fades it out again on <c>OnMenuInputFocus(false)</c>, which the
-/// menu widget's <c>OnFocusReturned</c> broadcasts. The game calls that when the menu gets focus back after an action that did
-/// not leave the menu; plugin entries never leave it, so Hemisphere makes that call itself (<see cref="Uncover"/>).
-/// Game thread only.
+/// The main menu's full-screen wipe over its 3D scene; the menu's own widgets are <see cref="MainMenuFade"/>'s. The stage's
+/// <c>BP_SequenceControl</c> actor listens to <c>PolarisMenuEventSubsystem</c>. It fades in (<c>MenuFade</c>) when the menu
+/// widget broadcasts a chosen item (all but music) or bottom bar button (Tekken Shop only), and out on
+/// <c>OnMenuInputFocus(false)</c>, from the menu widget's <c>OnFocusReturned</c>. The game only calls that after an action that
+/// didn't leave the menu, so for plugin entries Hemisphere calls it (<see cref="Uncover"/>). Game thread only.
 /// </summary>
 /// <param name="framework">For waiting.</param>
 /// <param name="controller">The main menu controller while the main menu is open; 0 otherwise.</param>
@@ -85,7 +83,8 @@ internal sealed class MainMenuWipe(Framework framework, Func<nint> controller)
     public Task WaitCovered() => framework.WaitWhile(() => IsPlaying(FadeTimeline), WaitFrames, "the main menu's wipe");
 
     /// <summary>Plays the game's way back from the wipe: the menu's focus comes back, which fades the scene in again.
-    /// Does nothing when the wipe isn't <paramref name="owner"/>'s (any more) or the main menu has gone. Doesn't throw.</summary>
+    /// Does nothing when the wipe isn't <paramref name="owner"/>'s (any more) or the main menu has gone. Doesn't
+    /// throw.</summary>
     public async Task Uncover(object owner)
     {
         if (_owner != owner)

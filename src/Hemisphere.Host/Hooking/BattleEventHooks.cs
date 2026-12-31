@@ -9,9 +9,9 @@ using Reloaded.Hooks.Definitions.X64;
 
 namespace Hemisphere.Host.Hooking;
 
-/// <summary>Passes the game's own battle events on to <see cref="IBattle"/>. The game fires every Blueprint event through one
-/// function, which is hooked here; an event belongs to the battle when its delegate lies inside the world's
-/// <see cref="EventDispatcherObject"/>. Events nothing in the game listens to are seen too.</summary>
+/// <summary>Passes the game's own battle events on to <see cref="IBattle"/>. The hooked function fires every Blueprint event;
+/// an event belongs to the battle when its delegate lies inside the world's <see cref="EventDispatcherObject"/>. Events
+/// nothing in the game listens to are seen too.</summary>
 internal sealed unsafe class BattleEventHooks(Framework.Framework framework, BattlePlayers players)
 {
     [Function(CallingConventions.Microsoft)]
@@ -37,7 +37,7 @@ internal sealed unsafe class BattleEventHooks(Framework.Framework framework, Bat
         framework.Update += _ => UpdateDispatcher();
         _broadcast = new Hook<BroadcastDelegate>((nint)broadcast, OnBroadcast);
         _broadcast.Enable();
-        Logger.Info("Battle event hook installed.");
+        Logger.Debug("Battle event hook installed.");
     }
 
     private void UpdateDispatcher()

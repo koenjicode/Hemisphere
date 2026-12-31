@@ -15,36 +15,20 @@ using GameMode = Hemisphere.Data.GameMode;
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
-/// Host-wide side of <see cref="IGame"/>, on the game's sequence system (see PolarisStructs.Tekken.Flow).
-/// <para>
-/// Every game mode is a sequence that owns its screens (scenes). Each frame the sequence manager calls the current
-/// sequence's update, which runs the current scene through <see cref="GameSequence.UpdateScene"/>. That function is
-/// hooked to report the current mode and screen, and to apply a pending request on the game thread.
-/// </para>
-/// <para>
-/// Opening character select follows the game's own path from the main menu's items: the menu controller is given
-/// the choice from <see cref="CharacterSelectOptions"/> (<see cref="MainMenuHooks.TryDecide"/>), so the menu plays
-/// its exit, the main menu scene asks for the mode, and the mode runs its usual screens (in Versus, side select first
-/// for Player vs CPU, then character select). Jumping into a mode from outside that path skipped the menu's exit and
-/// left its widgets and text behind, so requests are only taken on the main menu for now.
-/// </para>
-/// <para>
-/// <see cref="CharacterSelectOptions.DisableSideSelect"/> hooks the change to side select (+5CFF2B0). Versus Player vs
-/// CPU calls it twice: when it starts, and when character select is left with Back while 2P is the CPU and 1P isn't
-/// (the same check also sets <see cref="CharacterSelectController.BackReturnsToSideSelect"/>, which lets 1P
-/// pick for the CPU). In a Versus started with the skip, the first becomes the change to character select, and the
-/// second becomes what Player vs Player does there: a change to the main menu. The sides are set as side select
-/// would on the mode's first update, since its start runs the versus player setup again (+5D5BF90, 1P on the left).
-/// </para>
-/// <para>
-/// Character select's back confirmation (+5E432F0) runs the same check to pick its question: "chasel_msg_037"
-/// (return to side selection) when 2P is the CPU and 1P isn't, else "chasel_msg_036" (return to the main menu), the
-/// question Player vs Player asks. While a skipped Versus runs, the jump to the side selection question is patched
-/// out (<see cref="BackPromptCheck"/>). <see cref="CharacterSelectController.BackReturnsToSideSelect"/> is left as
-/// the game sets it: character select also uses it to hand 1P the CPU's pick, and clearing it left the screen
-/// waiting for a second player.
-/// </para>
-/// Layouts are from static analysis of the game build with PE timestamp 1794591136.
+/// The host side of <see cref="IGame"/>, on the game's sequence system (see PolarisStructs.Tekken.Flow).
+/// <para>Every game mode is a sequence that owns its screens (scenes), and runs the current one through
+/// <see cref="GameSequence.UpdateScene"/>. That function is hooked to report the mode and screen, and to apply requests.</para>
+/// <para>Character select is opened through the main menu controller (<see cref="MainMenuHooks.TryDecide"/>), as the menu's own
+/// items do. Jumping into a mode from elsewhere skipped the menu's exit and left its widgets behind.</para>
+/// <para><see cref="CharacterSelectOptions.DisableSideSelect"/> hooks the change to side select (+5CFF2B0). Versus Player vs
+/// CPU calls it when it starts, which becomes the change to character select, and when the player goes back from character
+/// select, which becomes the change to the main menu. The sides are set on the mode's first update, since its start runs the
+/// versus player setup again (+5D5BF90, 1P on the left).</para>
+/// <para>Character select's back confirmation (+5E432F0) asks "chasel_msg_037" (return to side selection) when 2P is the CPU
+/// and 1P isn't, else "chasel_msg_036" (return to the main menu). In a skipped Versus the jump to the first is patched out
+/// (<see cref="BackPromptCheck"/>). <see cref="CharacterSelectController.BackReturnsToSideSelect"/> has to stay as it is: the
+/// screen also uses it to hand 1P the CPU's pick, and clearing it left the screen waiting for a second player.</para>
+/// Layouts are from the game build with PE timestamp 1794591136.
 /// </summary>
 internal sealed unsafe partial class GameFlowHooks
 {
@@ -57,9 +41,9 @@ internal sealed unsafe partial class GameFlowHooks
     // Arena, for a battle that names no stage.
     private const int DefaultStageId = 0;
 
-    /// <summary>In the back confirmation: <c>cmp [rax+0xC], ebp ; je side_select_question</c> (2P's control type is
-    /// the CPU), then the controller's +0x49 / +0x4A tests. The <c>je</c> (2 bytes at +3) is replaced with NOPs
-    /// while side select is skipped.</summary>
+    /// <summary>In the back confirmation: <c>cmp [rax+0xC], ebp ; je side_select_question</c> (2P's control type is the CPU),
+    /// then the controller's +0x49 / +0x4A tests. NOPs replace the <c>je</c> (2 bytes at +3) while side select is
+    /// skipped.</summary>
     private const string BackPromptCheck = "39 68 0C 74 53 41 80 7E 49 00 74 0E 41 80 7E 4A 00";
     private const int BackPromptJumpOffset = 3;
     private static readonly byte[] BackPromptJump = [0x74, 0x53];
@@ -96,9 +80,8 @@ internal sealed unsafe partial class GameFlowHooks
     private Hook<ChangeSceneFn>? _characterSelectHook;
     private Hook<OpenSceneFn>? _practiceSideSelectHook;
 
-    // CreateBattle with a mode switch: armed when the switch is requested. When the mode starts it opens
-    // the loading screen in place of its first screen, and the match is filled in on the sequence's first update
-    // (its start runs the player setup again after the constructor). Game thread only.
+    // CreateBattle with a mode switch. When the mode starts it opens the loading screen in place of its first screen. The
+    // match is filled in on the sequence's first update, because its start runs the player setup again. Game thread only.
     private BattleRequest? _armedBattle;
     private PolarisStructs.Tekken.Flow.GameMode _armedBattleMode;
     private PolarisStructs.Tekken.Flow.GameMode _armedBattleFrom;
@@ -217,7 +200,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         InstallBattleUi(mainMenu, scanner, addresses);
-        Logger.Info("Game flow hook installed.");
+        Logger.Debug("Game flow hook installed.");
     }
 
     public Task<bool> OpenCharacterSelect(CharacterSelectOptions options, IPluginLog log)
@@ -343,7 +326,7 @@ internal sealed unsafe partial class GameFlowHooks
             StartArmedBattle((GameSequence*)sequence);
         }
 
-        if (!SkipForHold(sequence, control) && !SkipForSession(sequence, control))
+        if (!SkipForSession(sequence, control))
         {
             _hook!.Original(sequence, control);
         }
@@ -374,23 +357,6 @@ internal sealed unsafe partial class GameFlowHooks
             // Never let an exception unwind into the game.
             Logger.Error("Game flow update failed.", ex);
         }
-    }
-
-    /// <summary>Asked before each scene update with the scene's ID: true keeps the scene from running this frame. Runs inside the
-    /// game's sequence update, so it must be quick and not throw.</summary>
-    public Func<uint, bool>? HoldScene { get; set; }
-
-    private bool SkipForHold(nint sequence, nint control)
-    {
-        if (HoldScene is not { } hold || sequence == 0 || control == 0 || !hold((uint)((GameSequence*)sequence)->CurrentScene))
-        {
-            return false;
-        }
-
-        // What the skipped update would have done for the sequence: no result, and the task context for a scene change.
-        ((SequenceControl*)control)->SceneResult = 0;
-        ((GameSequence*)sequence)->TaskContext = ((SequenceControl*)control)->TaskContext;
-        return true;
     }
 
     private bool SkipForSession(nint sequence, nint control)
@@ -453,7 +419,8 @@ internal sealed unsafe partial class GameFlowHooks
         _practiceSideSelectHook!.Original(sequence);
     }
 
-    /// <summary>When the armed mode opens its first screen (in its constructor or start): opens the loading screen in place of the first screen.</summary>
+    /// <summary>When the armed mode opens its first screen (in its constructor or start): opens the loading screen in place of
+    /// the first screen.</summary>
     private bool OpenArmedBattle(GameSequence* sequence, PolarisStructs.Tekken.Flow.GameMode* mode)
     {
         if (_armedBattle is null || _battleSequence != 0 || sequence == null || sequence->Mode != _armedBattleMode)
@@ -536,7 +503,7 @@ internal sealed unsafe partial class GameFlowHooks
                     // which puts 1P back on the left; the side is applied on its first update instead.
                     _pendingSide = side;
 
-                    Logger.Info($"Game flow: skipping side select, 1P on the {side} side.");
+                    Logger.Debug($"Game flow: skipping side select, 1P on the {side} side.");
                     ((GameSequence*)sequence)->ChangeToCharacterSelect(mode);
                     return;
                 }
@@ -546,7 +513,7 @@ internal sealed unsafe partial class GameFlowHooks
                     // Back from character select: Player vs Player goes to the main menu here.
                     var control = (SequenceControl*)_lastControl;
                     LeaveToMainMenu(control);
-                    Logger.Info("Game flow: back from character select to the main menu (side select skipped).");
+                    Logger.Debug("Game flow: back from character select to the main menu (side select skipped).");
                     return;
                 }
             }
@@ -559,11 +526,9 @@ internal sealed unsafe partial class GameFlowHooks
         _sideSelectHook!.Original(sequence, mode);
     }
 
-    /// <summary>
-    /// Applies a <see cref="CreateBattle"/> request: the steps character select and stage select take on decide, then
-    /// the change the mode makes when its selection screens are done. The selection screens normally preload the picks, so the
-    /// loading screen is told to load everything again (<see cref="MakuaiScene.ReloadAll"/>, as Arcade does).
-    /// </summary>
+    /// <summary>Applies a <see cref="CreateBattle"/> request: what character select and stage select do on decide, then the
+    /// mode's change to the loading screen. The selection screens normally preload the picks, so the loading screen is told to
+    /// load everything (<see cref="MakuaiScene.ReloadAll"/>, as Arcade does).</summary>
     private void ApplyBattle(GameSequence* sequence, nint control)
     {
         BattleRequest? request;
@@ -674,7 +639,7 @@ internal sealed unsafe partial class GameFlowHooks
         _armedBattleMode = target;
         _armedBattleFrom = from;
         _battleSequence = 0;
-        Logger.Info($"Game flow: switching to {target} for a battle.");
+        Logger.Debug($"Game flow: switching to {target} for a battle.");
     }
 
     /// <summary>Changes to the loading screen the way the sequence's mode does.</summary>
@@ -740,7 +705,8 @@ internal sealed unsafe partial class GameFlowHooks
         }
     }
 
-    /// <summary>Writes a player's health settings. Always, because Versus never does: what the last match had would stay.</summary>
+    /// <summary>Writes a player's health settings. Always, because Versus never does: what the last match had would
+    /// stay.</summary>
     private static void SetHealth(int side, BattleFighter? fighter)
     {
         var player = (MatchPlayerSetup*)Unsafe.AsPointer(ref MatchSettings.Instance()->Players[side]);
@@ -815,7 +781,7 @@ internal sealed unsafe partial class GameFlowHooks
             }
         }
 
-        Logger.Info($"Game flow: {mode} battle filled in, fighters {options.Player1.Fighter} (1P, {options.Player1Side}) "
+        Logger.Debug($"Game flow: {mode} battle filled in, fighters {options.Player1.Fighter} (1P, {options.Player1Side}) "
             + $"vs {options.Player2.Fighter}, stage {options.Stage?.Code ?? "Arena"}.");
         return true;
     }
@@ -970,18 +936,16 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         CurrentScreen = screen;
-        Logger.Info($"Game flow: mode 0x{CurrentMode:X}, screen {screen} (scene 0x{(uint)scene:X8}).");
+        Logger.Debug($"Game flow: mode 0x{CurrentMode:X}, screen {screen} (scene 0x{(uint)scene:X8}).");
         _framework?.RunOnGameThread(() => ScreenChanged?.Invoke(screen));
     }
 
-    /// <summary>
-    /// Online matches run in sequences of their own (found from the sequence factory at +5D419E0 and the online lobby
-    /// menu's mode changes at +5CD6E60, 3.03): <see cref="ModeOnlineMatch"/> for matches made in the lobby (Ranked,
-    /// Quick, Group), <see cref="ModeOnlineMatchFromPractice"/> for matches found while waiting in Practice (its start at +5D35490 reads
-    /// the same matching state), <see cref="ModePlayerMatchRoom"/> and <see cref="ModePlayerMatch"/> for Player Match, and
-    /// <see cref="ModeWatching"/> for spectating (its sequence ends with WatchingEndScene). Ranked and Quick while
-    /// waiting for a match run Practice (mode 0x1E) with the match type already set, so the type alone is not enough.
-    /// </summary>
+    /// <summary>Online matches run in sequences of their own (from the sequence factory at +5D419E0 and the lobby menu's mode
+    /// changes at +5CD6E60, 3.03): <see cref="ModeOnlineMatch"/> for Ranked, Quick and Group,
+    /// <see cref="ModeOnlineMatchFromPractice"/> for matches found while waiting in Practice (its start is +5D35490),
+    /// <see cref="ModePlayerMatchRoom"/> and <see cref="ModePlayerMatch"/> for Player Match, and <see cref="ModeWatching"/>
+    /// for spectating. Waiting for a match runs Practice (mode 0x1E) with the match type already set, so the type alone is not
+    /// enough.</summary>
     private void TrackOnline(int mode, SceneId scene)
     {
         var match = mode switch
@@ -997,7 +961,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         Online = state;
-        Logger.Info($"Online: {state.Match}, spectating {state.IsSpectating} (mode 0x{mode:X}).");
+        Logger.Debug($"Online: {state.Match}, spectating {state.IsSpectating} (mode 0x{mode:X}).");
         _framework?.RunOnGameThread(() => OnlineStateChanged?.Invoke(state));
     }
 
@@ -1097,7 +1061,7 @@ internal sealed unsafe partial class GameFlowHooks
             && options.Type == VersusType.PlayerVsCpu
             ? options.PreferredSide
             : null;
-        Logger.Info($"Game flow: leaving the main menu for {options.Mode} character select ({options.Type}"
+        Logger.Debug($"Game flow: leaving the main menu for {options.Mode} character select ({options.Type}"
             + (_armedSide is { } side ? $", side select skipped, 1P on {side})." : ")."));
         Complete(request, true);
     }

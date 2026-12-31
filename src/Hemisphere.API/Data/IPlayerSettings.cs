@@ -3,10 +3,9 @@ using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Data;
 
-/// <summary>What the player chose in the game's own options, one property for each options screen. From
+/// <summary>The player's choices in the game's options, one property for each options screen. From
 /// <see cref="IProfile.Settings"/>.</summary>
-/// <remarks>Read live from the game, so a change counts at once. Before the game has loaded its save data, everything has the
-/// value the game starts with.</remarks>
+/// <remarks>Read live from the game. Until its save data is loaded, everything has the game's default value.</remarks>
 public interface IPlayerSettings
 {
     /// <summary>The Game Options screen, with the Tournament Settings.</summary>

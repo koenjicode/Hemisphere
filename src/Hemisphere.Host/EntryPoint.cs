@@ -21,7 +21,6 @@ public static class EntryPoint
     private static EngineHooks? _engineHooks;
     private static BattleEventHooks? _battleEventHooks;
     private static GameData? _gameData;
-    private static OptionsTableDump? _optionsTableDump;
     private static MusicPlayer? _music;
     private static MainMenuHooks? _mainMenuHooks;
     private static NavBarHooks? _navBarHooks;
@@ -93,17 +92,18 @@ public static class EntryPoint
     private static void Start(string hemisphereDirectory, nint moduleBase, nint moduleSize, nint consoleOutput)
     {
         Logger.Open(Path.Combine(hemisphereDirectory, "Hemisphere.log"));
+        Logger.IsDebugEnabled = HemisphereSettings.IsDebugLogEnabled(hemisphereDirectory);
         if (consoleOutput != 0)
         {
             Logger.EnableConsole(consoleOutput);
         }
 
         Logger.Info($"Hemisphere {BuildVersion()} on .NET {Environment.Version}.");
-        Logger.Info($"Game module at 0x{moduleBase:X}, size 0x{moduleSize:X}.");
+        Logger.Debug($"Game module at 0x{moduleBase:X}, size 0x{moduleSize:X}.");
 
         var scanner = new SigScanner(moduleBase, moduleSize);
         var addresses = new GameAddresses();
-        addresses.ResolveAll(scanner, Logger.Info, Logger.Warning);
+        addresses.ResolveAll(scanner, Logger.Debug, Logger.Warning);
 
         InitializePolarisStructs(hemisphereDirectory, moduleBase, moduleSize);
 
@@ -116,9 +116,6 @@ public static class EntryPoint
 
         _gameData = new GameData(_framework);
         _gameData.Install();
-
-        _optionsTableDump = new OptionsTableDump(_framework, hemisphereDirectory);
-        _optionsTableDump.Install();
 
         _music = new MusicPlayer(_framework);
         _music.Install();
@@ -179,12 +176,10 @@ public static class EntryPoint
         _battleEventHooks = new BattleEventHooks(_framework, battlePlayers);
         _battleEventHooks.Install();
 
-        StartupModal.Install(_modalHooks, _gameFlowHooks, _framework, addresses);
-
         // Host-wide objects the per-plugin services are built from; the game data is also shared
         // with every plugin as a service.
         var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _music, quickSelectLists, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, _optionsMenuHooks, battleState, battlePlayers, widgets, screens, gameStates);
-        Logger.Info($"Plugin services: {string.Join(", ", services.ServiceTypes.Select(static t => t.Name))}.");
+        Logger.Debug($"Plugin services: {string.Join(", ", services.ServiceTypes.Select(static t => t.Name))}.");
         var gameFlowHooks = _gameFlowHooks;
         var reloadAlert = new HotReloadAlert(_modalHooks);
         _optionsMenuHooks.PluginRowsDisabled += (plugin, fiber) =>
@@ -213,7 +208,7 @@ public static class EntryPoint
         // hook (unknown game version) there is no game thread to wait for, so load them here instead.
         if (_engineHooks.TickInstalled)
         {
-            Logger.Info("Plugins will load on the first engine tick.");
+            Logger.Debug("Plugins will load on the first engine tick.");
             _ = _framework.RunOnGameThread(() =>
             {
                 _plugins.LoadAll();

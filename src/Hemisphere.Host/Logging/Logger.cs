@@ -6,15 +6,18 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Hemisphere.Host.Logging;
 
-/// <summary>
-/// Writes Hemisphere.log and, when the bootstrap started one, the live console window. Thread-safe. The file is flushed on every line so a crash keeps the log; the console is
-/// written from a background thread so a slow or closed window never holds up the game thread.
-/// </summary>
+/// <summary>Writes Hemisphere.log and, when the bootstrap started one, the live console window. Thread-safe. The file is
+/// flushed on every line so a crash keeps the log; a background thread writes to the console so a slow window never holds up
+/// the game.</summary>
 internal static class Logger
 {
     private static readonly Lock Gate = new();
     private static StreamWriter? _writer;
     private static Channel<string>? _console;
+
+    /// <summary>Whether <see cref="Debug"/> writes anything: <c>DebugLog=1</c> in <c>Hemisphere.ini</c>. Plugins' own logs don't
+    /// depend on it.</summary>
+    public static bool IsDebugEnabled { get; set; }
 
     public static void Open(string path)
     {
@@ -64,6 +67,15 @@ internal static class Logger
         }
 
         _console?.Writer.TryWrite(Colorize(time, level, source, message, exception));
+    }
+
+    /// <summary>For what only helps when looking into Hemisphere itself.</summary>
+    public static void Debug(string message)
+    {
+        if (IsDebugEnabled)
+        {
+            Write("DEBUG", "Hemisphere", message);
+        }
     }
 
     public static void Info(string message) => Write("INFO", "Hemisphere", message);

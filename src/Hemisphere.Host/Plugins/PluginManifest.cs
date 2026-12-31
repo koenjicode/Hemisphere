@@ -5,10 +5,8 @@ using Hemisphere.Host.Logging;
 
 namespace Hemisphere.Host.Plugins;
 
-/// <summary>
-/// What a plugin says about itself without being loaded: <c>&lt;Name&gt;.json</c> next to <c>&lt;Name&gt;.dll</c>, which the
-/// plugin SDK writes from the project file on every build. Every part of it may be missing.
-/// </summary>
+/// <summary>What a plugin says about itself without being loaded: <c>&lt;Name&gt;.json</c> next to <c>&lt;Name&gt;.dll</c>,
+/// written by the plugin SDK from the project file. Every part of it may be missing.</summary>
 internal sealed record PluginManifest
 {
     private static readonly JsonSerializerOptions Json = new()

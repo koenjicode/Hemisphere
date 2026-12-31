@@ -4,13 +4,9 @@ using Hemisphere.Plugin.Services;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>
-/// The battle's state, fighters and events. The static side is host-wide: the battle frame hook calls <see cref="OnPreBattleFrame"/> and
-/// <see cref="OnPostBattleFrame"/>, which raise every plugin's handlers. Each instance is one plugin's
-/// <see cref="IBattle"/>: its events have explicit <c>add</c> / <c>remove</c> accessors that go through
-/// <see cref="ScopedEvent{T}"/>, so handler exceptions stay with the plugin and disposing removes every handler it
-/// registered.
-/// </summary>
+/// <summary>One plugin's <see cref="IBattle"/>. The static side is host-wide: the battle frame hook calls
+/// <see cref="OnPreBattleFrame"/> and <see cref="OnPostBattleFrame"/>, which raise every plugin's handlers. Events go through
+/// <see cref="ScopedEvent{T}"/>.</summary>
 [ScopedService(typeof(IBattle))]
 internal sealed partial class Battle : IBattle, IDisposable
 {
@@ -51,10 +47,8 @@ internal sealed partial class Battle : IBattle, IDisposable
         _heatEnded = new(h => HeatEndedHandlers += h, h => HeatEndedHandlers -= h, nameof(HeatEnded), log);
     }
 
-    /// <summary>Every plugin's pre-frame handlers, already wrapped against exceptions.</summary>
     private static event Action<BattleFrameUpdate>? PreBattleFrameHandlers;
 
-    /// <summary>Every plugin's post-frame handlers, already wrapped against exceptions.</summary>
     private static event Action<BattleFrameUpdate>? PostBattleFrameHandlers;
 
     // The same for the steps of a match.

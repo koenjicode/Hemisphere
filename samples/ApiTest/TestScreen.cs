@@ -1,14 +1,10 @@
 namespace ApiTest;
 
-/// <summary>
-/// A plugin screen on one of the game's simplest widgets, the logo screen shown at start-up (<c>WBP_UI_StartUp_Licence</c>):
-/// a background and two sets of logos, each with an In and an Out animation and nothing to fill. It should fade in over the
-/// menu that opened it with the Unreal Engine logo and take the buttons: select swaps between the two sets of logos, back
-/// fades it out, also while the logo is still coming in. The menu then carries on at the same row. Also checks widget
-/// functions and variables by name.
-/// The widget runs by itself at start-up: two seconds after a set of logos is in, it fades that set out. For the Unreal
-/// Engine logo its <c>AnimUeFinished</c> variable stops that; the other logos do go by themselves.
-/// </summary>
+/// <summary>A plugin screen on the logo screen shown at start-up (<c>WBP_UI_StartUp_Licence</c>). It should fade in over the
+/// menu with the Unreal Engine logo; select swaps between the two sets of logos, and back fades it out, also while a logo is
+/// still coming in. The menu then carries on at the same row.
+/// <para>The widget fades a set of logos out by itself after two seconds. For the Unreal Engine logo its <c>AnimUeFinished</c>
+/// variable stops that.</para></summary>
 internal sealed class TestScreen(IPluginLog log, Action<string, bool> check, MenuTransition transition = MenuTransition.Wipe)
     : PluginScreen<int>
 {

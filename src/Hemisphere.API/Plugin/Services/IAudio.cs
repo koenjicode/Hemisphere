@@ -2,7 +2,7 @@ using Hemisphere.Data;
 
 namespace Hemisphere.Plugin.Services;
 
-/// <summary>The game's audio: which music (BGM) is playing, playing something else, and the menu sounds.</summary>
+/// <summary>The game's music (BGM) and menu sounds. Use it on the game thread.</summary>
 /// <example><code>
 /// Audio.BGMStarted += bgm => Log.Info($"Now playing {bgm.Name}.");
 /// Audio.PlayBGM(Audio.BGMs["T7_bgm_01"]);
@@ -17,34 +17,32 @@ public interface IAudio : IHemisphereService
     /// <summary>The BGM that plays now. Null when no music plays.</summary>
     BGM? CurrentBGM { get; }
 
-    /// <summary>A BGM started playing: the game's choice or a plugin's, anywhere in the game. Raised on the game thread, on the
-    /// first frame after it started.</summary>
-    /// <remarks>Not raised when the game asks for the BGM that is already playing, as it can do for a new round. One that
-    /// starts again after the music had stopped is raised again.</remarks>
+    /// <summary>A BGM started playing, by the game's choice or a plugin's. Raised on the game thread, on the first frame after
+    /// it started.</summary>
+    /// <remarks>Not raised when the game asks for the BGM that is already playing, as it can do for a new round.</remarks>
     event Action<BGM>? BGMStarted;
 
-    /// <summary>Plays a BGM in place of the one that plays now.</summary>
-    /// <remarks>The game goes on choosing its music, so it can change this one, such as on the next screen. To keep a BGM, play
-    /// it again from <see cref="BGMStarted"/> when another one has started. Locked ones play too: check
-    /// <see cref="BGM.IsUnlocked"/>. Use it on the game thread.</remarks>
+    /// <summary>Plays a BGM in place of the one that plays now, also one the player hasn't unlocked
+    /// (<see cref="BGM.IsUnlocked"/>).</summary>
+    /// <remarks>The game can still change the music, such as on the next screen. To keep a BGM, play it again from
+    /// <see cref="BGMStarted"/>.</remarks>
     void PlayBGM(BGM bgm);
 
-    /// <summary>Stops the music.</summary>
-    /// <remarks>The game can start new music later, such as on the next screen. To go on with the music from where it was, use
-    /// <see cref="PauseBGM"/>. Use it on the game thread.</remarks>
+    /// <summary>Stops the music. The game can start new music later, such as on the next screen.</summary>
     void StopBGM();
 
-    /// <summary>Pauses the music, whoever plays it, until <see cref="ResumeBGM"/>. <see cref="CurrentBGM"/> stays, and a BGM that
-    /// starts meanwhile is paused too.</summary>
-    /// <remarks>When more than one plugin has paused the music, it goes on once all of them have resumed it. A plugin that
-    /// unloads resumes it. Use it on the game thread.</remarks>
+    /// <summary>Pauses the music until <see cref="ResumeBGM"/>. <see cref="CurrentBGM"/> stays, and a BGM that starts
+    /// meanwhile is paused too.</summary>
+    /// <remarks>When more than one plugin has paused the music, it goes on once all of them have resumed it or
+    /// unloaded.</remarks>
     /// <returns>False when the music can't be paused on this game version.</returns>
     bool PauseBGM();
 
-    /// <summary>Goes on with the music from where <see cref="PauseBGM"/> paused it. Does nothing when this plugin has not paused
-    /// it. Use it on the game thread.</summary>
+    /// <summary>Goes on with the music from where <see cref="PauseBGM"/> paused it. Does nothing when this plugin has not
+    /// paused it. Use it on the game thread.</summary>
     void ResumeBGM();
 
-    /// <summary>Plays one of the game's menu sounds once, on any screen. The music plays on. Use it on the game thread.</summary>
+    /// <summary>Plays one of the game's menu sounds once, on any screen. The music plays on. Use it on the game
+    /// thread.</summary>
     void PlaySound(MenuSound sound);
 }

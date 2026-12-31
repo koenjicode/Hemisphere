@@ -7,11 +7,9 @@ using PolarisStructs.Tekken.Flow;
 
 namespace Hemisphere.Host.Hooking;
 
-/// <summary>
-/// A custom mode's own post menu (<see cref="FinishedMatch.PostMenu"/>): the game's list dialog, which Arcade also uses after
-/// a lost match. Arcade opens it and waits for it inside the battle task's fiber; here the scene update does both, while the
-/// match end function waits in the fiber. Game thread only.
-/// </summary>
+/// <summary>A custom mode's own post menu (<see cref="FinishedMatch.PostMenu"/>): the list dialog that Arcade uses after a lost
+/// match. The scene update opens it and waits for it, while the match end function waits in the fiber. Game thread
+/// only.</summary>
 internal sealed unsafe partial class GameFlowHooks
 {
     private const string OptionTextIdPrefix = "HEMI_OPTION_";
@@ -57,7 +55,8 @@ internal sealed unsafe partial class GameFlowHooks
             : Task.FromResult(-1); // the match is already over
     }
 
-    /// <summary>As <see cref="ShowPostMenu"/>, for any texts. <see cref="UpdatePostMenu"/> has to run while it is open.</summary>
+    /// <summary>As <see cref="ShowPostMenu"/>, for any texts. <see cref="UpdatePostMenu"/> has to run while it is
+    /// open.</summary>
     private Task<int> ShowDialog(HemisphereText[] texts, int cursor)
     {
         if (ListDialog.Addresses.Create.Value == 0)

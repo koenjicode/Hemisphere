@@ -15,25 +15,20 @@ using Reloaded.Hooks.Definitions.X64;
 namespace Hemisphere.Host.Hooking;
 
 /// <summary>
-/// Host-wide side of <see cref="IModalGui"/>, on the game's dialog launcher (one native singleton). Screens build a
-/// request through its vtable (begin, description, cursor, buttons, flags, commit, which returns a request id); a
-/// coroutine of the launcher shows requests one at a time and, when one closes, calls a finish function with the
-/// picked button (negative for cancel) and the request id. That function is hooked to complete plugin requests.
+/// The host side of <see cref="IModalGui"/>, on the game's dialog launcher (one native singleton). Requests are built through
+/// its vtable. It shows them one at a time and calls a finish function, hooked here, with the picked button (negative for
+/// cancel) and the request id.
 /// <list type="bullet">
 /// <item>Requests are built on the game thread, only while the launcher is idle; others wait in a queue.</item>
 /// <item>Screens create and delete the launcher, and battles don't have one. There the choice modal is the game's
-/// <see cref="ListDialog"/>, opened directly, as Arcade asks "Return to the main menu?" after a lost match and as the Practice
-/// menu confirms Return to Main Menu.</item>
-/// <item>Input behind the modal: the game's screens run as fibers, and the Quit button keeps the main menu still by
-/// waiting for its dialog inside the menu's own fiber. Plugin code can't wait inside a fiber, so instead the fiber
-/// that asked for the modal (a screen's, when the request comes from a menu action) reads an empty menu pad until
-/// shortly after the modal closes. Requests made from the main game loop don't block anything.</item>
-/// <item>The text entry modal is another game dialog, <see cref="TextInputWindow"/>. It needs no launcher, but takes its turn in
-/// the same queue.</item>
-/// <item>Text goes in as text ids <c>HEMI_MODAL_&lt;id&gt;</c>, resolved through <see cref="MainMenuHooks"/>' text
-/// lookup hook, so the game handles it like its own text.</item>
+/// <see cref="ListDialog"/>, opened directly, as Arcade does after a lost match.</item>
+/// <item>The game's screens keep still by waiting for a dialog inside their own fiber, which plugin code can't do. Instead the
+/// fiber that asked for the modal reads an empty menu pad until shortly after the modal closes.</item>
+/// <item>The text entry modal (<see cref="TextInputWindow"/>) needs no launcher, but takes its turn in the same queue.</item>
+/// <item>Text goes in as text ids <c>HEMI_MODAL_&lt;id&gt;</c>, resolved through <see cref="MainMenuHooks"/>' text lookup
+/// hook.</item>
 /// </list>
-/// Layouts are from static analysis of the game build with PE timestamp 1794591136.
+/// Layouts are from the game build with PE timestamp 1794591136.
 /// </summary>
 internal sealed unsafe class ModalHooks
 {
@@ -70,10 +65,9 @@ internal sealed unsafe class ModalHooks
     private const int HelpWidgetVtOpen = 0x28;       // void (widget): loads the pages and shows the widget
     private const int HelpWidgetVtIsClosed = 0x30;   // bool (widget)
 
-    // Plugin help pages: the widget's page list is a std::vector of 0x60-byte pages, each three std::strings:
-    // header text id, description text id, texture path (empty = no picture). The game fills it from its help
-    // table when the widget's coroutine starts, appending only when the id's hash is found; a widget with no id
-    // (hash 0) keeps what Hemisphere put there. Text ids go through the text lookup hook as HEMI_MODAL_<n>.
+    // Plugin help pages: a std::vector of 0x60-byte pages, each three std::strings: header text id, description text id,
+    // texture path (empty = no picture). The game appends pages from its help table when the widget's coroutine starts, but
+    // only for a known id; a widget with no id (hash 0) keeps what Hemisphere put there.
     private const int HelpWidgetPages = 0x38;        // std::vector<HelpPage>: first, last, end
     private const int HelpPageSize = 0x60;
     private const int HelpPageHeader = 0x00;
@@ -103,8 +97,8 @@ internal sealed unsafe class ModalHooks
         public Action? Restore { get; set; }
     }
 
-    /// <summary>The text entry on screen. After it, <see cref="IsClosed"/>, the game may still show its warning that the text is
-    /// too short.</summary>
+    /// <summary>The text entry on screen. After it, <see cref="IsClosed"/>, the game may still show its warning that the text
+    /// is too short.</summary>
     private sealed record OpenTextInput(Request Request, TextInputWindow Window, GameScreen Screen)
     {
         public bool IsClosed { get; set; }
@@ -274,7 +268,8 @@ internal sealed unsafe class ModalHooks
     [DllImport("kernel32.dll")]
     private static extern nint VirtualAlloc(nint address, nuint size, uint type, uint protect);
 
-    /// <summary>The thread's main fiber, where the engine tick and Hemisphere's own per-frame work run (0 until known).</summary>
+    /// <summary>The thread's main fiber, where the engine tick and Hemisphere's own per-frame work run (0 until
+    /// known).</summary>
     public nint MainFiber => _mainFiber;
 
     /// <summary>The fiber the game thread is running now (0 when unknown).</summary>
@@ -289,12 +284,13 @@ internal sealed unsafe class ModalHooks
     /// <summary>Whether menu pad reads go through <see cref="MenuPadFilter"/>.</summary>
     public bool IsMenuPadHooked { get; private set; }
 
-    /// <summary>Changes the button bits of every menu pad read that is not blanked: gets the bits and the vtable offset of the
-    /// reader (0x20 pressed, 0x28 repeated, 0x30 held, 0x40 and 0x48 without a pad slot), returns the bits to hand out. Game
-    /// thread; must not throw.</summary>
+    /// <summary>Changes the button bits of every menu pad read that is not blanked. Gets the bits and the vtable offset of the
+    /// reader (0x20 pressed, 0x28 repeated, 0x30 held, 0x40 and 0x48 without a pad slot). Game thread; must not
+    /// throw.</summary>
     public Func<uint, int, uint>? MenuPadFilter { get; set; }
 
-    /// <summary>Blanks a menu pad read made from a blocked fiber, and passes the others through <see cref="MenuPadFilter"/>.</summary>
+    /// <summary>Blanks a menu pad read made from a blocked fiber, and passes the others through
+    /// <see cref="MenuPadFilter"/>.</summary>
     private nint Blank(nint output, int reader)
     {
         if (output == 0)
@@ -323,7 +319,8 @@ internal sealed unsafe class ModalHooks
         }
     }
 
-    /// <summary>When called from a screen's fiber (a menu action), holds that screen still until <see cref="Unblock"/>.</summary>
+    /// <summary>When called from a screen's fiber (a menu action), holds that screen still until
+    /// <see cref="Unblock"/>.</summary>
     /// <returns>The fiber to unblock, or 0 when there is none.</returns>
     public nint BlockCallingScreen()
     {
@@ -342,9 +339,8 @@ internal sealed unsafe class ModalHooks
         return current;
     }
 
-    /// <summary>Set by a menu that runs a plugin handler on the next tick rather than inside its own fiber (the Options rows),
-    /// around the call: modals the handler asks for, also after an await, hold that screen's fiber still, as from a menu action.
-    /// Flows with the handler's async calls.</summary>
+    /// <summary>Set around a handler that a menu runs on the next tick rather than inside its own fiber (the Options rows):
+    /// modals the handler asks for, also after an await, then hold that screen's fiber still.</summary>
     public nint CallingScreenFiber
     {
         get => _callingScreenFiber.Value;
@@ -373,8 +369,9 @@ internal sealed unsafe class ModalHooks
         Enqueue(fiber => new Request(options, null, null, new(), log, fiber)).Completion.Task;
 
     /// <summary>Queues a modal with only a text, which the player can't close. It closes once <paramref name="until"/> has
-    /// completed, also when that failed, and doesn't open when that is already so by its turn.</summary>
-    /// <returns>A task that completes when the modal is gone. It doesn't pass on an error of <paramref name="until"/>.</returns>
+    /// completed or failed, and doesn't open when that is so by its turn.</summary>
+    /// <returns>A task that completes when the modal is gone. It doesn't pass on an error of
+    /// <paramref name="until"/>.</returns>
     public Task ShowUntil(HemisphereText text, Task until, IPluginLog log)
     {
         var options = new ModalChoiceOptions { Text = text, Options = [], CanCancel = false };
@@ -466,9 +463,8 @@ internal sealed unsafe class ModalHooks
             return;
         }
 
-        // One modal at a time across both launchers.
-        // Battles have no launcher, and neither has the Options menu: there a choice uses the game's list dialog directly.
-        // So does a modal without options, everywhere: the launcher has no way to close its dialog.
+        // Battles and the Options menu have no launcher, so there a choice uses the game's list dialog. So does a modal
+        // without options everywhere: the launcher has no way to close its dialog.
         var isWait = _queue.TryPeek(out var first) && first.Until is not null;
         var useDialog = (isInBattle || launcher == 0 || isWait) && ListDialog.Addresses.Create.Value != 0
             && first?.Options is not null;
@@ -636,7 +632,6 @@ internal sealed unsafe class ModalHooks
         }, TimeSpan.Zero, HelpTextLifetimeTicks, CancellationToken.None);
     }
 
-    /// <summary>The text and then the options, as text IDs.</summary>
     private int[] AddTexts(ModalChoiceOptions options)
     {
         lock (_gate)
@@ -694,10 +689,11 @@ internal sealed unsafe class ModalHooks
         }
 
         dialog->Open(false, 3, true);
-        Logger.Info($"Modal opened as a list dialog on {_dialogScreen} (dialog launcher: {(*(nint*)_launcher == 0 ? "none" : "present")}).");
+        Logger.Debug($"Modal opened as a list dialog on {_dialogScreen} (dialog launcher: {(*(nint*)_launcher == 0 ? "none" : "present")}).");
     }
 
-    /// <summary>Checks whether the dialog of <see cref="OpenDialog"/> has closed. It goes away with the screen it opened on.</summary>
+    /// <summary>Checks whether the dialog of <see cref="OpenDialog"/> has closed. It goes away with the screen it opened
+    /// on.</summary>
     private bool UpdateDialog(GameScreen screen)
     {
         var dialog = _dialog;

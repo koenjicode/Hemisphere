@@ -6,11 +6,9 @@ using PolarisStructs.Tekken.Data;
 
 namespace Hemisphere.Host.Framework;
 
-/// <summary>
-/// <see cref="IGameData"/>, shared by every plugin. The fighters and stages are the rows of the game's
-/// <c>character_list.bin</c> and <c>stage_list.bin</c>; their codes come from the exe, which has one function for each.
-/// The tables are read on the first engine frames on which the game has them.
-/// </summary>
+/// <summary><see cref="IGameData"/>, shared by every plugin: the rows of the game's <c>character_list.bin</c> and
+/// <c>stage_list.bin</c>, read once the game has loaded them. Their codes come from the exe, which has one function for
+/// each.</summary>
 internal sealed unsafe class GameData : IGameData
 {
     private readonly Framework _framework;
@@ -122,7 +120,7 @@ internal sealed unsafe class GameData : IGameData
             // The fighter table has one such row, for "all characters" on the leaderboards.
             if (string.IsNullOrEmpty(code))
             {
-                Logger.Info($"Game data: left out {kind} {dataCode} (ID {id}), which has no code.");
+                Logger.Debug($"Game data: left out {kind} {dataCode} (ID {id}), which has no code.");
                 return;
             }
 
@@ -140,7 +138,7 @@ internal sealed unsafe class GameData : IGameData
         public void LoadInto(GameDataList<T> list)
         {
             list.Load(_entries);
-            Logger.Info($"Game data: {_entries.Count} {kind}s: {string.Join(", ", _entries.Select(static e => $"{e.Id} {e.Code}"))}.");
+            Logger.Debug($"Game data: {_entries.Count} {kind}s: {string.Join(", ", _entries.Select(static e => $"{e.Id} {e.Code}"))}.");
         }
     }
 }

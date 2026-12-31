@@ -55,10 +55,8 @@ internal abstract class ModeStep<T> : ModeStep
     public override void Cancel() => _completion.TrySetCanceled();
 }
 
-/// <summary>
-/// A running custom game mode, as <see cref="GameFlowHooks"/> sees it. It asks for one screen at a time
-/// (<see cref="Pending"/>); while it has not asked for the next one, the game's sequence is held. Game thread only.
-/// </summary>
+/// <summary>A running custom game mode, as <see cref="GameFlowHooks"/> sees it. It asks for one screen at a time
+/// (<see cref="Pending"/>), and the game's sequence is held in between. Game thread only.</summary>
 internal sealed class ModeSession(string id, CustomGameModes owner, IPluginLog log)
 {
     private readonly CancellationTokenSource _ended = new();
@@ -70,10 +68,8 @@ internal sealed class ModeSession(string id, CustomGameModes owner, IPluginLog l
 
     public IPluginLog Log { get; } = log;
 
-    /// <summary>Cancelled when the session ends.</summary>
     public CancellationToken Ended => _ended.Token;
 
-    /// <summary>The next screen to open.</summary>
     public ModeStep? Pending { get; set; }
 
     /// <summary>The screen that is open, or the first one while the base mode is starting.</summary>
@@ -85,8 +81,8 @@ internal sealed class ModeSession(string id, CustomGameModes owner, IPluginLog l
     /// <summary>The base mode's sequence; 0 until it starts.</summary>
     public nint Sequence { get; set; }
 
-    /// <summary>The last screen is done and the sequence waits for <see cref="Pending"/>, or a video plays, which is not a screen
-    /// of the game's.</summary>
+    /// <summary>The last screen is done and the sequence waits for <see cref="Pending"/>, or a video plays, which is not a
+    /// screen of the game's.</summary>
     public bool IsHolding { get; set; }
 
     /// <summary>The mode returned, or the player left it after a match; go to the main menu.</summary>

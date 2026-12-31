@@ -12,15 +12,11 @@ namespace Hemisphere.Host.Framework;
 internal interface IHostScreen;
 
 /// <summary>
-/// Host-wide side of <see cref="IWidgets.Show{TResult}"/>: runs a <see cref="PluginScreen{TResult}"/> the way the game runs
-/// its own sub screens (+5F12710): hide the menu that asked and hold it still, create the widget, drive it every frame until
-/// it closes, then take it away and give the menu back its buttons. Built on <see cref="GameOverlay"/>, which holds the menu,
-/// keeps it to one at a time and hides the Practice menu.
-/// From the main menu (<see cref="MainMenuFade"/>), the navigation bar goes out too: it comes in again with the widget's
-/// entrance, and goes out once more after the widget, before the menu comes back with it.
-/// A screen can show another one of the same plugin: it is hidden and paused then, and the menu stays away until the first
-/// one closes. That is no stack to manage: each screen only knows the one it came from.
-/// Runs on the engine tick, one step per frame.
+/// The host side of <see cref="IWidgets.Show{TResult}"/>: runs a <see cref="PluginScreen{TResult}"/> the way the game runs its
+/// own sub screens (+5F12710), on the engine tick, on top of a <see cref="GameOverlay"/>.
+/// <para>From the main menu (<see cref="MainMenuFade"/>) the navigation bar goes out too, comes in with the widget, and goes
+/// out again after it, before the menu comes back.</para>
+/// <para>A screen that shows another one is hidden and paused meanwhile. Each screen only knows the one it came from.</para>
 /// </summary>
 internal sealed class PluginScreens(
     Framework framework, GameOverlay overlay, ModalHooks modals, PadReader pad, NavBarHooks navBar, WidgetStore widgets,
@@ -36,7 +32,7 @@ internal sealed class PluginScreens(
 
     /// <summary>Shows a screen, on top of the menu that asked or in place of the plugin's screen that is open.</summary>
     /// <param name="screen">The screen.</param>
-    /// <param name="owner">The plugin's side, to keep one plugin from opening screens from another's. Any plugin can from an
+    /// <param name="owner">The plugin's side: a plugin can't open screens from another's, only from its own or an
     /// <see cref="IHostScreen"/>.</param>
     /// <param name="wrap">Makes the plugin's <see cref="IWidget"/> for the created widget.</param>
     /// <param name="log">The plugin's log.</param>
@@ -71,10 +67,9 @@ internal sealed class PluginScreens(
         return task;
     }
 
-    /// <summary>Hides the open <see cref="IHostScreen"/> while something that is no plugin screen takes its place, an Options
-    /// page, and brings it back afterwards.</summary>
-    /// <param name="show">Shows it, and has taken it away when its task completes. It gets what to call once it is on screen and
-    /// when it starts to go, for the description under it, and a token that is cancelled when it has to go at once.</param>
+    /// <summary>Hides the open <see cref="IHostScreen"/> while an Options page takes its place.</summary>
+    /// <param name="show">Shows the page; its task completes once the page is gone. It gets what to call when the page is on
+    /// screen and when it starts to go, and a token that is cancelled when it has to go at once.</param>
     public Task Leave(Func<Action, Action, CancellationToken, Task> show)
     {
         if (_top is not { Screen: IHostScreen } previous || previous.IsCovered || previous.IsClosing())
@@ -168,7 +163,7 @@ internal sealed class PluginScreens(
             open = new OpenScreen(screen, owner, session, context.Widget, zOrder, () => context.IsClosing,
                 (name, isReversed) => isReversed ? context.PlayAnimationReversed(name) : context.PlayAnimation(name), context.Ending);
             _top = open;
-            Logger.Info($"Screens: opened {name} ({path}){(previous is null ? "" : $" from {previous.Screen.GetType().Name}")}.");
+            Logger.Debug($"Screens: opened {name} ({path}){(previous is null ? "" : $" from {previous.Screen.GetType().Name}")}.");
 
             if (!await Step(() => screen.OnOpenAsync(context), context, log, name, nameof(screen.OnOpenAsync)))
             {
@@ -181,7 +176,7 @@ internal sealed class PluginScreens(
                 await framework.DelayTicks(1, CancellationToken.None);
                 if (!context.Check())
                 {
-                    Logger.Info($"Screens: {name} ended with its screen.");
+                    Logger.Debug($"Screens: {name} ended with its screen.");
                     return default;
                 }
 
@@ -226,7 +221,7 @@ internal sealed class PluginScreens(
 
             context.Input = default;
             await Step(() => screen.OnCloseAsync(context), context, log, name, nameof(screen.OnCloseAsync));
-            Logger.Info($"Screens: closed {name}.");
+            Logger.Debug($"Screens: closed {name}.");
             return context.Result;
         }
         finally
@@ -277,12 +272,8 @@ internal sealed class PluginScreens(
         }
     }
 
-    /// <summary>
-    /// Fades out the menu that opened the screen and waits for it, with the calls the game makes for its own sub screens:
-    /// an Options page (or a plugin page) plays its frame out, the main menu goes as for the game's own screens, the battle
-    /// pause menu plays its window out. The Practice menu is hidden by <see cref="GameOverlay"/> for anything shown over it;
-    /// this only waits for it.
-    /// </summary>
+    /// <summary>Fades out the menu that opened the screen and waits for it, with the calls the game makes for its own sub
+    /// screens. <see cref="GameOverlay"/> hides the Practice menu itself; this only waits for it.</summary>
     /// <returns>The hidden menu; null when there is nothing to bring back.</returns>
     private async Task<Caller?> HideCaller()
     {
@@ -301,7 +292,7 @@ internal sealed class PluginScreens(
         var page = FindOptionsPage();
         if (modals.HideMenu?.Invoke() is { } showPage)
         {
-            Logger.Info("Screens: hiding the Options page.");
+            Logger.Debug("Screens: hiding the Options page.");
             mainMenu.FadeDescriptionBar(false); // the game's own Options screens take it along too
             await WaitForMenu(() => page is { } shown && widgets.IsAnimating(shown));
             return new Caller(() =>
@@ -323,7 +314,7 @@ internal sealed class PluginScreens(
 
         if (widgets.FindShown("WBP_UI_Pause") is { } pause)
         {
-            Logger.Info("Screens: hiding the pause menu.");
+            Logger.Debug("Screens: hiding the pause menu.");
             pause.Call("WindowOut");
             await WaitForMenu(() => widgets.IsAlive(pause) && !pause.CallBool("HasWindowAnimIOFinished", false));
             return new Caller(async () =>
@@ -432,15 +423,13 @@ internal sealed class PluginScreens(
     /// <summary>The menu that opened a screen, once it is hidden.</summary>
     /// <param name="Restore">Fades it back in and waits for it.</param>
     /// <param name="HidNavBar">The navigation bar went out with it and comes back with it.</param>
-    /// <param name="IsNavBarGone">The navigation bar can be out already, so the screen has to show it. Going back to the
-    /// buttons from before takes it out again.</param>
+    /// <param name="IsNavBarGone">The navigation bar can be out already, so the screen has to show it.</param>
     private sealed record Caller(Func<Task> Restore, bool HidNavBar = false, bool IsNavBarGone = false);
 
     /// <summary>A screen whose widget is there, for the one it may show.</summary>
     private sealed record OpenScreen(PluginScreen Screen, object Owner, GameOverlay.Session Session, IWidget Widget, int ZOrder,
         Func<bool> IsClosing, Func<string, bool, Task> Play, CancellationToken Ending)
     {
-        /// <summary>The last screen shown from this one.</summary>
         public Task? Next { get; set; }
 
         /// <summary>Whether that screen is still there, or on its way in or out.</summary>
