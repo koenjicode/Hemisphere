@@ -22,7 +22,8 @@ internal sealed class EngineHooks(Framework.Framework framework, GameAddresses a
 
     public bool TickInstalled => _tick?.IsEnabled == true;
 
-    public void Install()
+    /// <param name="battle">False to hook only the engine tick, as on a game build Hemisphere doesn't support.</param>
+    public void Install(bool battle = true)
     {
         if (addresses.TryGet(GameAddress.EngineLoopTick, out var tick))
         {
@@ -35,9 +36,14 @@ internal sealed class EngineHooks(Framework.Framework framework, GameAddresses a
             Logger.Warning("No engine tick hook: plugin Update events and game-thread dispatch will not run.");
         }
 
-        if (addresses.TryGet(GameAddress.BattleUpdateFrame, out var battle))
+        if (!battle)
         {
-            _battle = new Hook<BattleUpdateFrame>(battle, OnBattleFrame);
+            return;
+        }
+
+        if (addresses.TryGet(GameAddress.BattleUpdateFrame, out var battleFrame))
+        {
+            _battle = new Hook<BattleUpdateFrame>(battleFrame, OnBattleFrame);
             _battle.Enable();
             Logger.Debug("Battle frame hook installed.");
         }

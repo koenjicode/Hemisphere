@@ -193,7 +193,8 @@ internal sealed unsafe class MainMenuHooks
     /// <summary>True when entries can be added to the main menu on this game version.</summary>
     public bool IsInstalled { get; private set; }
 
-    public void Install(GameAddresses addresses, Framework.Framework framework)
+    /// <summary>Only the text hooks, without the main menu: what modals need for their texts.</summary>
+    public void InstallText(GameAddresses addresses, Framework.Framework framework)
     {
         _framework = framework;
         GameText.Install(addresses);
@@ -210,6 +211,11 @@ internal sealed unsafe class MainMenuHooks
         {
             Logger.Warning("No text lookup hook: Hemisphere's menu and navigation bar text will show text ids instead.");
         }
+    }
+
+    public void Install(GameAddresses addresses, Framework.Framework framework)
+    {
+        InstallText(addresses, framework);
 
         if (!addresses.TryGet(GameAddress.MainMenuBuildMenuTree, out var buildMenuTree)
             || !addresses.TryGet(GameAddress.GameAlloc, out var alloc)

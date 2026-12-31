@@ -107,6 +107,7 @@ public static class EntryPoint
             {
                 Logger.Warning($"Hemisphere is disabled: TEKKEN 8 build {gameBuild} isn't supported by this "
                     + $"release, which supports build {supported}. No plugins will run until Hemisphere is updated.");
+                UnsupportedGameNotice.Start(hemisphereDirectory, moduleBase, moduleSize, gameBuild);
                 return;
             }
 
