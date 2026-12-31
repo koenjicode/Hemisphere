@@ -106,11 +106,19 @@ internal sealed unsafe partial class GameFlowHooks
     private const int ModePlayerMatchRoom = 0x12;
     private const int ModeOnlineMatch = 0x13;
     private const int ModePlayerMatch = 0x14;
-    private const int ModeOnlineMatchFromPractice = 0x17;
+    private const int ModeOnlineBattle = 0x17;
     private const uint SceneWatchingBattle = 0x0FC8A48B;
 
-    // Second int of the online match state: how matching started (2 normal, 3 group matching in the lobby).
-    private const int MatchStartGroup = 3;
+    // First int of the online match state in 3.03.05. The December 2026 update put a new value in front, so all moved up by one:
+    // check them again after an update. 0 is none, 8 Ghost vs Ghost, 9 and 10 the event matches.
+    private const int KindPractice = 1;
+    private const int KindQuick = 2;
+    private const int KindRanked = 3;
+    private const int KindGroup = 4;
+    private const int KindPlayer = 5;
+    private const int KindTekkenBall = 7;
+
+    private int _onlineKind;
 
     // A match made here wrote the health settings.
     private bool _healthWritten;
@@ -940,18 +948,16 @@ internal sealed unsafe partial class GameFlowHooks
         _framework?.RunOnGameThread(() => ScreenChanged?.Invoke(screen));
     }
 
-    /// <summary>Online matches run in sequences of their own (from the sequence factory at +5D419E0 and the lobby menu's mode
-    /// changes at +5CD6E60, 3.03): <see cref="ModeOnlineMatch"/> for Ranked, Quick and Group,
-    /// <see cref="ModeOnlineMatchFromPractice"/> for matches found while waiting in Practice (its start is +5D35490),
-    /// <see cref="ModePlayerMatchRoom"/> and <see cref="ModePlayerMatch"/> for Player Match, and <see cref="ModeWatching"/>
-    /// for spectating. Waiting for a match runs Practice (mode 0x1E) with the match type already set, so the type alone is not
-    /// enough.</summary>
+    /// <summary>Online matches run in sequences of their own: <see cref="ModeOnlineMatch"/> sets one up from the lobby,
+    /// <see cref="ModeOnlineBattle"/> plays it, for every kind, <see cref="ModePlayerMatchRoom"/> and <see cref="ModePlayerMatch"/>
+    /// are the rooms of Player Match, and <see cref="ModeWatching"/> is spectating. Waiting for a match runs Practice (mode 0x1E)
+    /// with the kind already set, so the kind alone is not enough.</summary>
     private void TrackOnline(int mode, SceneId scene)
     {
         var match = mode switch
         {
             ModePlayerMatchRoom or ModePlayerMatch => OnlineMatchType.Player,
-            ModeOnlineMatch or ModeOnlineMatchFromPractice => ReadMatchType(),
+            ModeOnlineMatch or ModeOnlineBattle => ReadMatchType(),
             _ => OnlineMatchType.None,
         };
         var state = new OnlineState(match, mode == ModeWatching || (uint)scene == SceneWatchingBattle);
@@ -961,7 +967,7 @@ internal sealed unsafe partial class GameFlowHooks
         }
 
         Online = state;
-        Logger.Debug($"Online: {state.Match}, spectating {state.IsSpectating} (mode 0x{mode:X}).");
+        Logger.Debug($"Online: {state.Match}, spectating {state.IsSpectating} (mode 0x{mode:X}, last kind {_onlineKind}).");
         _framework?.RunOnGameThread(() => OnlineStateChanged?.Invoke(state));
     }
 
@@ -978,26 +984,15 @@ internal sealed unsafe partial class GameFlowHooks
             return OnlineMatchType.Other;
         }
 
-        // Neither is made by group matching, so what the second value says is from an earlier match.
-        switch (state[0])
+        _onlineKind = *state;
+        return _onlineKind switch
         {
-            case 0:
-                // Not named anywhere. The setup gives it no rounds to win and it waits in Practice, which fits only this.
-                return OnlineMatchType.Practice;
-            case 6:
-                return OnlineMatchType.TekkenBall;
-        }
-
-        if (state[1] == MatchStartGroup)
-        {
-            return OnlineMatchType.Group;
-        }
-
-        return state[0] switch
-        {
-            1 => OnlineMatchType.Ranked,
-            2 => OnlineMatchType.Quick,
-            3 => OnlineMatchType.Player,
+            KindPractice => OnlineMatchType.Practice,
+            KindQuick => OnlineMatchType.Quick,
+            KindRanked => OnlineMatchType.Ranked,
+            KindGroup => OnlineMatchType.Group,
+            KindPlayer => OnlineMatchType.Player,
+            KindTekkenBall => OnlineMatchType.TekkenBall,
             _ => OnlineMatchType.Other,
         };
     }

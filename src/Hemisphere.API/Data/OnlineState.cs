@@ -18,7 +18,7 @@ public enum OnlineMatchType
     /// <summary>Player Match: in a player match room or one of its battles.</summary>
     Player,
 
-    /// <summary>Group Match: a match found through group matching in the online lobby.</summary>
+    /// <summary>Group Match: against the players of a Group Match machine in the online lobby.</summary>
     Group,
 
     /// <summary>Tekken Ball against another player from the online lobby.</summary>
@@ -28,7 +28,7 @@ public enum OnlineMatchType
     /// <see cref="None"/>.</summary>
     Practice,
 
-    /// <summary>An online match of a kind Hemisphere doesn't tell apart yet.</summary>
+    /// <summary>An online match of another kind, such as Ghost vs Ghost or an event match.</summary>
     Other,
 }
 

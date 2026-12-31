@@ -1,4 +1,5 @@
 using System.Numerics;
+using Hemisphere.Hooking;
 
 namespace ApiTest;
 
@@ -24,6 +25,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     [PluginService] private INavBar NavBar { get; set; } = null!;
     [PluginService] private IBattle Battle { get; set; } = null!;
     [PluginService] private IOptionsMenu OptionsMenu { get; set; } = null!;
+    [PluginService] private IGameMemory Memory { get; set; } = null!;
 
     private ApiTestMode? _mode;
     private IMainMenuTab? _tab;
@@ -33,6 +35,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     private IPracticeMenuEntry? _hiddenPracticeEntry;
     private BattlePlayer? _lastPlayer;
     private bool _isInBattle;
+    private int _onlineKind = -1;
 
     public string Name => "API Test";
 
@@ -65,6 +68,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Battle.HeatEnded += LogHeatEnded;
         Game.ScreenChanged += LogScreen;
         Game.OnlineStateChanged += LogOnline;
+        Framework.Update += LogOnlineKind;
         Audio.BGMStarted += LogBGM;
 
         _mode = new ApiTestMode(GameData, Modal, Battle, Audio, Log, Plugin);
@@ -1160,7 +1164,29 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     }
 
     private void LogOnline(OnlineState state) =>
-        Log.Info($"Online: {state.Match}, spectating {state.IsSpectating} (mode 0x{Game.CurrentMode:X}).");
+        Log.Info($"Online: {state.Match}, spectating {state.IsSpectating} (mode 0x{Game.CurrentMode:X}, kind {ReadOnlineKind()}).");
+
+    // The game's own number for the kind of match, which OnlineMatch comes from. It is already set while waiting for a match, so
+    // starting to look for one is enough to see it.
+    private void LogOnlineKind(FrameworkUpdate update)
+    {
+        if (!Game.HasReached(GameState.MainMenuReached))
+        {
+            return;
+        }
+
+        var kind = ReadOnlineKind();
+        if (kind == _onlineKind)
+        {
+            return;
+        }
+
+        _onlineKind = kind;
+        Log.Info($"Online kind: {kind} (mode 0x{Game.CurrentMode:X}, OnlineMatch {Game.OnlineMatch}).");
+    }
+
+    private unsafe int ReadOnlineKind() =>
+        Memory.TryGetAddress(GameAddress.OnlineMatchState, out var address) ? *((delegate* unmanaged<int*>)address)() : -1;
 
     private void LogScreen(GameScreen screen) => Log.Info($"Screen: {screen} (mode {Game.CurrentMode}).");
 
@@ -1411,6 +1437,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Battle.HeatEnded -= LogHeatEnded;
         Game.ScreenChanged -= LogScreen;
         Game.OnlineStateChanged -= LogOnline;
+        Framework.Update -= LogOnlineKind;
         Audio.BGMStarted -= LogBGM;
 
         // The other entries are removed by Hemisphere when the plugin unloads.

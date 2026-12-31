@@ -329,8 +329,7 @@ internal sealed class GameAddresses
             static (_, match) => match),
 
         // OnlineMatchState at +58C6BB0 (3.03.05; +58BDDC0 in 3.03), through IsQuickMatch (+5CCAC40):
-        // `return *OnlineMatchState() == 2;`. The game names the types in a table (+798270): 1 "RankMatch2",
-        // 2 "QuickMatch", 3 "PlayerMatch". Lobby group matching (+5CBF7A0) writes 3 into the second int, 2 otherwise.
+        // `return *OnlineMatchState() == 2;`. The same for Ranked (3) is at +5CCAC60. The other kinds are in GameFlowHooks.
         new(GameAddress.OnlineMatchState,
             "48 83 EC 28 E8 ?? ?? ?? ?? 83 38 02 0F 94 C0 48 83 C4 28 C3",
             static (s, match) => s.ResolveRelative(match + 4, 1, 5)),
