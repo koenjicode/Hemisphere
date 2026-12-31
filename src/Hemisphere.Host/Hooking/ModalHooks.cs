@@ -93,6 +93,8 @@ internal sealed unsafe class ModalHooks
         /// <summary>The text of a text entry that was confirmed.</summary>
         public string? EnteredText { get; set; }
 
+        public bool PausesGame => Options?.PausesGame ?? Help?.PausesGame ?? Input?.PausesGame ?? false;
+
         /// <summary>Brings back the menu that <see cref="ModalBackdrop.HideMenu"/> hid; run once the modal closes.</summary>
         public Action? Restore { get; set; }
     }
@@ -138,6 +140,9 @@ internal sealed unsafe class ModalHooks
 
     /// <summary>Tells which screen the game is on. Asked on the game thread.</summary>
     public Func<GameScreen>? CurrentScreen { get; set; }
+
+    /// <summary>Pauses the battle for modals that ask for it.</summary>
+    public BattlePause? BattlePause { get; set; }
 
     /// <summary>Hides the menu on screen for <see cref="ModalBackdrop.HideMenu"/> and returns what brings it back, or null when
     /// there is no menu it knows how to hide. Game thread.</summary>
@@ -525,6 +530,11 @@ internal sealed unsafe class ModalHooks
                 Open(launcher, request);
             }
 
+            if (request.PausesGame && BattlePause?.Pause(request) is { } problem)
+            {
+                Logger.Debug($"A modal did not pause the battle: {problem}.");
+            }
+
             Opened?.Invoke();
         }
         catch (Exception ex)
@@ -872,6 +882,7 @@ internal sealed unsafe class ModalHooks
     private void Finish(Request request, int value)
     {
         RestoreMenu(request);
+        BattlePause?.Release(request);
         _ = _framework!.RunOnGameThread(() => request.Completion.TrySetResult(value));
         _ = _framework.RunOnTick(() =>
         {
@@ -884,6 +895,7 @@ internal sealed unsafe class ModalHooks
     private void Fail(Request request, Exception error)
     {
         RestoreMenu(request);
+        BattlePause?.Release(request);
         Unblock(request.Fiber);
         request.Completion.TrySetException(error);
         Closed?.Invoke();

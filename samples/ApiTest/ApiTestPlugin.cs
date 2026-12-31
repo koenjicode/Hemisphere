@@ -358,6 +358,12 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         });
         PracticeMenu.AddEntry(new PracticeMenuEntryOptions
         {
+            Label = "API Test: Pause",
+            Description = "Close the menu within 5 seconds. The battle then pauses for 3 seconds, and once more behind a modal.",
+            OnTriggered = () => _ = Run("Practice menu: pause", TestSetPaused),
+        });
+        PracticeMenu.AddEntry(new PracticeMenuEntryOptions
+        {
             Label = "API Test: Play BGM",
             Description = "Plays the next unlocked music of the Jukebox.",
             OnTriggeredAsync = () => Run("Practice menu: play BGM", PlayNextBGM),
@@ -1028,6 +1034,30 @@ public sealed class ApiTestPlugin : IHemispherePlugin
     }
 
     // Not waited for by the menu, because the battle stands still while the menu is open.
+    private async Task TestSetPaused()
+    {
+        await Framework.DelayTicks(300);
+        Check("The menu was closed in time, so nothing pauses the battle", !Battle.IsPaused);
+        Check("SetPaused is accepted", Battle.SetPaused(true));
+        Check("The battle is paused", Battle.IsPaused);
+        await Framework.DelayTicks(180);
+        Check("The battle is still paused", Battle.IsPaused);
+        Check("Ending the pause is accepted", Battle.SetPaused(false));
+        Check("The battle goes on", !Battle.IsPaused);
+
+        await Framework.DelayTicks(120);
+        var modal = Modal.ShowChoice(new ModalChoiceOptions
+        {
+            Text = "The battle should be paused until you close this.",
+            Options = ["OK"],
+            PausesGame = true,
+        });
+        await Framework.DelayTicks(30);
+        Check("The modal pauses the battle", modal.IsCompleted || Battle.IsPaused);
+        await modal;
+        Check("The battle goes on after the modal", !Battle.IsPaused);
+    }
+
     private async Task TestSetPosition()
     {
         if (Battle.LocalPlayer is not { Opponent: { } opponent } player)
@@ -1156,6 +1186,7 @@ public sealed class ApiTestPlugin : IHemispherePlugin
         Check("There is no stage outside battle", Battle.Stage is null);
         Check("There is no online battle outside battle", !Battle.IsOnline);
         Check("The game is not paused outside battle", !Battle.IsPaused);
+        Check("There is no battle to pause outside battle", !Battle.SetPaused(true));
         Check("The last battle has ended", !_isInBattle);
         if (_lastPlayer is null)
         {

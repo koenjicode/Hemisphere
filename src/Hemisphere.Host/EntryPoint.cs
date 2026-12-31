@@ -171,6 +171,10 @@ public static class EntryPoint
         var battlePlayers = new BattlePlayers(battleState, _gameData);
         BattleWatcher.Fighters = battlePlayers;
         BattleWatcher.State = battleState;
+        var battlePause = new BattlePause(_framework, battleState, _padReader);
+        battlePause.Install();
+        BattleWatcher.Pause = battlePause;
+        _modalHooks.BattlePause = battlePause;
         _gameFlowHooks.ScreenChanged += BattleWatcher.OnScreenChanged; // before any plugin's handlers
 
         _battleEventHooks = new BattleEventHooks(_framework, battlePlayers);
@@ -178,7 +182,7 @@ public static class EntryPoint
 
         // Host-wide objects the per-plugin services are built from; the game data is also shared
         // with every plugin as a service.
-        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _music, quickSelectLists, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, _optionsMenuHooks, battleState, battlePlayers, widgets, screens, gameStates);
+        var services = new ScopedServiceRegistry(_framework, scanner, addresses, _gameData, _music, quickSelectLists, _mainMenuHooks, _navBarHooks, _padReader, _modalHooks, _gameFlowHooks, _practiceMenuHooks, _optionsMenuHooks, battleState, battlePlayers, battlePause, widgets, screens, gameStates);
         Logger.Debug($"Plugin services: {string.Join(", ", services.ServiceTypes.Select(static t => t.Name))}.");
         var gameFlowHooks = _gameFlowHooks;
         var reloadAlert = new HotReloadAlert(_modalHooks);

@@ -22,6 +22,19 @@ public interface IBattle : IHemisphereService
     /// <summary>The battle state is paused.</summary>
     bool IsPaused { get; }
 
+    /// <summary>Pauses the battle for your plugin, or ends its pause. Use it on the game thread.</summary>
+    /// <example><code>
+    /// Battle.SetPaused(true);
+    /// await Modal.ShowMessage("Paused!");
+    /// Battle.SetPaused(false);
+    /// </code></example>
+    /// <remarks>False only ends your own plugin's pause: the battle goes on once no menu and no other plugin pauses it. The
+    /// player can't open the pause menu or the Practice menu while the battle is paused, so always end it again. It also ends
+    /// with the battle, and when your plugin unloads. To pause for as long as a modal is open, use
+    /// <see cref="UI.ModalChoiceOptions.PausesGame"/>.</remarks>
+    /// <returns>False when the battle can't be paused: outside battle, in online matches, and while spectating.</returns>
+    bool SetPaused(bool paused);
+
     /// <summary>The stage the battle is on, as in <see cref="IGameData.Stages"/>. Null outside battle, and when the stage is
     /// not in that list. Use it on the game thread.</summary>
     Stage? Stage { get; }

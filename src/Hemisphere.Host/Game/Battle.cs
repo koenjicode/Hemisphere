@@ -21,10 +21,16 @@ internal sealed partial class Battle : IBattle, IDisposable
     private readonly ScopedEvent<BattlePlayer> _ko;
     private readonly BattleState _state;
     private readonly BattlePlayers _players;
+    private readonly BattlePause _pause;
+    private readonly Framework _framework;
+    private readonly IPluginLog _log;
 
     [ServiceConstructor]
-    public Battle(IPluginLog log, BattleState state, BattlePlayers players)
+    public Battle(IPluginLog log, BattleState state, BattlePlayers players, BattlePause pause, Framework framework)
     {
+        _log = log;
+        _pause = pause;
+        _framework = framework;
         _state = state;
         _players = players;
         _preBattleFrame = new(h => PreBattleFrameHandlers += h, h => PreBattleFrameHandlers -= h, nameof(PreBattleFrame), log);
@@ -64,6 +70,29 @@ internal sealed partial class Battle : IBattle, IDisposable
     public bool IsOnline => _state.Mode is not null && _state.IsOnline;
 
     public bool IsPaused => _state.Mode is not null && _state.IsPaused;
+
+    public bool SetPaused(bool paused)
+    {
+        if (_framework is { HasGameThread: true, IsGameThread: false })
+        {
+            throw new InvalidOperationException(
+                "A battle can only be paused on the game thread. Use IFramework.RunOnGameThread.");
+        }
+
+        if (!paused)
+        {
+            _pause.Release(this);
+            return true;
+        }
+
+        if (_pause.Pause(this) is { } problem)
+        {
+            _log.Warning($"{nameof(SetPaused)} did not pause the battle: {problem}.");
+            return false;
+        }
+
+        return true;
+    }
 
     public Stage? Stage => _players.Stage;
 
@@ -152,6 +181,7 @@ internal sealed partial class Battle : IBattle, IDisposable
 
     public void Dispose()
     {
+        _ = _framework.RunOnGameThread(() => _pause.Release(this));
         _preBattleFrame.Dispose();
         _postBattleFrame.Dispose();
         _battleStarted.Dispose();

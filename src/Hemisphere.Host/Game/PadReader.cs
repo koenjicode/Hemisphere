@@ -22,6 +22,8 @@ internal sealed unsafe class PadReader
     private const int HasMouseOffset = 0x3A8;     // byte
     private const int MouseBlockOffset = 0x1BEC;  // int: the game leaves bit 0 out while it is not 0
 
+    private const int BattleInputBlockOffset = 0x1BF1; // bool: set by the game's menus while they pause a battle
+
     private nint _padManager; // address of the game's pad manager pointer
     private delegate* unmanaged<uint*, byte> _isDecide;
 
@@ -48,6 +50,25 @@ internal sealed unsafe class PadReader
 
         framework.Update += OnUpdate;
         IsInstalled = true;
+    }
+
+    /// <summary>Whether the fighters' input is blocked, as the game's menus do while they pause a battle. Game thread.</summary>
+    public bool IsBattleInputBlocked
+    {
+        get
+        {
+            var pads = _padManager == 0 ? 0 : *(nint*)_padManager;
+            return pads != 0 && *(bool*)(pads + BattleInputBlockOffset);
+        }
+
+        set
+        {
+            var pads = _padManager == 0 ? 0 : *(nint*)_padManager;
+            if (pads != 0)
+            {
+                *(bool*)(pads + BattleInputBlockOffset) = value;
+            }
+        }
     }
 
     /// <summary>The face button acting as decide, through the game's own check so its swap setting is honoured.</summary>

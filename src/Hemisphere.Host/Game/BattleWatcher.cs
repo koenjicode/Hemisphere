@@ -16,6 +16,9 @@ internal static unsafe class BattleWatcher
     /// <summary>Tells whether a battle is on screen and online. Set once at start-up.</summary>
     public static BattleState? State { get; set; }
 
+    /// <summary>The pause to end with the battle. Set once at start-up.</summary>
+    public static BattlePause? Pause { get; set; }
+
     private static readonly BattleTracker Tracker = new();
     private static readonly RoundTracker Rounds = new();
     private static GameScreen _screen;
@@ -99,6 +102,7 @@ internal static unsafe class BattleWatcher
             Raise(Tracker.Leave());
             Rounds.Reset();
             Fighters?.ForgetMoves();
+            Pause?.ReleaseAll();
         }
     }
 
@@ -106,6 +110,7 @@ internal static unsafe class BattleWatcher
     {
         if (changes.Ended is { } ended)
         {
+            Pause?.ReleaseAll();
             Battle.RaiseBattleEnded(new BattleEndedEvent(
                 ended.WinnerSide is { } side ? Fighters!.Get(side) : null, ended.IsFinished));
         }
@@ -114,6 +119,7 @@ internal static unsafe class BattleWatcher
         {
             Rounds.Reset();
             Fighters!.ForgetMoves();
+            Pause?.ReleaseAll();
             Battle.RaiseBattleStarted();
         }
     }

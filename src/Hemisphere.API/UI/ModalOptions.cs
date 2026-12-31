@@ -19,6 +19,10 @@ public sealed class TextInputOptions
     /// <summary>The most characters the box takes. 15 by default, as in the game.</summary>
     public int MaxLength { get; init; } = 15;
 
+    /// <summary>Whether the battle is paused while the modal is open. False by default. It has no effect outside battle and in
+    /// online matches, where the modal still opens.</summary>
+    public bool PausesGame { get; init; }
+
     /// <summary>Runs with the text when the player confirms it. To await something, use
     /// <see cref="OnCommittedAsync"/>.</summary>
     /// <exception cref="ArgumentException">The handler is an <c>async</c> lambda or method.</exception>
@@ -77,6 +81,10 @@ public sealed class HelpModal
             field = [.. value];
         }
     }
+
+    /// <summary>Whether the battle is paused while the modal is open. False by default. It has no effect outside battle and in
+    /// online matches, where the modal still opens.</summary>
+    public bool PausesGame { get; init; }
 }
 
 /// <summary>One page of a <see cref="HelpModal"/>.</summary>
@@ -115,6 +123,10 @@ public sealed class ModalChoiceOptions
     /// <summary>What happens to the screen behind the modal. Where the game shows the modal with its own dialog launcher (the
     /// main menu), the launcher's look is kept and this has no effect.</summary>
     public ModalBackdrop Backdrop { get; init; } = ModalBackdrop.Default;
+
+    /// <summary>Whether the battle is paused while the modal is open. False by default. It has no effect outside battle and in
+    /// online matches, where the modal still opens.</summary>
+    public bool PausesGame { get; init; }
 }
 
 /// <summary>What happens to the screen behind a choice modal.</summary>
