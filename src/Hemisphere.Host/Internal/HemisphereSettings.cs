@@ -18,6 +18,7 @@ internal static class HemisphereSettings
     private const string ConsoleKey = "Console";
     private const string HotReloadKey = "HotReload";
     private const string DebugLogKey = "DebugLog";
+    private const string AllowUnsupportedGameKey = "AllowUnsupportedGame";
 
     /// <summary>The <c>HotReload</c> key of <c>Hemisphere.ini</c>: 1 reloads plugins when their DLLs change. On when the
     /// key is missing.</summary>
@@ -28,6 +29,11 @@ internal static class HemisphereSettings
     /// missing.</summary>
     public static bool IsDebugLogEnabled(string hemisphereDirectory) =>
         GetPrivateProfileIntW(Section, DebugLogKey, 0, Path.Combine(hemisphereDirectory, "Hemisphere.ini")) != 0;
+
+    /// <summary>The <c>AllowUnsupportedGame</c> key of <c>Hemisphere.ini</c>: 1 starts Hemisphere on a game build it doesn't
+    /// support (see <see cref="GameVersionGate"/>). Off when the key is missing.</summary>
+    public static bool IsUnsupportedGameAllowed(string hemisphereDirectory) =>
+        GetPrivateProfileIntW(Section, AllowUnsupportedGameKey, 0, Path.Combine(hemisphereDirectory, "Hemisphere.ini")) != 0;
 
     private const string PluginsTitle = "Hemisphere Plugins";
     private const string PluginsDescription = "Enable, disable and configure your plugins.";

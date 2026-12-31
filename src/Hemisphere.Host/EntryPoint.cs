@@ -71,10 +71,8 @@ public static class EntryPoint
 
     /// <summary>Resolves every PolarisStructs signature once, before plugins load. Resolved offsets are cached in
     /// PolarisStructs.cache.json, keyed by the game exe's PE timestamp, so later starts skip the scan.</summary>
-    private static unsafe void InitializePolarisStructs(string hemisphereDirectory, nint moduleBase, nint moduleSize)
+    private static void InitializePolarisStructs(string hemisphereDirectory, nint moduleBase, nint moduleSize, uint timestamp)
     {
-        var peHeader = moduleBase + *(int*)(moduleBase + 0x3C);
-        var timestamp = *(uint*)(peHeader + 8);
         var cache = new FileInfo(Path.Combine(hemisphereDirectory, "PolarisStructs.cache.json"));
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -101,11 +99,30 @@ public static class EntryPoint
         Logger.Info($"Hemisphere {BuildVersion()} on .NET {Environment.Version}.");
         Logger.Debug($"Game module at 0x{moduleBase:X}, size 0x{moduleSize:X}.");
 
+        var gameBuild = GameVersionGate.ReadBuild(moduleBase);
+        if (!GameVersionGate.IsSupported(gameBuild))
+        {
+            var supported = string.Join(", ", GameVersionGate.SupportedBuilds);
+            if (!HemisphereSettings.IsUnsupportedGameAllowed(hemisphereDirectory))
+            {
+                Logger.Warning($"Hemisphere is disabled: TEKKEN 8 build {gameBuild} isn't supported by this "
+                    + $"release, which supports build {supported}. No plugins will run until Hemisphere is updated.");
+                return;
+            }
+
+            Logger.Warning($"TEKKEN 8 build {gameBuild} isn't supported by this release (build {supported}). "
+                + "Starting anyway because AllowUnsupportedGame=1 in Hemisphere.ini; data the game moved can be read wrong.");
+        }
+        else
+        {
+            Logger.Info($"TEKKEN 8 build {gameBuild}.");
+        }
+
         var scanner = new SigScanner(moduleBase, moduleSize);
         var addresses = new GameAddresses();
         addresses.ResolveAll(scanner, Logger.Debug, Logger.Warning);
 
-        InitializePolarisStructs(hemisphereDirectory, moduleBase, moduleSize);
+        InitializePolarisStructs(hemisphereDirectory, moduleBase, moduleSize, gameBuild);
 
         // Before the first hook, so every hook copies its code into memory within reach of the game.
         NearHookBuffer.Reserve(moduleBase, moduleSize);

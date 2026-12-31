@@ -19,7 +19,13 @@
   <Import Project="..\..\sdk\Hemisphere.Plugin.Sdk\targets\Hemisphere.ApiLevel.props" />
   <ItemGroup>
     <AssemblyMetadata Include="HemisphereApiLevel" Value="$(HemisphereApiLevel)" />
+    <!-- Read by GameVersionGate. -->
+    <AssemblyMetadata Include="SupportedGameBuilds" Value="$(SupportedGameBuilds)" />
   </ItemGroup>
+
+  <Target Name="CheckSupportedGameBuilds" BeforeTargets="BeforeBuild">
+    <Error Condition="'$(SupportedGameBuilds)' == ''" Text="SupportedGameBuilds is empty in Directory.Build.props, so Hemisphere would be disabled on every game build." />
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="Reloaded.Hooks" Version="4.3.3" />
@@ -29,5 +35,30 @@
     <!-- Default settings, read by the native bootstrap from dist/Hemisphere/Hemisphere.ini. -->
     <None Include="Hemisphere.ini" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- With HemisphereGameDir set (see Hemisphere.local.props.example), each build also copies the host into the game's
+       Hemisphere folder, as the plugin SDK does for plugins. A Hemisphere.ini already there is kept, so its settings
+       stay. HemisphereDeploy=false builds without copying. -->
+  <Target Name="HemisphereDeployHost" AfterTargets="Build"
+          Condition="'$(HemisphereGameDir)' != '' and '$(HemisphereDeploy)' != 'false'">
+    <PropertyGroup>
+      <_HemisphereHostTarget>$([MSBuild]::EnsureTrailingSlash('$(HemisphereGameDir)'))Polaris\Binaries\Win64\Hemisphere\</_HemisphereHostTarget>
+    </PropertyGroup>
+    <ItemGroup>
+      <_HemisphereHostFile Include="$(TargetDir)**\*" />
+      <_HemisphereHostFile Remove="$(TargetDir)Hemisphere.ini" Condition="Exists('$(_HemisphereHostTarget)Hemisphere.ini')" />
+    </ItemGroup>
+
+    <Copy SourceFiles="@(_HemisphereHostFile)"
+          DestinationFiles="@(_HemisphereHostFile->'$(_HemisphereHostTarget)%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" Retries="0" ContinueOnError="true" />
+    <PropertyGroup>
+      <_HemisphereHostDeployed>$(MSBuildLastTaskResult)</_HemisphereHostDeployed>
+    </PropertyGroup>
+    <Warning Condition="'$(_HemisphereHostDeployed)' == 'false'"
+             Text="Hemisphere: could not copy Hemisphere.Host to $(_HemisphereHostTarget). If TEKKEN 8 is running, close it and build again: the host is in use while the game runs." />
+    <Message Condition="'$(_HemisphereHostDeployed)' != 'false'" Importance="high"
+             Text="Hemisphere: Hemisphere.Host -> $(_HemisphereHostTarget)" />
+  </Target>
 
 </Project>

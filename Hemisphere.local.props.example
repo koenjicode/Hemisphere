@@ -1,0 +1,8 @@
+<Project>
+  <!-- Copy this file to Hemisphere.local.props (ignored by git) and set your own TEKKEN 8 folder. Builds from Rider,
+       Visual Studio, dotnet or build.bat then copy Hemisphere.Host and the sample plugins straight into the game, and
+       copy-to-game.bat uses the same folder. Without the file, builds only go to bin and dist. -->
+  <PropertyGroup>
+    <HemisphereGameDir>C:\Program Files (x86)\Steam\steamapps\common\TEKKEN 8</HemisphereGameDir>
+  </PropertyGroup>
+</Project>

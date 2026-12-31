@@ -7,6 +7,8 @@ native/**/build/
 .idea/
 *.user
 build/
+# Settings for this PC only (see Hemisphere.local.props.example).
+Hemisphere.local.props
 
 # Plugins are kept apart from the Hemisphere repo.
 /plugins/

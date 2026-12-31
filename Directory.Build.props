@@ -1,4 +1,8 @@
 <Project>
+  <!-- Settings for this PC only, such as HemisphereGameDir. Ignored by git; copy Hemisphere.local.props.example. -->
+  <Import Project="$(MSBuildThisFileDirectory)Hemisphere.local.props"
+          Condition="Exists('$(MSBuildThisFileDirectory)Hemisphere.local.props')" />
+
   <PropertyGroup>
     <!-- PolarisStructs (game structures) is a separate repo, checked out next to this one by default. -->
     <PolarisStructsRoot Condition="'$(PolarisStructsRoot)' == ''">$(MSBuildThisFileDirectory)..\PolarisStructs\</PolarisStructsRoot>
@@ -18,6 +22,10 @@
     <Version>0.1.0</Version>
     <Authors>Jordan Addams</Authors>
     <Product>Hemisphere</Product>
+    <!-- The game builds this release supports, as the PE timestamps of Polaris-Win64-Shipping.exe, separated by ';'.
+         On any other build Hemisphere stays disabled and no plugins run. Add a build only after checking it.
+         1796739071 = 3.03.05 -->
+    <SupportedGameBuilds>1796739071</SupportedGameBuilds>
   </PropertyGroup>
 
   <!-- CMake builds pass the generated build id (git hash). It ends up in AssemblyInformationalVersion. -->
