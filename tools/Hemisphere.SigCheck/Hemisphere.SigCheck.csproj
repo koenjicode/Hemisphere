@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Checks every PolarisStructs and Hemisphere signature against a TEKKEN 8 exe on disk, with no game running.</Description>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Builds the host as a dependency; don't copy it into the game for that. -->
+    <HemisphereDeploy>false</HemisphereDeploy>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Hemisphere.Host\Hemisphere.Host.csproj" />
+    <ProjectReference Include="$(PolarisStructsProject)" />
+  </ItemGroup>
+
+</Project>

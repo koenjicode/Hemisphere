@@ -351,6 +351,25 @@ internal sealed class GameAddresses
 
     public bool TryGet(string name, out nint address) => _resolved.TryGetValue(name, out address);
 
+    /// <summary>One definition checked against a game image, for the signature check tool.</summary>
+    /// <param name="Name">The address's name (see <see cref="GameAddress"/>).</param>
+    /// <param name="Pattern">The definition's byte pattern.</param>
+    /// <param name="Targets">What each match resolves to, in match order; 0 where it resolves outside the image.</param>
+    internal readonly record struct Check(string Name, string Pattern, IReadOnlyList<nint> Targets);
+
+    /// <summary>Checks every definition against <paramref name="scanner"/>'s image without resolving anything for use.</summary>
+    internal static IEnumerable<Check> CheckAll(SigScanner scanner)
+    {
+        foreach (var definition in Definitions)
+        {
+            var targets = scanner.FindMatches(definition.Pattern)
+                .Select(match => definition.Resolve(scanner, match))
+                .Select(address => scanner.Contains(address) ? address : 0)
+                .ToList();
+            yield return new Check(definition.Name, definition.Pattern, targets);
+        }
+    }
+
     /// <summary>Resolves every definition; logs and skips the ones that fail.</summary>
     public void ResolveAll(SigScanner scanner, Action<string> logInfo, Action<string> logWarning)
     {

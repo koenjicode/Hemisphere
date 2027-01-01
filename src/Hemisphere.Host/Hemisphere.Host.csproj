@@ -21,6 +21,8 @@
     <AssemblyMetadata Include="HemisphereApiLevel" Value="$(HemisphereApiLevel)" />
     <!-- Read by GameVersionGate. -->
     <AssemblyMetadata Include="SupportedGameBuilds" Value="$(SupportedGameBuilds)" />
+    <!-- tools/Hemisphere.SigCheck checks GameAddresses' signatures against a game exe on disk. -->
+    <InternalsVisibleTo Include="Hemisphere.SigCheck" />
   </ItemGroup>
 
   <Target Name="CheckSupportedGameBuilds" BeforeTargets="BeforeBuild">

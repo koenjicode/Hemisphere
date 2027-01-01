@@ -41,6 +41,39 @@ internal sealed unsafe class SigScanner(nint moduleBase, nint moduleSize)
         return false;
     }
 
+    /// <summary>Where <paramref name="pattern"/> matches, up to <paramref name="limit"/> places. For the signature check
+    /// tool.</summary>
+    public IReadOnlyList<nint> FindMatches(string pattern, int limit = 8)
+    {
+        var (bytes, mask) = Parse(pattern);
+        var anchor = Array.IndexOf(mask, true);
+        if (anchor < 0)
+        {
+            throw new ArgumentException("Pattern has no fixed bytes.", nameof(pattern));
+        }
+
+        _codeSections ??= ReadCodeSections();
+        var matches = new List<nint>();
+        foreach (var (sectionStart, sectionLength) in _codeSections)
+        {
+            var section = new ReadOnlySpan<byte>((void*)sectionStart, sectionLength);
+            var from = 0;
+            while (matches.Count < limit && from < section.Length)
+            {
+                var offset = ScanSpan(section[from..], bytes, mask, anchor);
+                if (offset < 0)
+                {
+                    break;
+                }
+
+                matches.Add(sectionStart + from + offset);
+                from += offset + 1;
+            }
+        }
+
+        return matches;
+    }
+
     /// <summary>Executable sections of the image, from the PE section table.</summary>
     private (nint Start, int Length)[] ReadCodeSections()
     {

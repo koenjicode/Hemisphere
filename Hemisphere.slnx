@@ -11,6 +11,12 @@
     <Project Path="samples/HelloWorld/HelloWorld.csproj" />
     <Project Path="samples/SuperSurvival/SuperSurvival.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <!-- A developer tool: built with the Debug configuration only. -->
+    <Project Path="tools/Hemisphere.SigCheck/Hemisphere.SigCheck.csproj">
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Hemisphere.API/Hemisphere.API.csproj" />
     <Project Path="src/Hemisphere.Host/Hemisphere.Host.csproj" />
