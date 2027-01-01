@@ -5,11 +5,6 @@
   <Folder Name="/packaging/">
     <Project Path="sdk/Hemisphere.Plugin.Sdk/Hemisphere.Plugin.Sdk.csproj" />
   </Folder>
-  <Folder Name="/samples/">
-    <Project Path="samples/ApiTest/ApiTest.csproj" />
-    <Project Path="samples/HelloWorld/HelloWorld.csproj" />
-    <Project Path="samples/SuperSurvival/SuperSurvival.csproj" />
-  </Folder>
   <Folder Name="/tools/">
     <!-- A developer tool: built with the Debug configuration only. -->
     <Project Path="tools/Hemisphere.SigCheck/Hemisphere.SigCheck.csproj">

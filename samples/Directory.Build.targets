@@ -1,7 +1,0 @@
-<Project>
-
-  <!-- References to Hemisphere.API and PolarisStructs (never shipped: plugins get the host's copies), and copying into the
-       game when HemisphereGameDir is set. See samples/Directory.Build.props. -->
-  <Import Project="$(MSBuildThisFileDirectory)..\sdk\Hemisphere.Plugin.Sdk\targets\Hemisphere.Plugin.targets" />
-
-</Project>

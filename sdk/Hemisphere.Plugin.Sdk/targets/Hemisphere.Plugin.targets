@@ -31,7 +31,8 @@
     <Reference Include="InteropGenerator.Runtime" HintPath="$(HemisphereReferenceDir)InteropGenerator.Runtime.dll" Private="false" />
   </ItemGroup>
 
-  <!-- In the Hemisphere repo the samples build against the source projects instead (samples/Directory.Build.props). -->
+  <!-- For building against the Hemisphere source instead of the packed SDK. The project sets HemisphereApiProject and
+       PolarisStructsProject. -->
   <ItemGroup Condition="'$(HemisphereUseProjectReferences)' == 'true'">
     <ProjectReference Include="$(HemisphereApiProject)" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="$(PolarisStructsProject)" Private="false" ExcludeAssets="runtime" />

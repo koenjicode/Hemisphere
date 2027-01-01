@@ -22,7 +22,6 @@ This codebase uses LLMs in the following areas:
 
 - code assistance with the plugin loader, API and hooks
 - reverse engineering assistance with Ghidra, finding functions, offsets and structures
-- API test sample plugin
 - build configuration
 - drafting documentation and comments
 

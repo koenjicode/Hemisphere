@@ -1,9 +1,8 @@
-﻿# Builds all of Hemisphere: the native bootstrap (Hemisphere.asi), the .NET host and API, and the sample plugins,
+﻿# Builds all of Hemisphere: the native bootstrap (Hemisphere.asi) and the .NET host and API,
 # and lays the result out in dist/ exactly as it is installed next to the game:
 #
 #   dist/Hemisphere.asi
 #   dist/Hemisphere/Hemisphere.Host.dll (+ runtimeconfig, deps, Hemisphere.API, Reloaded.Hooks)
-#   dist/Hemisphere/plugins/<Name>/<Name>.dll
 #   dist/packages/Hemisphere.Plugin.Sdk.<version>.nupkg (for plugin creators)
 #
 #   cmake --preset default
@@ -24,7 +23,6 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
     message(FATAL_ERROR "Hemisphere targets Windows only.")
 endif()
 
-option(HEMISPHERE_BUILD_SAMPLES "Build the sample plugins into dist/" ON)
 option(HEMISPHERE_BUILD_PACKAGES "Pack the plugin SDK into dist/packages" ON)
 set(HEMISPHERE_DIST_DIR "${CMAKE_SOURCE_DIR}/dist" CACHE PATH "Where the installable layout is written")
 
@@ -58,22 +56,6 @@ add_custom_target(HemisphereManaged ALL
     VERBATIM)
 add_dependencies(HemisphereManaged HemisphereBuildInfo)
 
-if(HEMISPHERE_BUILD_SAMPLES)
-    set(HEMISPHERE_SAMPLE_PLUGINS HelloWorld SuperSurvival ApiTest)
-    set(_previous_sample HemisphereManaged)
-    foreach(plugin IN LISTS HEMISPHERE_SAMPLE_PLUGINS)
-        add_custom_target(HemisphereSample${plugin} ALL
-            COMMAND "${DOTNET_EXECUTABLE}" publish "${CMAKE_SOURCE_DIR}/samples/${plugin}/${plugin}.csproj"
-                    ${_dotnet_args} -o "${HEMISPHERE_DIST_DIR}/Hemisphere/plugins/${plugin}"
-            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-            COMMENT "Publishing sample plugin ${plugin} to dist/Hemisphere/plugins/${plugin}"
-            VERBATIM)
-        # One dotnet process at a time, so two never build Hemisphere.API or PolarisStructs at once.
-        add_dependencies(HemisphereSample${plugin} ${_previous_sample})
-        set(_previous_sample HemisphereSample${plugin})
-    endforeach()
-endif()
-
 # ---- Packages for plugin creators ---------------------------------------------------------------------------
 # Hemisphere.Plugin.Sdk (what a plugin's <Project Sdk="..."> names). The dotnet new template has its own repo.
 if(HEMISPHERE_BUILD_PACKAGES)
@@ -88,9 +70,6 @@ if(HEMISPHERE_BUILD_PACKAGES)
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         COMMENT "Packing Hemisphere.Plugin.Sdk to dist/packages"
         VERBATIM)
-    if(HEMISPHERE_BUILD_SAMPLES)
-        add_dependencies(HemispherePackages ${_previous_sample})
-    else()
-        add_dependencies(HemispherePackages HemisphereManaged)
-    endif()
+    # One dotnet process at a time, so two never build Hemisphere.API or PolarisStructs at once.
+    add_dependencies(HemispherePackages HemisphereManaged)
 endif()
