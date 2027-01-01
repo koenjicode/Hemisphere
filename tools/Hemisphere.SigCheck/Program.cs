@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Hemisphere.Host.Hooking;
 using Hemisphere.Host.Memory;
 using InteropGenerator.Runtime;
 
@@ -9,8 +10,8 @@ namespace Hemisphere.SigCheck;
 /// optionally compares two builds. Run it after a game update, before adding the new build to SupportedGameBuilds.
 /// <para>Usage: <c>Hemisphere.SigCheck &lt;exe&gt; [&lt;older exe&gt;]</c>. Exit code 0 when every signature resolves to
 /// one address in the first exe, 1 otherwise.</para>
-/// <para>Not covered yet: the patterns and fixed distances that hook classes scan for themselves (the Practice, pause and
-/// end menus). They move into the shared lookups in step 4 of the update plan.</para>
+/// <para>Fixed distances from a match are checked by the lookup itself, which then counts as not found. The Practice menu's
+/// reads of its arrays are checked by the same code the host runs before changing them (Code checks).</para>
 /// </summary>
 internal static unsafe class Program
 {
@@ -31,10 +32,15 @@ internal static unsafe class Program
         var current = Check(args[0]);
         var older = args.Length == 2 ? Check(args[1]) : null;
         Print(args[0], current, args.Length == 2 ? args[1] : null, older);
-        return current.Results.All(static r => Status(r) is "OK" or "OK*") ? 0 : 1;
+        return current.Results.All(static r => Status(r) is "OK" or "OK*") && current.CodeChecks.All(static c => c.Problem is null)
+            ? 0
+            : 1;
     }
 
-    private sealed record Build(uint Timestamp, IReadOnlyList<Result> Results);
+    /// <summary>A check of the code the host changes. Problem: what is wrong, or null.</summary>
+    private sealed record CodeCheck(string Name, string? Problem);
+
+    private sealed record Build(uint Timestamp, IReadOnlyList<Result> Results, IReadOnlyList<CodeCheck> CodeChecks);
 
     private static Build Check(string path)
     {
@@ -59,7 +65,11 @@ internal static unsafe class Program
                 results.Add(new Result("PolarisStructs", address.Name, targets));
             }
 
-            return new Build(image.Timestamp, results);
+            var addresses = new GameAddresses();
+            addresses.ResolveAll(scanner, static _ => { }, static _ => { });
+            CodeCheck[] codeChecks = [new("Practice menu", PracticeMenuHooks.Check(scanner, addresses))];
+
+            return new Build(image.Timestamp, results, codeChecks);
         }
         finally
         {
@@ -135,9 +145,22 @@ internal static unsafe class Program
             Console.WriteLine();
         }
 
+        Console.WriteLine("Code checks");
+        foreach (var check in current.CodeChecks)
+        {
+            if (check.Problem is not null)
+            {
+                problems++;
+            }
+
+            Console.WriteLine($"  {(check.Problem is null ? "OK" : "FAILED"),-10} {check.Name}{(check.Problem is null ? "" : $": {check.Problem}")}");
+        }
+
+        Console.WriteLine();
         Console.WriteLine(problems == 0
-            ? $"All {current.Results.Count} signatures resolve to one address. OK* means several matches with the same target."
-            : $"{problems} of {current.Results.Count} signatures need fixing.");
+            ? $"All {current.Results.Count} signatures resolve to one address and the code checks pass. OK* means several "
+                + "matches with the same target."
+            : $"{problems} of {current.Results.Count + current.CodeChecks.Count} signatures and code checks need fixing.");
     }
 
     /// <summary>OK* is several matches that all resolve to the same address, such as calls to one getter.</summary>
@@ -152,8 +175,8 @@ internal static unsafe class Program
 
     private static string Rva(Result result) => result.Rva == 0 ? "" : $"+{result.Rva:X}";
 
-    /// <summary>The exe laid out as Windows loads it: each section at its virtual address, so code that follows relative
-    /// operands finds what it would in the game.</summary>
+    /// <summary>The exe laid out as Windows loads it: each section at its virtual address, and absolute addresses (such as
+    /// vtable slots) moved to where it is, so code that follows them finds what it would in the game.</summary>
     private sealed class MappedImage : IDisposable
     {
         public nint Base { get; private init; }
@@ -193,12 +216,44 @@ internal static unsafe class Program
                 }
             }
 
+            Relocate(file, optional, memory, sizeOfImage);
             return new MappedImage
             {
                 Base = (nint)memory,
                 Size = (nint)sizeOfImage,
                 Timestamp = BitConverter.ToUInt32(file, nt + 8),
             };
+        }
+
+        /// <summary>Applies the base relocations (data directory 5), as the loader does when the image isn't at its preferred
+        /// base.</summary>
+        private static void Relocate(byte[] file, int optional, byte* memory, uint sizeOfImage)
+        {
+            var delta = (long)memory - BitConverter.ToInt64(file, optional + 24);
+            var directory = optional + 112 + (5 * 8);
+            var start = BitConverter.ToUInt32(file, directory);
+            var end = start + BitConverter.ToUInt32(file, directory + 4);
+            for (var block = start; block + 8 <= end && block + 8 <= sizeOfImage;)
+            {
+                var page = *(uint*)(memory + block);
+                var size = *(uint*)(memory + block + 4);
+                if (size < 8)
+                {
+                    break;
+                }
+
+                for (var entry = block + 8; entry + 2 <= block + size; entry += 2)
+                {
+                    var value = *(ushort*)(memory + entry);
+                    var at = page + (uint)(value & 0xFFF);
+                    if (value >> 12 == 10 && at + 8 <= sizeOfImage) // IMAGE_REL_BASED_DIR64
+                    {
+                        *(long*)(memory + at) += delta;
+                    }
+                }
+
+                block += size;
+            }
         }
 
         public void Dispose() => NativeMemory.Free((void*)Base);

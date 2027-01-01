@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Hemisphere.Data;
+using Hemisphere.Hooking;
 using Hemisphere.Host.Framework;
 using Hemisphere.Host.Logging;
 using Hemisphere.Host.Memory;
@@ -62,10 +63,7 @@ internal sealed unsafe class PracticeMenuHooks
     private const int DrawnItemSize = 0x90;
     private const int DrawnItemIsDefaultOffset = 0x88; // bool: the value is blue
 
-    // Vtable of the menu, through its constructor at +5F9F880, and the slots used here.
-    private const string MenuVtable =
-        "E8 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 89 03 33 C0 48 89 83 20 02 00 00 48 89 83 28 02 00 00 48 89 83 30 02 00 00 " +
-        "48 89 83 38 02 00 00 48 89 83 40 02 00 00 48 89 83 48 02 00 00 48 8B C3";
+    // The slots of the menu's vtable (HostAddress.PracticeMenuVtable) used here.
     private const int VtRun = 0x20;        // +5F720A0: the menu's loop
     private const int VtOpen = 0x68;       // +5F98130: called when the menu opens, before the builder
     private const int VtIdle = 0x128;      // does nothing; the loop calls it once per frame
@@ -100,18 +98,6 @@ internal sealed unsafe class PracticeMenuHooks
     private static ReadOnlySpan<byte> ShowOptionsCall => [0x4D, 0x8B, 0xC7, 0x48, 0x8B, 0xD6, 0x48, 0x8B, 0xCF, 0xE8];
     private static ReadOnlySpan<byte> ShowOptionsCode =>
         [0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x68, 0xFF, 0xFF, 0xFF];
-
-    // The other functions that read the arrays: +5F98500, +5F916D0, +5F92BB0 and +5F8FD60.
-    private const string DrawRows =
-        "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57 48 8D 6C 24 A0 48 81 EC 60 01 00 00 " +
-        "48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 50 4C 8B F9 48 89 4C 24 58 4C 8D B1 E8 00 00 00";
-    private const string SelectItem =
-        "4C 8B DC 55 57 48 83 EC 68 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 48 80 B9 80 00 00 00 00";
-    private const string BuildItems =
-        "48 89 5C 24 18 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 A0 FE FF FF 48 81 EC 60 02 00 00 " +
-        "48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 50 01 00 00 48 63 FA";
-    private const string ShowDescription =
-        "4C 8B C9 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 58 85 D2 74 31 83 FA 01 75 4F 4D 63 41 54";
 
     // Where the menu's loop has `lea rax, [rows + 10h]`, and the item count function `lea rdx, [itemLists]`. The builder has
     // `lea rsi, [rows]` and `lea r15, [itemLists]` too, but game updates move them around in it.
@@ -275,7 +261,7 @@ internal sealed unsafe class PracticeMenuHooks
 
     public bool IsInstalled { get; private set; }
 
-    public void Install(SigScanner scanner, MainMenuHooks text, ModalHooks modals, GameOverlay overlay,
+    public void Install(SigScanner scanner, GameAddresses addresses, MainMenuHooks text, ModalHooks modals, GameOverlay overlay,
         Framework.Framework framework, Func<GameScreen> screen)
     {
         _framework = framework;
@@ -283,7 +269,8 @@ internal sealed unsafe class PracticeMenuHooks
         _overlay = overlay;
         _screen = screen;
 
-        if (FindSites(scanner, out var vtable, out var buildItems, out var showOptions, out var wait, out var sites) is { } problem)
+        if (FindSites(scanner, addresses, out var vtable, out var buildItems, out var showOptions, out var wait, out var sites)
+            is { } problem)
         {
             Logger.Warning($"No Practice menu on this game version ({problem}): IPracticeMenu entries will not appear.");
             return;
@@ -412,23 +399,27 @@ internal sealed unsafe class PracticeMenuHooks
         _idle = state;
     }
 
+    /// <summary>The checks <see cref="Install"/> makes before it changes anything, for the signature check tool. Returns what
+    /// is wrong, or null.</summary>
+    internal static string? Check(SigScanner scanner, GameAddresses addresses) =>
+        new PracticeMenuHooks().FindSites(scanner, addresses, out _, out _, out _, out _, out _);
+
     /// <summary>Finds the menu, its functions and every read of its arrays outside the builder, and checks each instruction.
     /// Changes nothing. Returns what is wrong, or null.</summary>
     /// <remarks>Left alone: two reads that only test whether the first row is the end row (+5F723DE and +5F9857F), which is
     /// the same in both arrays; and +5F84AD6 and +5F8C6E0, which have the address of the item lists as the end of the table
     /// before them.</remarks>
-    private string? FindSites(
-        SigScanner scanner, out nint vtable, out nint buildItems, out nint showOptions, out nint wait, out Site[] sites)
+    private string? FindSites(SigScanner scanner, GameAddresses addresses, out nint vtable, out nint buildItems,
+        out nint showOptions, out nint wait, out Site[] sites)
     {
         sites = [];
         vtable = buildItems = showOptions = wait = 0;
-        if (!scanner.TryScan(MenuVtable, out var constructor))
+        if (!addresses.TryGet(HostAddress.PracticeMenuVtable, out vtable))
         {
             return "menu class not found";
         }
 
-        vtable = scanner.ResolveRelative(constructor + 5, 3, 7);
-        if (!scanner.Contains(vtable) || !scanner.Contains(vtable + VtWaitDecide))
+        if (!scanner.Contains(vtable + VtWaitDecide))
         {
             return "menu class is outside the game";
         }
@@ -443,8 +434,10 @@ internal sealed unsafe class PracticeMenuHooks
             }
         }
 
-        if (!scanner.TryScan(DrawRows, out var drawRows) || !scanner.TryScan(SelectItem, out var selectItem)
-            || !scanner.TryScan(BuildItems, out buildItems) || !scanner.TryScan(ShowDescription, out var showDescription))
+        if (!addresses.TryGet(HostAddress.PracticeMenuDrawRows, out var drawRows)
+            || !addresses.TryGet(HostAddress.PracticeMenuSelectItem, out var selectItem)
+            || !addresses.TryGet(HostAddress.PracticeMenuBuildItems, out buildItems)
+            || !addresses.TryGet(HostAddress.PracticeMenuShowDescription, out var showDescription))
         {
             return "menu functions not found";
         }
@@ -465,7 +458,7 @@ internal sealed unsafe class PracticeMenuHooks
             return "the builder is different";
         }
 
-        if (!scanner.TryScan(GameFlowHooks.FiberWait, out wait) || !Matches(slots[VtSetItemText / 8], SetItemTextCode))
+        if (!addresses.TryGet(GameAddress.FiberWait, out wait) || !Matches(slots[VtSetItemText / 8], SetItemTextCode))
         {
             return "item functions not found";
         }

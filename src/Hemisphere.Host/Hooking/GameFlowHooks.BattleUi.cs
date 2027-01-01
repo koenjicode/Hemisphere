@@ -48,11 +48,6 @@ internal sealed unsafe partial class GameFlowHooks
     // CPU levels go from 0 to 4; the game has three difficulties.
     private const int LevelsPerDifficulty = 2;
 
-    /// <summary>In the battle task: the calls to Versus's menu (+5C68FC0) and to Arcade's win window and lose menu
-    /// (+5C697F0).</summary>
-    private const string VersusMenuCall = "E8 ?? ?? ?? ?? 0F B6 D8 E9 ?? ?? ?? ?? 49 8B D6 48 8B CE E8 ?? ?? ?? ?? 0F B6 D8 88 45 97";
-    private const string ArcadeMenuCall = "E8 ?? ?? ?? ?? 0F B6 D8 E9 ?? ?? ?? ?? 49 8B D6 48 8B CE E8 ?? ?? ?? ?? 0F B6 D8 E9 ?? ?? ?? ?? C7 86 98 00 00 00 14 00 00 00";
-
     [Function(CallingConventions.Microsoft)]
     public delegate void SetPauseMenuTypeFn(nint menu, int menuType);
 
@@ -69,15 +64,6 @@ internal sealed unsafe partial class GameFlowHooks
     public delegate void SetVersionVisibilityFn(nint widget, byte visible);
 
     private sealed record StageText(int Id, HemisphereText Text);
-
-    // The wait function of the game's fibers (+1767CF0: fiber, frames); the function the after-battle menus report a choice
-    // with (+6037090: choice); the one they restart the match with (+5C7A750: scene, fiber, whether settings changed); the
-    // rules object of the running battle (+5A1FF00: game context) and the choice made in it so far (+58E5930: rules).
-    internal const string FiberWait = "40 53 48 83 EC 20 48 8B D9 48 8B 49 20 89 51 18";
-    private const string SetAfterBattleChoice = "40 53 48 83 EC 20 8B D9 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 74 0A";
-    private const string Rematch = "40 53 55 41 54 41 56 41 57 48 83 EC 40 48 8B 1D ?? ?? ?? ??";
-    private const string GetBattleRules = "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 85 C0 74 12 48 8B CB E8 ?? ?? ?? ?? 48 8B 40 30";
-    private const string GetAfterBattleChoice = "48 8B 49 38 48 85 C9 74 0A 48 8B 01 48 FF A0 88 00 00 00";
 
     // The choices the menus report.
     private const int MenuChoiceNone = 0;
@@ -157,7 +143,8 @@ internal sealed unsafe partial class GameFlowHooks
         var pauseMenuType = PauseMenuObject.Addresses.SetMenuType.Value;
         var arcadeOpponent = ArcadeState.Addresses.SetUpOpponent.Value;
         if (pauseMenuType == 0 || arcadeOpponent == 0
-            || !scanner.TryScan(VersusMenuCall, out var versusCall) || !scanner.TryScan(ArcadeMenuCall, out var arcadeCall))
+            || !addresses.TryGet(HostAddress.VersusMenuCall, out var versusCall)
+            || !addresses.TryGet(HostAddress.ArcadeMenu, out var arcadeMenu))
         {
             Logger.Warning("No battle menu functions on this game version: custom modes always get Versus's menus.");
         }
@@ -166,12 +153,12 @@ internal sealed unsafe partial class GameFlowHooks
             _versusMenuCall = versusCall;
             _versusMenuOffset = *(int*)(versusCall + 1);
             _patchedMenuOffset = _versusMenuOffset;
-            _arcadeMenuOffset = (int)(scanner.ResolveRelative(arcadeCall, 1, 5) - (versusCall + 5));
+            _arcadeMenuOffset = (int)(arcadeMenu - (versusCall + 5));
             _pauseMenuTypeHook = new Hook<SetPauseMenuTypeFn>((nint)pauseMenuType, OnSetPauseMenuType);
             _pauseMenuTypeHook.Enable();
             _arcadeOpponentHook = new Hook<SetUpArcadeOpponentFn>((nint)arcadeOpponent, OnSetUpArcadeOpponent);
             _arcadeOpponentHook.Enable();
-            BuildMatchEnd(scanner);
+            BuildMatchEnd(addresses);
             InstallPostMenu(text);
             BuildEndMenu(text, scanner, addresses);
             BuildPauseMenu(text, scanner, addresses);
@@ -393,11 +380,13 @@ internal sealed unsafe partial class GameFlowHooks
     /// <summary>Writes the function that takes the place of the after-battle menu when the match has a handler. Like the menus
     /// it gets the battle scene and the fiber, and returns 1 for a rematch, otherwise 0. Native code, because it waits inside
     /// the fiber.</summary>
-    private void BuildMatchEnd(SigScanner scanner)
+    private void BuildMatchEnd(GameAddresses addresses)
     {
-        if (!scanner.TryScan(FiberWait, out var wait) || !scanner.TryScan(SetAfterBattleChoice, out var setChoice)
-            || !scanner.TryScan(Rematch, out var rematch) || !scanner.TryScan(GetBattleRules, out var rules)
-            || !scanner.TryScan(GetAfterBattleChoice, out var getChoice))
+        if (!addresses.TryGet(GameAddress.FiberWait, out var wait)
+            || !addresses.TryGet(HostAddress.SetAfterBattleChoice, out var setChoice)
+            || !addresses.TryGet(HostAddress.Rematch, out var rematch)
+            || !addresses.TryGet(HostAddress.GetBattleRules, out var rules)
+            || !addresses.TryGet(HostAddress.GetAfterBattleChoice, out var getChoice))
         {
             Logger.Warning($"No match end functions on this game version: {nameof(BattleSetup.OnCompleted)} will not run.");
             return;

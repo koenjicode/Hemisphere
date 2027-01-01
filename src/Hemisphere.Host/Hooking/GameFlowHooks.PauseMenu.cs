@@ -32,26 +32,19 @@ internal sealed unsafe partial class GameFlowHooks
     /// <summary>Items for a plugin's own options: this plus the position in the menu.</summary>
     private const int FirstOwnPauseItem = 0x4000;
 
-    // In the function that fills the menu (+5F34F70): the loop that makes the empty rows, always 13. With more entries than
-    // rows the game reads past them. The number is a signed byte.
-    private const string PauseRowLoop = "FF C5 83 FD 0D 0F 8C ?? ?? ?? ??";
-    private const int PauseRowCountOffset = 4;
+    // The pause menu always makes 13 empty rows (HostAddress.PauseRowCount). With more entries than rows the game reads past
+    // them. The number is a signed byte.
     private const byte PauseRows = 13;
     private const int MaxPauseRows = sbyte.MaxValue;
 
-    // In +5F32A80, which runs the action of the picked entry: reads the item table (+9BE1D38).
-    private const string PauseItemTable = "4C 8B 05 ?? ?? ?? ?? 8B 97 88 00 00 00 49 8B C8 49 8B 40 08";
-
-    // The end of Quick Select on the pause menu (+5F32310), which starts the running match again. Offsets from the match.
-    private const string PauseRestart =
-        "48 8B 0D ?? ?? ?? ?? BA 01 00 00 00 48 8B 01 FF 50 28 80 BE AB 00 00 00 00 74 41";
-    private const int RestartGetReplay = -0x3D;   // +5A85070
-    private const int RestartResetReplay = -0x30; // +5A84550: what GetReplay returned
+    // Offsets from the end of Quick Select on the pause menu (HostAddress.PauseRestart), which starts the running match again.
+    internal const int RestartGetReplay = -0x3D;   // +5A85070
+    internal const int RestartResetReplay = -0x30; // +5A84550: what GetReplay returned
     private const int RestartSound = 0x31;
-    private const int RestartGetSound = 0x3D;
-    private const int RestartPrepare = 0x79;      // +58EC1B0: rules, whether the stage changed
-    private const int RestartReset = 0x84;        // +58F0E70: rules, fiber
-    private const int RestartRun = 0x96;          // +58EC920: rules, fiber, 1, 1
+    internal const int RestartGetSound = 0x3D;
+    internal const int RestartPrepare = 0x79;      // +58EC1B0: rules, whether the stage changed
+    internal const int RestartReset = 0x84;        // +58F0E70: rules, fiber
+    internal const int RestartRun = 0x96;          // +58EC920: rules, fiber, 1, 1
 
     private const int PauseMenuCode = 0x100;
 
@@ -478,13 +471,12 @@ internal sealed unsafe partial class GameFlowHooks
     /// <summary>Writes the native action of the options with a bind.</summary>
     private void BuildPauseMenu(MainMenuHooks text, SigScanner scanner, GameAddresses addresses)
     {
-        if (_battleRules == null || _gameFree == null || !scanner.TryScan(FiberWait, out var wait)
-            || !scanner.TryScan(SetAfterBattleChoice, out var setChoice) || !scanner.TryScan(PauseRestart, out var restart)
-            || !scanner.TryScan(PauseItemTable, out var items) || !scanner.TryScan(PauseRowLoop, out var rowLoop)
-            || !addresses.TryGet(GameAddress.GameAlloc, out var alloc)
-            || !IsCall(restart + RestartGetReplay) || !IsCall(restart + RestartResetReplay)
-            || !IsCall(restart + RestartGetSound) || !IsCall(restart + RestartPrepare)
-            || !IsCall(restart + RestartReset) || !IsCall(restart + RestartRun))
+        if (_battleRules == null || _gameFree == null || !addresses.TryGet(GameAddress.FiberWait, out var wait)
+            || !addresses.TryGet(HostAddress.SetAfterBattleChoice, out var setChoice)
+            || !addresses.TryGet(HostAddress.PauseRestart, out var restart)
+            || !addresses.TryGet(HostAddress.PauseItemTable, out var items)
+            || !addresses.TryGet(HostAddress.PauseRowCount, out var rowCount)
+            || !addresses.TryGet(GameAddress.GameAlloc, out var alloc))
         {
             Logger.Warning($"No pause menu functions on this game version: {nameof(BattleSetup.PauseMenu)} has no effect.");
             return;
@@ -585,7 +577,7 @@ internal sealed unsafe partial class GameFlowHooks
             0x00, 0x00,
         ];
 
-        var memory = AllocateNear(rowLoop, PauseMenuCode + code.Length);
+        var memory = AllocateNear(rowCount, PauseMenuCode + code.Length);
         if (memory == 0)
         {
             Logger.Warning($"Could not allocate the pause menu action: {nameof(BattleSetup.PauseMenu)} has no effect.");
@@ -629,11 +621,9 @@ internal sealed unsafe partial class GameFlowHooks
         text.AddTextSource(PauseTextIdPrefix, id => _pauseTexts is { } current && id >= current.FirstId
             && id - current.FirstId < current.Texts.Length ? current.Texts[id - current.FirstId].Resolve() : null);
         _gameAlloc = (delegate* unmanaged<nuint, nint>)alloc;
-        _pauseItems = (PauseMenuItemNode**)scanner.ResolveRelative(items, 3, 7);
-        _pauseRowCount = rowLoop + PauseRowCountOffset;
+        _pauseItems = (PauseMenuItemNode**)items;
+        _pauseRowCount = rowCount;
         _pauseMenuState = state;
-
-        static bool IsCall(nint address) => *(byte*)address == 0xE8;
     }
 }
 

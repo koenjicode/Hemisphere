@@ -83,10 +83,10 @@ internal sealed unsafe class UnsupportedGameNotice
             return;
         }
 
-        var addresses = new GameAddresses();
-        addresses.ResolveAll(new SigScanner(moduleBase, moduleSize), Logger.Debug, static _ => { });
         PolarisStructs.PolarisStructsInit.Initialize(moduleBase, checked((int)moduleSize),
             new FileInfo(Path.Combine(hemisphereDirectory, "PolarisStructs.cache.json")), build.ToString());
+        var addresses = new GameAddresses();
+        addresses.ResolveAll(new SigScanner(moduleBase, moduleSize), Logger.Debug, static _ => { });
 
         string[] needed =
         [

@@ -119,11 +119,11 @@ public static class EntryPoint
             Logger.Info($"TEKKEN 8 build {gameBuild}.");
         }
 
+        InitializePolarisStructs(hemisphereDirectory, moduleBase, moduleSize, gameBuild);
+
         var scanner = new SigScanner(moduleBase, moduleSize);
         var addresses = new GameAddresses();
         addresses.ResolveAll(scanner, Logger.Debug, Logger.Warning);
-
-        InitializePolarisStructs(hemisphereDirectory, moduleBase, moduleSize, gameBuild);
 
         // Before the first hook, so every hook copies its code into memory within reach of the game.
         NearHookBuffer.Reserve(moduleBase, moduleSize);
@@ -178,7 +178,7 @@ public static class EntryPoint
             () => _gameFlowHooks.CurrentScreen, () => _optionsMenuHooks?.TopPageWidget ?? 0,
             () => _optionsMenuHooks?.IsEntryScreenOpen ?? false);
         _practiceMenuHooks = new PracticeMenuHooks();
-        _practiceMenuHooks.Install(scanner, _mainMenuHooks, _modalHooks, overlay, _framework, () => _gameFlowHooks.CurrentScreen);
+        _practiceMenuHooks.Install(scanner, addresses, _mainMenuHooks, _modalHooks, overlay, _framework, () => _gameFlowHooks.CurrentScreen);
 
         _optionsMenuHooks = new OptionsMenuHooks();
         _optionsMenuHooks.Install(addresses, _mainMenuHooks, _modalHooks, _padReader, widgets, _navBarHooks, _framework);

@@ -26,7 +26,7 @@ namespace Hemisphere.Host.Hooking;
 /// versus player setup again (+5D5BF90, 1P on the left).</para>
 /// <para>Character select's back confirmation (+5E432F0) asks "chasel_msg_037" (return to side selection) when 2P is the CPU
 /// and 1P isn't, else "chasel_msg_036" (return to the main menu). In a skipped Versus the jump to the first is patched out
-/// (<see cref="BackPromptCheck"/>). <see cref="CharacterSelectController.BackReturnsToSideSelect"/> has to stay as it is: the
+/// (<see cref="HostAddress.BackPromptJump"/>). <see cref="CharacterSelectController.BackReturnsToSideSelect"/> has to stay as it is: the
 /// screen also uses it to hand 1P the CPU's pick, and clearing it left the screen waiting for a second player.</para>
 /// Layouts are from the game build with PE timestamp 1794591136.
 /// </summary>
@@ -41,11 +41,8 @@ internal sealed unsafe partial class GameFlowHooks
     // Arena, for a battle that names no stage.
     private const int DefaultStageId = 0;
 
-    /// <summary>In the back confirmation: <c>cmp [rax+0xC], ebp ; je side_select_question</c> (2P's control type is the CPU),
-    /// then the controller's +0x49 / +0x4A tests. NOPs replace the <c>je</c> (2 bytes at +3) while side select is
-    /// skipped.</summary>
-    private const string BackPromptCheck = "39 68 0C 74 53 41 80 7E 49 00 74 0E 41 80 7E 4A 00";
-    private const int BackPromptJumpOffset = 3;
+    /// <summary>NOPs replace the <c>je</c> of the character select back confirmation (<see cref="HostAddress.BackPromptJump"/>)
+    /// while side select is skipped.</summary>
     private static readonly byte[] BackPromptJump = [0x74, 0x53];
     private static readonly byte[] BackPromptNoJump = [0x90, 0x90];
 
@@ -127,9 +124,9 @@ internal sealed unsafe partial class GameFlowHooks
 
     public void Install(Framework.Framework framework, MainMenuHooks mainMenu, GameData gameData, WidgetStore widgets, SigScanner scanner, GameAddresses addresses)
     {
-        if (scanner.TryScan(BackPromptCheck, out var check))
+        if (addresses.TryGet(HostAddress.BackPromptJump, out var backPromptJump))
         {
-            _backPromptJump = check + BackPromptJumpOffset;
+            _backPromptJump = backPromptJump;
         }
         else
         {

@@ -1,4 +1,7 @@
 using Hemisphere.Hooking;
+using Hemisphere.Host.Hooking;
+using PolarisStructs.Tekken.Battle;
+using PolarisStructs.Unreal.Engine;
 
 namespace Hemisphere.Host.Memory;
 
@@ -7,29 +10,26 @@ namespace Hemisphere.Host.Memory;
 internal sealed class GameAddresses
 {
     /// <summary>How to find one named address.</summary>
-    /// <param name="Name">Name exposed to plugins (see <see cref="GameAddress"/>).</param>
-    /// <param name="Pattern">Byte pattern; must match exactly once in the game image.</param>
-    /// <param name="Resolve">Turns the match address into the final address.</param>
-    private sealed record Definition(string Name, string Pattern, Func<SigScanner, nint, nint> Resolve);
+    /// <param name="Name">Name exposed to plugins (see <see cref="GameAddress"/>), or one of <see cref="HostAddress"/>.</param>
+    /// <param name="Patterns">Byte patterns, tried in order; the first that matches exactly once and resolves is used.</param>
+    /// <param name="Resolve">Turns the match address into the final address; 0 when the bytes around it are not the
+    /// expected ones.</param>
+    private sealed record Definition(string Name, string[] Patterns, Func<SigScanner, nint, nint> Resolve)
+    {
+        public Definition(string name, string pattern, Func<SigScanner, nint, nint> resolve) : this(name, [pattern], resolve)
+        {
+        }
+    }
+
+    /// <summary>Addresses PolarisStructs already finds, under the names plugins know them by.</summary>
+    private static readonly (string Name, Func<nint> Get)[] FromPolarisStructs =
+    [
+        (GameAddress.EngineLoopTick, static () => (nint)FEngineLoop.Addresses.Tick.Value),
+        (GameAddress.BattleUpdateFrame, static () => (nint)BattleModule.Addresses.UpdateFrame.Value),
+    ];
 
     private static readonly Definition[] Definitions =
     [
-        // GuardedMain's main loop: `do { GEngineLoop.Tick(); } while (!IsEngineExitRequested());`
-        //   80 3D ?? ?? ?? ?? 00   cmp byte ptr [GIsRequestingExit], 0
-        //   75 1C                  jnz exit
-        //   0F 1F 80 00 00 00 00   nop
-        //   48 8D 0D ?? ?? ?? ??   lea rcx, [GEngineLoop]        <- match + 0x10
-        //   E8 ?? ?? ?? ??         call FEngineLoop::Tick        <- match + 0x17
-        // Found at +A6E6A0 (game build with PE timestamp 1794591136); Tick itself at +A62800.
-        new(GameAddress.EngineLoopTick,
-            "80 3D ?? ?? ?? ?? 00 75 1C 0F 1F 80 00 00 00 00 48 8D 0D",
-            static (s, match) => s.ResolveRelative(match + 0x17, 1, 5)),
-
-        // Prologue of Battle_UpdateFrame(bool, float) at +185B220, called only from BattleScene_Step.
-        new(GameAddress.BattleUpdateFrame,
-            "40 55 53 41 56 48 8B EC 48 83 EC 50 0F 29 74 24 30 0F B6 D9 0F 28 F1 E8",
-            static (_, match) => match),
-
         // Main menu (MainMenuHooks). Function prologues unless noted.
         // MainMenu_BuildMenuTree at +5EEB760: the hardcoded menu tree, refilled each time the main menu opens.
         new(GameAddress.MainMenuBuildMenuTree,
@@ -338,7 +338,100 @@ internal sealed class GameAddresses
         new(GameAddress.ScreenFader,
             "8B D1 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 0A 48 8B 01 0F 28 D1 48 FF 60 10 C3",
             static (s, match) => s.ResolveRelative(match + 2, 3, 7)),
+
+        // Battle flow (GameFlowHooks). In the battle task: the call of Versus's menu (+5C68FC0), and Arcade's win window and
+        // lose menu (+5C697F0) through its call.
+        new(HostAddress.VersusMenuCall,
+            "E8 ?? ?? ?? ?? 0F B6 D8 E9 ?? ?? ?? ?? 49 8B D6 48 8B CE E8 ?? ?? ?? ?? 0F B6 D8 88 45 97",
+            static (_, match) => match),
+        new(HostAddress.ArcadeMenu,
+            "E8 ?? ?? ?? ?? 0F B6 D8 E9 ?? ?? ?? ?? 49 8B D6 48 8B CE E8 ?? ?? ?? ?? 0F B6 D8 E9 ?? ?? ?? ?? C7 86 98 00 00 00 14 00 00 00",
+            static (s, match) => s.ResolveRelative(match, 1, 5)),
+
+        // The function the after-battle menus report a choice with (+6037090: choice); the one they restart the match with
+        // (+5C7A750: scene, fiber, whether settings changed); the rules object of the running battle (+5A1FF00: game context)
+        // and the choice made in it so far (+58E5930: rules).
+        new(HostAddress.SetAfterBattleChoice,
+            "40 53 48 83 EC 20 8B D9 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 74 0A",
+            static (_, match) => match),
+        new(HostAddress.Rematch,
+            "40 53 55 41 54 41 56 41 57 48 83 EC 40 48 8B 1D ?? ?? ?? ??",
+            static (_, match) => match),
+        new(HostAddress.GetBattleRules,
+            "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 85 C0 74 12 48 8B CB E8 ?? ?? ?? ?? 48 8B 40 30",
+            static (_, match) => match),
+        new(HostAddress.GetAfterBattleChoice,
+            "48 8B 49 38 48 85 C9 74 0A 48 8B 01 48 FF A0 88 00 00 00",
+            static (_, match) => match),
+
+        // In the character select back confirmation: `cmp [rax+0xC], ebp ; je side_select_question` (2P's control type is
+        // the CPU), then the controller's +0x49 / +0x4A tests. The address is the `je`.
+        new(HostAddress.BackPromptJump,
+            "39 68 0C 74 53 41 80 7E 49 00 74 0E 41 80 7E 4A 00",
+            static (_, match) => match + 3),
+
+        // End menu. In +5FA4310, the call of +5DF45B0, which returns the provider of the option IDs for a menu type; the
+        // vector they are in is freed by a call further on (GameFlowHooks.ListCallToFree).
+        new(HostAddress.EndMenuListCall,
+            "48 8D 8C 24 A0 00 00 00 E8 ?? ?? ?? ?? 90 48 8B 08 48 8B 01 48 8D 54 24 50 FF 50 08 48 8B D8 45 33 E4 4C 3B F0",
+            static (_, match) => IsCall(match + 8 + GameFlowHooks.ListCallToFree) ? match + 8 : 0),
+
+        // In +5FAA6E0, the call of +5FB45D0: the text ID of an option ID.
+        new(HostAddress.EndMenuTextCall,
+            "8B D3 48 8D 4D A7 E8 ?? ?? ?? ?? 90 48 83 78 18 10 72 03 48 8B 00 48 8B D0 48 8D 4C 24 30 E8",
+            static (_, match) => match + 6),
+
+        // In +5FA5980, the call of +5FAF4C0, which handles the picked option.
+        new(HostAddress.EndMenuPickCall,
+            "48 8B D6 48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 48 8B CB E8 ?? ?? ?? ?? 84 C0 75 1B 8B 4B 28 83 E9 0B",
+            static (_, match) => match + 6),
+
+        // Pause menu. In the function that fills it (+5F34F70): the loop that makes the empty rows, always 13 (`cmp ebp, 0Dh`).
+        // The address is the count, a signed byte.
+        new(HostAddress.PauseRowCount,
+            "FF C5 83 FD 0D 0F 8C ?? ?? ?? ??",
+            static (_, match) => match + 4),
+
+        // The item table (+9BE1D38), read in +5F32A80, which runs the action of the picked entry.
+        new(HostAddress.PauseItemTable,
+            "4C 8B 05 ?? ?? ?? ?? 8B 97 88 00 00 00 49 8B C8 49 8B 40 08",
+            static (s, match) => s.ResolveRelative(match, 3, 7)),
+
+        // The end of Quick Select on the pause menu (+5F32310), which starts the running match again. GameFlowHooks reads the
+        // calls at fixed distances from the match.
+        new(HostAddress.PauseRestart,
+            "48 8B 0D ?? ?? ?? ?? BA 01 00 00 00 48 8B 01 FF 50 28 80 BE AB 00 00 00 00 74 41",
+            static (_, match) => IsCall(match + GameFlowHooks.RestartGetReplay) && IsCall(match + GameFlowHooks.RestartResetReplay)
+                && IsCall(match + GameFlowHooks.RestartGetSound) && IsCall(match + GameFlowHooks.RestartPrepare)
+                && IsCall(match + GameFlowHooks.RestartReset) && IsCall(match + GameFlowHooks.RestartRun)
+                    ? match
+                    : 0),
+
+        // Practice menu (PracticeMenuHooks, which checks the code it changes itself). The vtable, through the constructor at
+        // +5F9F880.
+        new(HostAddress.PracticeMenuVtable,
+            "E8 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 89 03 33 C0 48 89 83 20 02 00 00 48 89 83 28 02 00 00 48 89 83 30 02 00 00 " +
+            "48 89 83 38 02 00 00 48 89 83 40 02 00 00 48 89 83 48 02 00 00 48 8B C3",
+            static (s, match) => s.ResolveRelative(match + 5, 3, 7)),
+
+        // The other functions that read the menu's arrays: +5F98500, +5F916D0, +5F92BB0 and +5F8FD60.
+        new(HostAddress.PracticeMenuDrawRows,
+            "48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55 41 54 41 55 41 56 41 57 48 8D 6C 24 A0 48 81 EC 60 01 00 00 " +
+            "48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 50 4C 8B F9 48 89 4C 24 58 4C 8D B1 E8 00 00 00",
+            static (_, match) => match),
+        new(HostAddress.PracticeMenuSelectItem,
+            "4C 8B DC 55 57 48 83 EC 68 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 48 80 B9 80 00 00 00 00",
+            static (_, match) => match),
+        new(HostAddress.PracticeMenuBuildItems,
+            "48 89 5C 24 18 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 A0 FE FF FF 48 81 EC 60 02 00 00 " +
+            "48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 50 01 00 00 48 63 FA",
+            static (_, match) => match),
+        new(HostAddress.PracticeMenuShowDescription,
+            "4C 8B C9 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 58 85 D2 74 31 83 FA 01 75 4F 4D 63 41 54",
+            static (_, match) => match),
     ];
+
+    private static unsafe bool IsCall(nint address) => *(byte*)address == 0xE8;
 
     private readonly Dictionary<string, nint> _resolved = new(StringComparer.Ordinal);
 
@@ -362,34 +455,59 @@ internal sealed class GameAddresses
     {
         foreach (var definition in Definitions)
         {
-            var targets = scanner.FindMatches(definition.Pattern)
-                .Select(match => definition.Resolve(scanner, match))
-                .Select(address => scanner.Contains(address) ? address : 0)
-                .ToList();
-            yield return new Check(definition.Name, definition.Pattern, targets);
+            Check? first = null;
+            foreach (var pattern in definition.Patterns)
+            {
+                var targets = scanner.FindMatches(pattern)
+                    .Select(match => definition.Resolve(scanner, match))
+                    .Select(address => scanner.Contains(address) ? address : 0)
+                    .ToList();
+                var check = new Check(definition.Name, pattern, targets);
+                first ??= check;
+                if (targets is [not 0])
+                {
+                    first = check;
+                    break;
+                }
+            }
+
+            yield return first!.Value;
         }
     }
 
-    /// <summary>Resolves every definition; logs and skips the ones that fail.</summary>
+    /// <summary>Resolves every definition; logs and skips the ones that fail. Run it after PolarisStructs is initialized, which
+    /// some of the names come from.</summary>
     public void ResolveAll(SigScanner scanner, Action<string> logInfo, Action<string> logWarning)
     {
         foreach (var definition in Definitions)
         {
-            if (!scanner.TryScan(definition.Pattern, out var match))
+            var address = (nint)0;
+            foreach (var pattern in definition.Patterns)
             {
-                logWarning($"Signature for {definition.Name} not found; features that need it are disabled.");
-                continue;
+                if (scanner.TryScan(pattern, out var match) && definition.Resolve(scanner, match) is var resolved
+                    && scanner.Contains(resolved))
+                {
+                    address = resolved;
+                    break;
+                }
             }
 
-            var address = definition.Resolve(scanner, match);
-            if (!scanner.Contains(address))
+            if (address == 0)
             {
-                logWarning($"Signature for {definition.Name} resolved outside the game image (0x{address:X}); ignoring it.");
+                logWarning($"Signature for {definition.Name} not found on this game version; features that need it are disabled.");
                 continue;
             }
 
             _resolved[definition.Name] = address;
             logInfo($"{definition.Name} = +{address - scanner.ModuleBase:X}");
+        }
+
+        foreach (var (name, get) in FromPolarisStructs)
+        {
+            if (get() is var address and not 0)
+            {
+                _resolved[name] = address;
+            }
         }
     }
 }

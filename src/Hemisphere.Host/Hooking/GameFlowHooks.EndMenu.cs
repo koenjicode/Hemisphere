@@ -35,22 +35,9 @@ internal sealed unsafe partial class GameFlowHooks
     // Updates between a bind and the menu taking input again, so the press that closed a modal doesn't reach it.
     private const int EndMenuReopenDelay = 3;
 
-    // In +5FA4310, the call of +5DF45B0, which returns the provider of the option IDs for a menu type. The vector they are in
-    // is freed further on.
-    private const string EndMenuListCall =
-        "48 8D 8C 24 A0 00 00 00 E8 ?? ?? ?? ?? 90 48 8B 08 48 8B 01 48 8D 54 24 50 FF 50 08 48 8B D8 45 33 E4 4C 3B F0";
-    private const int ListCallOffset = 8;
-    private const int ListCallToFree = 0x5B; // +E3F4B0: pointer, size
-
-    // In +5FAA6E0, the call of +5FB45D0: the text ID of an option ID.
-    private const string EndMenuTextCall =
-        "8B D3 48 8D 4D A7 E8 ?? ?? ?? ?? 90 48 83 78 18 10 72 03 48 8B 00 48 8B D0 48 8D 4C 24 30 E8";
-    private const int TextCallOffset = 6;
-
-    // In +5FA5980, the call of +5FAF4C0, which handles the picked option. False keeps the menu open.
-    private const string EndMenuPickCall =
-        "48 8B D6 48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 48 8B CB E8 ?? ?? ?? ?? 84 C0 75 1B 8B 4B 28 83 E9 0B";
-    private const int PickCallOffset = 6;
+    // From the end menu's list call (HostAddress.EndMenuListCall), the call that frees the vector of option IDs (+E3F4B0:
+    // pointer, size). The pick call's function returns false to keep the menu open.
+    internal const int ListCallToFree = 0x5B;
 
     private const int EndMenuCode = 0x520;
 
@@ -337,18 +324,15 @@ internal sealed unsafe partial class GameFlowHooks
     /// <summary>Writes the native functions and points the game's calls at them.</summary>
     private void BuildEndMenu(MainMenuHooks text, SigScanner scanner, GameAddresses addresses)
     {
-        if (!scanner.TryScan(EndMenuListCall, out var listCall) || !scanner.TryScan(EndMenuTextCall, out var textCall)
-            || !scanner.TryScan(EndMenuPickCall, out var pickCall) || !scanner.TryScan(FiberWait, out var wait)
-            || !addresses.TryGet(GameAddress.GameAlloc, out var alloc)
-            || *(byte*)(listCall + ListCallOffset + ListCallToFree) != 0xE8)
+        if (!addresses.TryGet(HostAddress.EndMenuListCall, out var listCall)
+            || !addresses.TryGet(HostAddress.EndMenuTextCall, out var textCall)
+            || !addresses.TryGet(HostAddress.EndMenuPickCall, out var pickCall)
+            || !addresses.TryGet(GameAddress.FiberWait, out var wait)
+            || !addresses.TryGet(GameAddress.GameAlloc, out var alloc))
         {
             Logger.Warning($"No end menu functions on this game version: {nameof(FinishedMatch.EndMenu)} cannot be changed.");
             return;
         }
-
-        listCall += ListCallOffset;
-        textCall += TextCallOffset;
-        pickCall += PickCallOffset;
 
         const int getList = 0x520;
         const int providerDestroy = 0x53D;
