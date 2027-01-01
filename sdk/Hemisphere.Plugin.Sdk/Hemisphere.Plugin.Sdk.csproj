@@ -2,7 +2,7 @@
 
   <!-- Packs Hemisphere.Plugin.Sdk, the MSBuild SDK plugins are built with: <Project Sdk="Hemisphere.Plugin.Sdk/x.y.z">.
        It holds the SDK files (Sdk/, targets/) and Hemisphere.API, PolarisStructs and InteropGenerator.Runtime to compile
-       against (reference/), so a plugin needs neither repo checked out. CMake packs it into dist/packages. -->
+       against (reference/), so a plugin needs neither repo checked out. CMake packs it into build/packages. -->
 
   <PropertyGroup>
     <PackageId>Hemisphere.Plugin.Sdk</PackageId>

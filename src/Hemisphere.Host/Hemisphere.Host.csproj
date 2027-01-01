@@ -34,7 +34,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Default settings, read by the native bootstrap from dist/Hemisphere/Hemisphere.ini. -->
+    <!-- Default settings, read by the native bootstrap from releases/Hemisphere/Hemisphere.ini. -->
     <None Include="Hemisphere.ini" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 

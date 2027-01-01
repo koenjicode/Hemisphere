@@ -55,11 +55,11 @@ set_target_properties(HemisphereBootstrap PROPERTIES
     SUFFIX ".asi"
 )
 
-# When built from the repository root, copy the .asi into the dist/ layout.
-if(HEMISPHERE_DIST_DIR)
+# When built from the repository root, copy the .asi into the releases/ layout.
+if(HEMISPHERE_RELEASE_DIR)
     add_custom_command(TARGET HemisphereBootstrap POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${HEMISPHERE_DIST_DIR}"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:HemisphereBootstrap>" "${HEMISPHERE_DIST_DIR}/"
-        COMMENT "Copying Hemisphere.asi to dist/"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${HEMISPHERE_RELEASE_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:HemisphereBootstrap>" "${HEMISPHERE_RELEASE_DIR}/"
+        COMMENT "Copying Hemisphere.asi to releases/"
         VERBATIM)
 endif()

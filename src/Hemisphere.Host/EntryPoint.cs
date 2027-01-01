@@ -112,7 +112,7 @@ public static class EntryPoint
             }
 
             Logger.Warning($"TEKKEN 8 build {gameBuild} isn't supported by this release (build {supported}). "
-                + "Starting anyway because AllowUnsupportedGame=1 in Hemisphere.ini; data the game moved can be read wrong.");
+                + "Starting anyway because AllowUnsupportedBuilds=1 in Hemisphere.ini; data the game moved can be read wrong.");
         }
         else
         {

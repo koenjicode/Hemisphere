@@ -140,7 +140,7 @@ internal sealed unsafe class Profile : IProfile
 
     private static ModeRecord* At(FighterRecord* record, long mode) => (ModeRecord*)((byte*)record + mode);
 
-    private static int Battles(ModeRecord* mode) => mode->Wins.Read() + mode->Count2.Read() + mode->Count3.Read();
+    private static int Battles(ModeRecord* mode) => mode->Wins.Read() + mode->Losses.Read() + mode->Draws.Read();
 
     private static PlayerRank Rank(int id) => new(id, HemisphereText.Game(id < FirstUpdatedRank
         ? $"TEXT_000_UI_DAN_RANK_{id:000}"
