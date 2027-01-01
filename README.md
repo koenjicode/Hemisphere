@@ -1,31 +1,62 @@
 # Hemisphere
 
-Hemisphere is a plugin framework for TEKKEN 8, inspired by [Dalamud](https://github.com/goatcorp/Dalamud) for FFXIV.
-Plugins are written in C#. They can add menu entries, settings pages, screens and whole game modes, and react to what
-happens in a battle.
+Hemisphere is a plugin development framework for TEKKEN 8. It provides native interoperability with the game, letting you add additional content or quality-of-life features through plugins.
 
-Hemisphere is loaded by [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader).
+## Installation (For Users)
 
-## Example
+Installing requires:
+- [.NET 10 Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+- [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
 
-```csharp
-public sealed class MyPlugin : HemispherePlugin
-{
-    protected override void OnLoad() =>
-        MainMenu.AddEntry(MainMenuTabId.Offline, "Say hello", async () => await Modal.ShowMessage("Hello!"));
-}
+Download the .NET 10 Runtime and install its contents.
+
+Then download `Ultimate-ASI-Loader-NoPDB_x64.zip`; you can grab the latest version [here](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases). 
+
+And finally, download the latest release of Hemisphere available [here](https://github.com/koenjicode/Hemisphere/releases).
+
+## Plugin Development
+
+If you're interested in developing plugins, please look at [Hemisphere Templates](https://github.com/koenjicode/Hemisphere.Templates).
+
+## Building and testing locally
+
+To build Hemisphere, you'll need:
+
+- Windows x64
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (x64)
+- [CMake](https://cmake.org/download/) 3.25 or later
+- Visual Studio 2022 with the **Desktop development with C++** workload
+
+Clone Hemisphere and [PolarisStructs](https://github.com/koenjicode/PolarisStructs) next to each other:
+
+```powershell
+git clone https://github.com/koenjicode/PolarisStructs.git
+git clone https://github.com/koenjicode/Hemisphere.git
+cd Hemisphere
 ```
 
-## LLM Usage
+Then configure once and build:
 
-This codebase uses LLMs in the following areas:
+```powershell
+cmake --preset default
+cmake --build --preset release
+```
+
+Fresh builds go into `releases`. Copy `Hemisphere.asi` and the `Hemisphere` folder from there into `TEKKEN 8\Polaris\Binaries\Win64`, next to Ultimate ASI Loader.
+
+## Contributing
+
+Contributions are welcome! Before you open a pull request, please read the [contribution guidelines](CONTRIBUTING.md).
+
+## AI/LLM Usage
+
+LLMs are used in the following areas:
 
 - code assistance with the plugin loader, API and hooks
 - reverse engineering assistance with Ghidra, finding functions, offsets and structures
 - build configuration
-- drafting documentation and comments
+- drafting comments
 
-I take responsibility for every line of code in Hemisphere.
-
+Every change that goes into Hemisphere is reviewed and I take responsibility for what gets merged.
 
 ##### Hemisphere is not affiliated with Bandai Namco Entertainment Inc. (BNEI) in any way.
