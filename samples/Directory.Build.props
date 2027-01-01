@@ -2,7 +2,7 @@
 
   <!-- The samples are built the way any plugin is, with Hemisphere.Plugin.Sdk's props and targets, but straight from
        sdk/ and against the source projects instead of the packed SDK. A plugin outside this repo uses
-       <Project Sdk="Hemisphere.Plugin.Sdk/x.y.z"> instead (see templates/). -->
+       <Project Sdk="Hemisphere.Plugin.Sdk/x.y.z"> instead. -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)..'))" />
 
   <PropertyGroup>

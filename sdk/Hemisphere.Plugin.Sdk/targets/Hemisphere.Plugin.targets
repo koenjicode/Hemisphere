@@ -9,6 +9,7 @@
 
        Properties a plugin can set (in its project file, or as environment variables):
          HemisphereGameDir     The TEKKEN 8 folder, for example C:\Program Files (x86)\Steam\steamapps\common\TEKKEN 8.
+                               Its Polaris\Binaries\Win64 folder works too.
                                When set, each build copies the plugin to <game>\Polaris\Binaries\Win64\Hemisphere\plugins\<AssemblyName>.
          HemispherePluginsDir  The plugins folder itself, when Hemisphere is installed somewhere else. Wins over HemisphereGameDir.
          HemisphereDeploy      false to build without copying.
@@ -16,7 +17,8 @@
 
   <PropertyGroup>
     <HemisphereReferenceDir Condition="'$(HemisphereReferenceDir)' == ''">$(MSBuildThisFileDirectory)..\reference\</HemisphereReferenceDir>
-    <HemispherePluginsDir Condition="'$(HemispherePluginsDir)' == '' and '$(HemisphereGameDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(HemisphereGameDir)'))Polaris\Binaries\Win64\Hemisphere\plugins\</HemispherePluginsDir>
+    <_HemisphereGameRoot>$([System.Text.RegularExpressions.Regex]::Replace('$(HemisphereGameDir)', '(?i)[\\/]Polaris[\\/]Binaries[\\/]Win64[\\/]*$', ''))</_HemisphereGameRoot>
+    <HemispherePluginsDir Condition="'$(HemispherePluginsDir)' == '' and '$(HemisphereGameDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(_HemisphereGameRoot)'))Polaris\Binaries\Win64\Hemisphere\plugins\</HemispherePluginsDir>
     <HemispherePluginsDir Condition="'$(HemispherePluginsDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(HemispherePluginsDir)'))</HemispherePluginsDir>
     <HemisphereDeploy Condition="'$(HemisphereDeploy)' == ''">true</HemisphereDeploy>
   </PropertyGroup>
@@ -138,25 +140,32 @@
   </UsingTask>
 
   <!-- Hemisphere loads plugins/<Name>/<Name>.dll, so the folder is named after the assembly. Files already in the folder
-       that the build does not make, such as the plugin's keys.json, are left alone. -->
+       that the build does not make, such as the plugin's keys.json, are left alone. Without a Hemisphere folder there the path is
+       most likely wrong, so nothing is copied. -->
   <Target Name="HemisphereDeployPlugin" AfterTargets="Build"
           Condition="'$(HemispherePluginsDir)' != '' and '$(HemisphereDeploy)' == 'true'">
     <PropertyGroup>
       <_HemispherePluginTarget>$(HemispherePluginsDir)$(AssemblyName)\</_HemispherePluginTarget>
+      <_HemisphereInstallDir>$([System.IO.Path]::GetFullPath('$(HemispherePluginsDir)..'))</_HemisphereInstallDir>
+      <_HemisphereFound>false</_HemisphereFound>
+      <_HemisphereFound Condition="Exists('$(_HemisphereInstallDir)')">true</_HemisphereFound>
     </PropertyGroup>
+    <Warning Condition="'$(_HemisphereFound)' != 'true'"
+             Text="Hemisphere: $(AssemblyName) was not copied to the game, because Hemisphere isn't installed in $(_HemisphereInstallDir). Check HemisphereGameDir (or HemispherePluginsDir), and that Hemisphere is installed." />
+
     <ItemGroup>
       <_HemisphereDeployFile Include="$(TargetDir)**\*" />
     </ItemGroup>
 
-    <Copy SourceFiles="@(_HemisphereDeployFile)"
+    <Copy Condition="'$(_HemisphereFound)' == 'true'" SourceFiles="@(_HemisphereDeployFile)"
           DestinationFiles="@(_HemisphereDeployFile->'$(_HemispherePluginTarget)%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" Retries="0" ContinueOnError="true" />
-    <PropertyGroup>
+    <PropertyGroup Condition="'$(_HemisphereFound)' == 'true'">
       <_HemisphereDeployed>$(MSBuildLastTaskResult)</_HemisphereDeployed>
     </PropertyGroup>
     <Warning Condition="'$(_HemisphereDeployed)' == 'false'"
-             Text="Hemisphere: could not copy $(AssemblyName) to $(_HemispherePluginTarget). If TEKKEN 8 is running, close it and build again: plugins are loaded when the game starts." />
-    <Message Condition="'$(_HemisphereDeployed)' != 'false'" Importance="high"
+             Text="Hemisphere: could not copy $(AssemblyName) to $(_HemispherePluginTarget). The warnings above say why." />
+    <Message Condition="'$(_HemisphereFound)' == 'true' and '$(_HemisphereDeployed)' != 'false'" Importance="high"
              Text="Hemisphere: $(AssemblyName) -> $(_HemispherePluginTarget)" />
   </Target>
 </Project>

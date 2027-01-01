@@ -4,7 +4,6 @@
   </Folder>
   <Folder Name="/packaging/">
     <Project Path="sdk/Hemisphere.Plugin.Sdk/Hemisphere.Plugin.Sdk.csproj" />
-    <Project Path="templates/Hemisphere.Templates/Hemisphere.Templates.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/ApiTest/ApiTest.csproj" />
