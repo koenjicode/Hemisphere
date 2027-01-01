@@ -9,6 +9,10 @@
     <Description>MSBuild SDK for Hemisphere plugins (TEKKEN 8): the plugin defaults, Hemisphere.API and PolarisStructs to compile against, and copying the build into the game.</Description>
     <PackageType>MSBuildSdk</PackageType>
     <PackageTags>hemisphere;tekken8;plugin;msbuildsdk</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/koenjicode/Hemisphere</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/koenjicode/Hemisphere</RepositoryUrl>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
@@ -25,6 +29,9 @@
   <ItemGroup>
     <None Include="Sdk\**" Pack="true" PackagePath="Sdk\" />
     <None Include="targets\**" Pack="true" PackagePath="targets\" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <!-- InteropGenerator.Runtime is from FFXIVClientStructs. -->
+    <None Include="$(PolarisStructsRoot)vendor\LICENSE-FFXIVClientStructs.txt" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <Target Name="HemisphereSdkPackageFiles">

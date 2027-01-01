@@ -50,6 +50,15 @@
     <Using Include="Hemisphere.Utility" />
   </ItemGroup>
 
+  <!-- NuGet's own error for a wrong Version is hard to read, and IDEs only show the missing restore after it. -->
+  <Target Name="HemisphereCheckVersion" BeforeTargets="_GenerateRestoreProjectSpec;ResolvePackageAssets">
+    <PropertyGroup>
+      <_HemisphereVersionIsValid>$([System.Text.RegularExpressions.Regex]::IsMatch('$(Version)', '^[0-9]+(\.[0-9]+){0,3}(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'))</_HemisphereVersionIsValid>
+    </PropertyGroup>
+    <Error Condition="'$(_HemisphereVersionIsValid)' != 'True'"
+           Text="Hemisphere: '$(Version)' isn't a valid Version. Use numbers such as 1.0.0, or 1.0.0-beta for a beta." />
+  </Target>
+
   <Target Name="HemisphereRemoveHostAssemblies" AfterTargets="ResolveAssemblyReferences">
     <ItemGroup>
       <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
