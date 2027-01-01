@@ -8,8 +8,8 @@ namespace Hemisphere.Plugin.Services;
 /// <remarks>
 /// The game builds the main menu each time it opens, so new entries and most changes to them show the next time. Entries are
 /// removed when disposed or when the plugin unloads. An exception in a handler is logged.
-/// <para>Menus are picked by the game's own menu id; <see cref="MainMenuTabId"/> names the tabs. With <c>DebugLog=1</c> in
-/// <c>Hemisphere.ini</c>, the log lists every menu id with its items.</para>
+/// <para>Menus are picked by the game's own menu id; <see cref="MainMenuTabId"/> names the tabs.
+/// <c>Hemisphere.log</c> lists every menu id with its items.</para>
 /// </remarks>
 public interface IMainMenu : IHemisphereService
 {

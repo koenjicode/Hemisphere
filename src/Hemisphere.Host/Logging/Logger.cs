@@ -15,9 +15,9 @@ internal static class Logger
     private static StreamWriter? _writer;
     private static Channel<string>? _console;
 
-    /// <summary>Whether <see cref="Debug"/> writes anything: <c>DebugLog=1</c> in <c>Hemisphere.ini</c>. Plugins' own logs don't
-    /// depend on it.</summary>
-    public static bool IsDebugEnabled { get; set; }
+    /// <summary>Whether the console shows debug messages too: <c>ConsoleDebug=1</c> in <c>Hemisphere.ini</c>. The file always
+    /// gets them.</summary>
+    public static bool IsConsoleDebugEnabled { get; set; }
 
     public static void Open(string path)
     {
@@ -66,17 +66,14 @@ internal static class Logger
             _writer?.WriteLine(line);
         }
 
-        _console?.Writer.TryWrite(Colorize(time, level, source, message, exception));
+        if (level != "DEBUG" || IsConsoleDebugEnabled)
+        {
+            _console?.Writer.TryWrite(Colorize(time, level, source, message, exception));
+        }
     }
 
     /// <summary>For what only helps when looking into Hemisphere itself.</summary>
-    public static void Debug(string message)
-    {
-        if (IsDebugEnabled)
-        {
-            Write("DEBUG", "Hemisphere", message);
-        }
-    }
+    public static void Debug(string message) => Write("DEBUG", "Hemisphere", message);
 
     public static void Info(string message) => Write("INFO", "Hemisphere", message);
 

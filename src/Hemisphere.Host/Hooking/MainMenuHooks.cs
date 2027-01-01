@@ -1184,12 +1184,9 @@ internal sealed unsafe class MainMenuHooks
         var items = controller + ItemMapOffset;
         if (logMenus)
         {
-            if (Logger.IsDebugEnabled)
-            {
-                LogMenus(menus, items);
-                ExpectTabTitles(controller + TabIdsOffset, menus);
-                LogShortcuts(controller + ShortcutIdsOffset, items);
-            }
+            LogMenus(menus, items);
+            ExpectTabTitles(controller + TabIdsOffset, menus);
+            LogShortcuts(controller + ShortcutIdsOffset, items);
         }
 
         // Tabs in creation order (ascending id), each only if an entry is in it.

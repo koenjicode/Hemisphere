@@ -14,6 +14,9 @@ Then download `Ultimate-ASI-Loader-NoPDB_x64.zip`; you can grab the latest versi
 
 And finally, download the latest release of Hemisphere available [here](https://github.com/koenjicode/Hemisphere/releases).
 
+> [!WARNING]
+> Plugins are programs. They run with the same access to your PC as you have, and Hemisphere can't limit what they do. Only install plugins from people you trust, and don't run the game as administrator, as plugins would get those rights too.
+
 ## Plugin Development
 
 If you're interested in developing plugins, please look at [Hemisphere Templates](https://github.com/koenjicode/Hemisphere.Templates).
@@ -54,8 +57,8 @@ LLMs are used in the following areas:
 
 - code assistance with the plugin loader, API and hooks
 - reverse engineering assistance with Ghidra, finding functions, offsets and structures
+- drafting documentation and comments
 - build configuration
-- drafting comments
 
 Every change that goes into Hemisphere is reviewed and I take responsibility for what gets merged.
 

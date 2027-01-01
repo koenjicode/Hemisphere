@@ -13,6 +13,7 @@
                                When set, each build copies the plugin to <game>\Polaris\Binaries\Win64\Hemisphere\plugins\<AssemblyName>.
          HemispherePluginsDir  The plugins folder itself, when Hemisphere is installed somewhere else. Wins over HemisphereGameDir.
          HemisphereDeploy      false to build without copying.
+         HemisphereKeepSourcePaths  true to keep full source paths in Release builds.
          HemisphereImplicitUsings  false to write the using lines for Hemisphere's namespaces yourself. -->
 
   <PropertyGroup>
@@ -21,6 +22,15 @@
     <HemispherePluginsDir Condition="'$(HemispherePluginsDir)' == '' and '$(HemisphereGameDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(_HemisphereGameRoot)'))Polaris\Binaries\Win64\Hemisphere\plugins\</HemispherePluginsDir>
     <HemispherePluginsDir Condition="'$(HemispherePluginsDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(HemispherePluginsDir)'))</HemispherePluginsDir>
     <HemisphereDeploy Condition="'$(HemisphereDeploy)' == ''">true</HemisphereDeploy>
+  </PropertyGroup>
+
+  <!-- The compiler writes full source paths into the dll and pdb, which often have the author's Windows user name in them.
+       Release builds, the ones that get shared, have paths from the project's name instead, and no Source Link, which keeps
+       the full path too. Debug builds keep them for the debugger. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' and '$(HemisphereKeepSourcePaths)' != 'true'">
+    <PathMap Condition="'$(PathMap)' != ''">$(PathMap),</PathMap>
+    <PathMap>$(PathMap)$(MSBuildProjectDirectory.Replace(',', ',,').Replace('=', '=='))=$(MSBuildProjectName)</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
 
   <!-- Compile against Hemisphere.API and PolarisStructs, but never ship them: plugins always get the host's copies (see

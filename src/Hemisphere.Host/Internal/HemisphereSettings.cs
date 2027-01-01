@@ -17,18 +17,18 @@ internal static class HemisphereSettings
     private const string Section = "Hemisphere";
     private const string ConsoleKey = "Console";
     private const string HotReloadKey = "HotReload";
-    private const string DebugLogKey = "DebugLog";
+    private const string ConsoleDebugKey = "ConsoleDebug";
     private const string AllowUnsupportedBuildsKey = "AllowUnsupportedBuilds";
 
-    /// <summary>The <c>HotReload</c> key of <c>Hemisphere.ini</c>: 1 reloads plugins when their DLLs change. On when the
+    /// <summary>The <c>HotReload</c> key of <c>Hemisphere.ini</c>: 1 reloads plugins when their DLLs change. Off when the
     /// key is missing.</summary>
     public static bool IsHotReloadEnabled(string hemisphereDirectory) =>
-        GetPrivateProfileIntW(Section, HotReloadKey, 1, Path.Combine(hemisphereDirectory, "Hemisphere.ini")) != 0;
+        GetPrivateProfileIntW(Section, HotReloadKey, 0, Path.Combine(hemisphereDirectory, "Hemisphere.ini")) != 0;
 
-    /// <summary>The <c>DebugLog</c> key of <c>Hemisphere.ini</c>: 1 logs what Hemisphere itself does. Off when the key is
-    /// missing.</summary>
-    public static bool IsDebugLogEnabled(string hemisphereDirectory) =>
-        GetPrivateProfileIntW(Section, DebugLogKey, 0, Path.Combine(hemisphereDirectory, "Hemisphere.ini")) != 0;
+    /// <summary>The <c>ConsoleDebug</c> key of <c>Hemisphere.ini</c>: 1 shows debug messages in the console too. Off when
+    /// the key is missing.</summary>
+    public static bool IsConsoleDebugEnabled(string hemisphereDirectory) =>
+        GetPrivateProfileIntW(Section, ConsoleDebugKey, 0, Path.Combine(hemisphereDirectory, "Hemisphere.ini")) != 0;
 
     /// <summary>The <c>AllowUnsupportedBuilds</c> key of <c>Hemisphere.ini</c>: 1 starts Hemisphere on a game build it doesn't
     /// support (see <see cref="GameVersionGate"/>). Off when the key is missing.</summary>
@@ -121,7 +121,7 @@ internal static class HemisphereSettings
             Label = "Hot Reloading",
             Description = "Enables hot reloading for developer plugins.",
             Values = ["Off", "On"],
-            Value = GetPrivateProfileIntW(Section, HotReloadKey, 1, ini) != 0 ? 1 : 0,
+            Value = GetPrivateProfileIntW(Section, HotReloadKey, 0, ini) != 0 ? 1 : 0,
             OnChanged = value =>
             {
                 if (!WritePrivateProfileStringW(Section, HotReloadKey, value == 0 ? "0" : "1", ini))
