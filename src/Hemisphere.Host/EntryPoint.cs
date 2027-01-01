@@ -90,7 +90,7 @@ public static class EntryPoint
     private static void Start(string hemisphereDirectory, nint moduleBase, nint moduleSize, nint consoleOutput)
     {
         Logger.Open(Path.Combine(hemisphereDirectory, "Hemisphere.log"));
-        Logger.IsDebugEnabled = HemisphereSettings.IsDebugLogEnabled(hemisphereDirectory);
+        Logger.IsConsoleDebugEnabled = HemisphereSettings.IsConsoleDebugEnabled(hemisphereDirectory);
         if (consoleOutput != 0)
         {
             Logger.EnableConsole(consoleOutput);
