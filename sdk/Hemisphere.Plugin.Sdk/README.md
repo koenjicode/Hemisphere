@@ -6,7 +6,7 @@ TEKKEN 8, and its plugins are written in C#.
 The easiest way to start is with the template:
 
 ```powershell
-dotnet new install Hemisphere.Templates
+dotnet new install Hemisphere.Templates@0.1.0-beta.1
 dotnet new hemisphere-plugin -n MyPlugin
 ```
 
