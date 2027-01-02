@@ -4,18 +4,20 @@ Hemisphere is a plugin development framework for TEKKEN 8. It provides native in
 
 ## Installation (For Users)
 
-Installing requires:
+Prerequisites:
 - [.NET 10 Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
 
-Download the .NET 10 Runtime and install its contents.
+Hemisphere requires the .NET 10 Runtime to be installed and the Ultimate ASI Loader plugin present to run as intended. Download the .NET 10 Runtime from Microsoft's dotnet website, and for Ultimate ASI Loader, download the latest `Ultimate-ASI-Loader-NoPDB_x64.zip`; you can grab the latest version [here](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases). 
 
-Then download `Ultimate-ASI-Loader-NoPDB_x64.zip`; you can grab the latest version [here](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases). 
+After installing these prerequisites, download the latest release of Hemisphere [here](https://github.com/koenjicode/Hemisphere/releases).
 
-And finally, download the latest release of Hemisphere available [here](https://github.com/koenjicode/Hemisphere/releases).
+Place the contents in the root of your game installation, so `steamapps\common\TEKKEN 8`.
+
+Now launch the game!
 
 > [!WARNING]
-> Plugins are programs. They run with the same access to your PC as you have, and Hemisphere can't limit what they do. Only install plugins from people you trust, and don't run the game as administrator, as plugins would get those rights too.
+> Plugins are programs. They run with the same access to your PC as you have, and Hemisphere can't limit what they do. Only install plugins from people you trust, and don't run the game as an administrator, as plugins will also run with those elevated privileges.
 
 ## Plugin Development
 
